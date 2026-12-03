@@ -223,6 +223,7 @@ async function loadBootstrap() {
   const b = await api.bootstrap();
   S.frame = P.IS_APP ? b.frame || "native" : "browser";
   S.icon = b.icon || null;
+  S.version = b.version || ""; S.installed = !!b.installed;
   document.documentElement.dataset.frame = S.frame;
   try { if (P.IS_APP) localStorage.setItem("popped.frame", S.frame); } catch (e) { /* ignore */ }
   Object.assign(S, { settings: b.settings, player: b.player, refreshed_at: b.refreshed_at, has_data: b.has_data, pace: b.pace });
@@ -625,6 +626,103 @@ P.askClose = () => {
 };
 P.overlay = overlay;
 
+/* ---------------- updates (installed copies; updater.py) ----------------
+   "ask": a small "Update available" button bottom-right opens the changelog with Update now / Later /
+   Skip this version. "auto": it downloads by itself and installs when Popped quits (the button then
+   offers "Restart to update"). After an update, its notes show once. */
+/* release notes are Markdown: a small, safe subset (text is escaped first; only http(s) links) */
+const esc = P.esc;
+P.md = text => {
+  const inline = s => esc(s)
+    .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (m, t, u) => `<a href="${u}">${t}</a>`);
+  let out = "", list = false;
+  for (const raw of String(text || "").replace(/\r/g, "").split("\n")) {
+    const line = raw.trimEnd(), li = line.match(/^\s*[-*]\s+(.*)/), h = line.match(/^#{1,6}\s+(.*)/);
+    if (!li && list) { out += "</ul>"; list = false; }
+    if (li) { if (!list) { out += "<ul>"; list = true; } out += `<li>${inline(li[1])}</li>`; }
+    else if (h) out += `<h4>${inline(h[1])}</h4>`;
+    else if (line.trim()) out += `<p>${inline(line)}</p>`;
+  }
+  return out + (list ? "</ul>" : "");
+};
+const UPD_LATER = "popped.updLater";   // "Later": hide the button for this version until tomorrow
+function updButton(st) {
+  document.querySelector(".pc-upd")?.remove();
+  const lt = st?.latest;
+  if (!st?.enabled || !st.available || !lt) return;
+  if (st.mode === "ask" && st.skipped === lt.version) return;
+  try { const l = JSON.parse(localStorage.getItem(UPD_LATER) || "null"); if (l && l.v === lt.version && Date.now() - l.at < 864e5) return; } catch (e) { /* ignore */ }
+  const auto = st.mode === "auto";
+  if (auto && !st.ready) return;   // still downloading in the background
+  const b = document.createElement("button");
+  b.className = "pc-upd";
+  b.innerHTML = `<i></i>${auto ? `Restart to update to ${esc(lt.version)}` : `Popped ${esc(lt.version)} is available`}`;
+  b.onclick = () => P.showUpdate(st);
+  document.body.appendChild(b);
+}
+P.showUpdate = st => {
+  const lt = st.latest || {};
+  const when = lt.published ? new Date(lt.published).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }) : "";
+  const ov = overlay(`<div class="pc-ask pc-updd"><h3>${esc(lt.name || `Popped ${lt.version}`)}</h3>
+    <p class="pc-ask-dim">You have ${esc(st.current)}${when ? ` · released ${esc(when)}` : ""} · <a href="${esc(lt.url || st.releases)}">Release page</a></p>
+    <div class="pc-notes">${P.md(lt.notes) || "<p>No release notes.</p>"}</div>
+    <p class="pc-ask-dim pc-upd-msg">${st.installed ? "Popped closes, installs the update and opens again. Your data isn't touched." : "This copy runs from source: get the update from the release page."}</p>
+    <div class="pc-ask-b">${st.mode === "ask" ? `<button class="pc-upd-skip">Skip this version</button>` : ""}<button class="pc-upd-later">Later</button>
+      ${st.installed ? `<button class="pc-ask-t pc-upd-go">Update now</button>` : ""}</div></div>`, "pc-ask-ov");
+  const msg = ov.querySelector(".pc-upd-msg");
+  ov.querySelector(".pc-upd-later").onclick = () => { localStorage.setItem(UPD_LATER, JSON.stringify({ v: lt.version, at: Date.now() })); closeOverlay(); updButton(null); };
+  const skip = ov.querySelector(".pc-upd-skip");
+  if (skip) skip.onclick = async () => { closeOverlay(); updButton(await api.update_skip(lt.version)); P.toast(`Skipped ${lt.version}. You'll hear about the next one.`); };
+  const go = ov.querySelector(".pc-upd-go");
+  if (go) go.onclick = async () => {
+    go.disabled = true; ov.querySelectorAll(".pc-ask-b button").forEach(x => x.disabled = true);
+    const tick = setInterval(async () => {
+      const s = await api.update_status();
+      if (s.busy === "downloading") msg.textContent = `Downloading the update… ${s.progress ?? 0}%`;
+      else if (s.busy === "installing") msg.textContent = "Installing. Popped will open again in a moment.";
+    }, 400);
+    msg.textContent = "Downloading the update…";
+    const r = await api.update_install();
+    if (!r.ok) { clearInterval(tick); msg.textContent = r.message; ov.querySelectorAll(".pc-ask-b button").forEach(x => x.disabled = false); }
+  };
+};
+P.showWhatsNew = st => {
+  const lt = st.latest && st.latest.version === st.current ? st.latest : null;
+  const ov = overlay(`<div class="pc-ask pc-updd"><h3>What's new in Popped ${esc(st.current)}</h3>
+    <div class="pc-notes">${lt ? P.md(lt.notes) || "<p>No release notes.</p>" : `<p>Popped was updated to ${esc(st.current)}.</p>`}</div>
+    <div class="pc-ask-b">${lt ? `<button class="pc-upd-page">Release page</button>` : ""}<button class="pc-ask-t pc-upd-ok">OK</button></div></div>`, "pc-ask-ov");
+  ov.querySelector(".pc-upd-ok").onclick = () => closeOverlay();
+  const pg = ov.querySelector(".pc-upd-page");
+  if (pg) pg.onclick = () => P.actions.openUrl(lt.url);
+  api.update_notes_seen();
+};
+/* Help › Check for updates, Settings › Updates */
+P.checkForUpdates = async () => {
+  P.toast("Checking for updates…");
+  const st = await api.update_check();
+  if (!st.enabled) { P.toast(st.installed ? "Updates are off in demo mode" : "This copy runs from source: updates come from GitHub"); return st; }
+  if (st.error) P.toast(st.error);
+  else if (st.available) P.showUpdate(st);
+  else P.toast(`You're up to date (Popped ${st.current})`);
+  updButton(st);
+  return st;
+};
+async function updWatch() {
+  if (!P.IS_APP) return;
+  const look = async () => {
+    const st = await api.update_status().catch(() => null);
+    if (!st?.enabled) return;
+    if (st.show_notes) P.showWhatsNew(st);
+    updButton(st);
+  };
+  await look();
+  setInterval(look, 10 * 60 * 1000);   // cheap: reads the state the backend's own daily check keeps
+  setTimeout(look, 45 * 1000);         // after the check at startup (20 s in)
+}
+P.updWatch = updWatch;
+
 /* Achievement progress from Steam's stats (e.g. 342 / 500) */
 const progNum = n => Number.isInteger(n) ? n.toLocaleString("en-US") : n.toLocaleString("en-US", { maximumFractionDigits: 1 });
 P.progText = p => p ? `${progNum(p.cur)} / ${progNum(p.max)}` : "";
@@ -1007,6 +1105,11 @@ P.settingsModel = () => {
       head("HowLongToBeat"),
       { type: "buttons", label: "Look up all times again", sub: "On the next refresh", buttons: [["Clear saved times", async () => { await api.clear_hltb_cache(); P.toast("HowLongToBeat times cleared"); }]] },
     ] },
+    { id: "updates", group: "Data", title: "Updates", lead: S.installed ? "" : "This copy runs from source. Updates are for copies installed with the Popped installer; new versions are on GitHub.", rows: [
+      ...(S.installed ? [{ type: "select", label: "When there's a new version", sub: "Popped checks GitHub when it starts and once a day", path: "update_mode", value: s.update_mode || "ask",
+        options: [["ask", "Show what's new and ask me first"], ["auto", "Update automatically when I quit Popped"]] }] : []),
+      { type: "custom", id: "updateStatus", label: "Version", sub: "Check now to see the newest release and its changes" },
+    ] },
     { id: "backup", group: "Data", title: "Backup", lead: "Tracked games, notes, goals, hidden games and settings. API keys are never exported.", rows: [
       { type: "buttons", label: "Export", sub: "Save a backup file", buttons: [["Export…", async () => { const r = await api.export_backup(); P.toast(r.ok ? `Saved to ${r.path}` : r.message || "Export failed"); }]] },
       { type: "custom", id: "import", label: "Import", sub: "Restore from a backup file" },
@@ -1047,6 +1150,8 @@ P.settingsApi = {
     r.readAsDataURL(file);
   }),
   clearAppIcon: async () => { const out = await api.clear_app_icon(); S.icon = out; P.setFavicon(); P.toast("Back to Popped's icon"); return out; },
+  updateStatus: () => api.update_status(),
+  checkUpdates: () => P.checkForUpdates(),
   makeShortcuts: async () => { const r = await api.make_shortcuts(); P.toast(r.message); if (r.ok) S.icon = await api.app_icon(); return r; },
   /* read a picked file and hand it to Python, which saves it as data/sounds/<style>/<tier>.<ext> */
   setSound: (style, tier, file) => new Promise(res => {
@@ -1109,6 +1214,7 @@ P.on("homeDrawn", () => setTimeout(() => P.saveSnapshot(), 4000));
     if (S.settings.look !== look0.id) { localStorage.removeItem(SNAP_KEY); location.reload(); return; }
     await onRoute();
     poll();
+    updWatch();
     return;
   }
   await loadBootstrap();
@@ -1119,5 +1225,6 @@ P.on("homeDrawn", () => setTimeout(() => P.saveSnapshot(), 4000));
   await LOOK.mount(P.$("#app"));
   await onRoute();
   poll();
+  updWatch();
 })();
 })();

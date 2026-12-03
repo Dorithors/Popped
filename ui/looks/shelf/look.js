@@ -146,6 +146,9 @@ const TITLE_MENUS = () => ({
   Help: [
     { label: "Keyboard shortcuts", hint: "?", on: () => P.showShortcuts() },
     { label: "Test an achievement popup", on: () => P.go("settings/popups") },
+    { sep: true },
+    { label: "Check for updates…", on: () => P.checkForUpdates() },
+    { label: "Update settings", on: () => P.go("settings/updates") },
   ],
 });
 function titleRow() {
@@ -1665,11 +1668,15 @@ async function pConnect(main) {
       <li>Fill in both fields below and press Connect.</li></ol>
     <label>Steam profile<input class="sh-input" id="cUser" value="${esc(S.settings.user || "")}" placeholder="steamcommunity.com/id/yourname or SteamID64"></label>
     <label>Steam Web API key<input class="sh-input" id="cKey" type="password" placeholder="${S.settings.key_set ? "Saved. Paste a new one to replace it." : "32 characters"}"></label>
+    ${S.installed ? `<label>Updates<select class="sh-select" id="cUpd">
+      <option value="ask" ${S.settings.update_mode !== "auto" ? "selected" : ""}>Show what's new and ask me first</option>
+      <option value="auto" ${S.settings.update_mode === "auto" ? "selected" : ""}>Update automatically when I quit Popped</option></select></label>` : ""}
     <div class="sh-gr"><button class="sh-play" id="cGo">Connect</button><span class="sh-dim small">The key is stored only on this PC. The first refresh can take a while for big libraries.</span></div></div></div>`;
   $("#cGo").onclick = async () => {
     const user = $("#cUser").value.trim(), key = $("#cKey").value.trim();
     if (!user || (!key && !S.settings.key_set)) { P.toast("Fill in your profile and API key"); return; }
-    await P.saveNow({ user, ...(key ? { key } : {}) });
+    const upd = $("#cUpd")?.value;
+    await P.saveNow({ user, ...(key ? { key } : {}), ...(upd ? { update_mode: upd } : {}) });
     await P.actions.refresh(true);
     P.go("home");
   };
@@ -1783,6 +1790,18 @@ const CUSTOM = {
       const rs = el.querySelector("[data-a=reset]"); if (rs) rs.onclick = async () => { await P.settingsApi.clearAppIcon(); draw(); };
     };
     draw();
+  },
+  async updateStatus(el) {
+    const draw = st => {
+      const lt = st.latest, when = st.checked_at ? new Date(st.checked_at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+      el.innerHTML = `<span class="sh-dim">Popped ${esc(st.current || S.version)}${st.available ? ` · <b class="sh-upd-new">${esc(lt.version)} is available</b>`
+          : st.enabled && lt ? " · up to date" : ""}${st.error ? ` · ${esc(st.error)}` : when ? ` · checked ${esc(when)}` : ""}</span>
+        ${st.available ? `<button class="sh-btn" data-a="show">What's new…</button>` : ""}
+        <button class="sh-btn ghost" data-a="check">Check now</button>`;
+      el.querySelector("[data-a=check]").onclick = async () => draw(await P.checkForUpdates());
+      const sh = el.querySelector("[data-a=show]"); if (sh) sh.onclick = () => P.showUpdate(st);
+    };
+    draw(await P.settingsApi.updateStatus());
   },
   shortcuts(el) {
     const sc = S.icon?.shortcuts || {}, have = Object.values(sc).filter(Boolean).length;

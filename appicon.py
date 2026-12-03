@@ -309,7 +309,7 @@ def build_launcher(ico_path: Path, out: Path | None = None) -> str:
 def ensure_launcher(ico_path: Path, force=False) -> str:
     """Build Popped.exe when it's missing, older than its source, or force (the icon changed)."""
     if not LAUNCHER_SRC.exists():
-        return ""   # a copy without the launcher source (e.g. from GitHub): start.bat it is
+        return ""   # a copy without the launcher source (e.g. from GitHub): run popped.py directly
     try:
         if not force and LAUNCHER.exists() and LAUNCHER.stat().st_mtime >= LAUNCHER_SRC.stat().st_mtime:
             return ""

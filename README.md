@@ -77,15 +77,29 @@ When an achievement unlocks, Popped shows a popup in the style you pick, with it
 
 ## Getting started
 
-Popped needs **Windows 10 or 11** and **Python 3.10 or newer**.
+Popped needs **Windows 10 or 11** (64-bit). Everything else is included.
 
-1. Install Python from [python.org](https://www.python.org/downloads/) and tick **"Add python.exe to PATH"**.
-2. Download this repository (**Code › Download ZIP**, then unzip it) or clone it.
-3. Double-click **`start.bat`**. The first run sets itself up, which takes about a minute.
-4. Pick a look, then enter your Steam profile link and your [Steam Web API key](https://steamcommunity.com/dev/apikey).
-5. On Steam, set **Profile › Edit Profile › Privacy Settings › Game details** to **Public**.
+1. Download **`Popped-Setup-<version>.exe`** from the [latest release](https://github.com/Dorithors/Popped/releases/latest) and run it. No admin rights or internet connection are needed to install.
+2. Pick a look, choose how updates should work, then enter your Steam profile link and your [Steam Web API key](https://steamcommunity.com/dev/apikey).
+3. On Steam, set **Profile › Edit Profile › Privacy Settings › Game details** to **Public**.
 
-**Try it first:** double-click **`start-demo.bat`** to explore with fake data. No account or key is needed, and demo data stays in `data-demo`.
+Popped installs in `%LOCALAPPDATA%\Programs\Popped` and keeps your data in `%APPDATA%\Popped`, so updating or uninstalling never touches it (the uninstaller asks before deleting it).
+
+**Updates:** Popped checks GitHub when it starts and once a day. Choose **Automatic** (downloads in the background and installs when you quit) or **Ask me first** (shows what's new and installs when you press Update now). You can change this in **Settings › Updates**, or check by hand from **Help › Check for updates…**. Each update is checked against GitHub's checksum before it runs.
+
+**Try it first:** run `Popped.exe --demo` (or `python popped.py --demo` from source) to explore with fake data. No account or key is needed.
+
+### Run from source
+
+For developers, with Python 3.10 or newer:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+.venv\Scripts\python popped.py          # add --demo for fake data, --browser for a browser tab
+```
+
+A copy run from source keeps its data in `data\` next to `popped.py` and doesn't update itself.
 
 **First refresh:**
 - Your games and achievements appear after about a minute.
@@ -136,7 +150,7 @@ Turn each one on or off in **Settings › Alerts**, and press **Send a test noti
 
 ## Privacy and safety
 
-- **Your data stays on your PC.** Everything Popped stores lives in the `data` folder next to it. Your Steam Web API key is only sent to Steam, and backups never include it.
+- **Your data stays on your PC.** Everything Popped stores lives in `%APPDATA%\Popped` (or `data\` next to `popped.py` when run from source). Your Steam Web API key is only sent to Steam, and backups never include it.
 - **No payments, passwords or account changes inside Popped.** Buy, wishlist, install and uninstall hand off to the Steam app (or your browser).
 - **Steam's local files are only read**, never changed: installed games, collections, screenshots and achievement progress.
 - **Third-party pages are shown as they are.** Map Genie and IGN maps load their own pages. Nothing from them is copied or re-hosted.
@@ -152,7 +166,7 @@ Turn each one on or off in **Settings › Alerts**, and press **Send a test noti
   You can change these thresholds in Settings.
 - **Achievement warnings** (online, missable, grind and so on) are guessed from the descriptions, so they're sometimes wrong. Unobtainable achievements come from Steam Hunters.
 - **Wrong HowLongToBeat match:** create `data\overrides.json` with `{"<steam appid>": {"hltb_id": 12345}}` or `{"<appid>": {"hours": 8}}`.
-- **If something breaks:** check `data\error.log`. Running `start.bat --browser` opens Popped in your web browser instead of its own window.
+- **If something breaks:** check `error.log` in your data folder (`%APPDATA%\Popped`). Running `Popped.exe --browser` opens Popped in your web browser instead of its own window.
 
 ## License
 

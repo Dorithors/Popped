@@ -26,7 +26,7 @@ import requests
 
 import steamlocal
 
-try:   # optional (start.bat installs it): about 2x faster reading and 6x faster writing of big JSON files
+try:   # optional (in requirements.txt): about 2x faster reading and 6x faster writing of big JSON files
     import orjson
 except ImportError:
     orjson = None
@@ -35,7 +35,7 @@ HERE = Path(__file__).resolve().parent
 VERSION = "1.0.0"   # shown by the installer (installer/build.ps1 reads it from here)
 # Installed with the Popped installer (it puts installed.txt next to popped.py): data lives in
 # %APPDATA%\Popped, so updating or uninstalling never touches it. A copy run from its own folder
-# (start.bat) keeps data\ next to it.
+# keeps data\ next to it.
 INSTALLED = (HERE / "installed.txt").exists()
 DEFAULT_DATA = (Path(os.environ.get("APPDATA") or Path.home()) / "Popped") if INSTALLED else HERE / "data"
 REG_KEY = r"Software\Popped"
@@ -119,7 +119,8 @@ DEFAULT_SETTINGS = {
     "shelves": [],              # Shelf home: user-added shelves after "Recent games", e.g. {"type": "quick"}
     "nav_sounds": False,        # menu navigation sounds (each look has its own set)
     "companion": {"mode": "auto", "hotkey": "Ctrl+Shift+Tab", "auto_open": True},   # in-game companion (Map/Checklist/Guides/Notes)
-    "native_titlebar": False,   # True: Windows' own title bar instead of the look's (takes effect on the next start)
+    "native_titlebar": False,
+    "update_mode": "ask",       # installed copies: "ask" (show what's new, you press Update) or "auto"; chosen on first launch   # True: Windows' own title bar instead of the look's (takes effect on the next start)
     "close_action": "ask",      # closing the window: "ask" (once), "tray" (keep running) or "quit"
     "alerts": {"sales": True, "friends": True, "streak": True, "patches": True, "streak_time": "20:00"},
     "hide_spoilers": True,      # blur hidden achievements you haven't unlocked yet
@@ -1794,7 +1795,32 @@ class Api:
                 "player": b.lib.get("player"), "refreshed_at": b.lib.get("refreshed_at"),
                 "has_data": bool(b.lib.get("games")), "pace": b.pace_factor(),
                 "art_base": f"http://127.0.0.1:{b.art_port}" if b.art_port else "",
-                "frame": "custom" if b.ui_hooks.get("win") else "native", "icon": self.app_icon()}
+                "frame": "custom" if b.ui_hooks.get("win") else "native", "icon": self.app_icon(),
+                "version": VERSION, "installed": INSTALLED}
+
+    # ---------------- updates (updater.py; Settings › Updates) ----------------
+    def _upd(self):
+        return getattr(self._b, "updater", None)
+
+    def update_status(self):
+        u = self._upd()
+        return u.status() if u else {"enabled": False, "installed": INSTALLED, "current": VERSION}
+
+    def update_check(self):
+        u = self._upd()
+        return u.check(force=True) if u else self.update_status()
+
+    def update_install(self):
+        u = self._upd()
+        return u.install() if u else {"ok": False, "message": "Updates aren't available here."}
+
+    def update_skip(self, version):
+        u = self._upd()
+        return u.skip(version) if u else self.update_status()
+
+    def update_notes_seen(self):
+        u = self._upd()
+        return u.notes_seen() if u else self.update_status()
 
     # ---------------- app icon (Settings › Look & window) ----------------
     def app_icon(self):

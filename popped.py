@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import os
 import queue
 import sys
 import threading
@@ -23,7 +24,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 if "--demo" in sys.argv:  # keep demo data away from your real data
-    import os
     _base = Path(os.environ.get("APPDATA") or Path.home()) / "Popped" if (HERE / "installed.txt").exists() else HERE
     os.environ.setdefault("POPPED_DATA", str(_base / "data-demo"))
 
@@ -370,6 +370,10 @@ def run_window(b: backend.Backend, notifier_only: bool, start_hidden: bool = Fal
 
         def quit_all():
             state["quitting"] = True
+            try:   # automatic updates: a downloaded update installs now that Popped quits
+                b.updater and b.updater.on_quit()
+            except Exception as e:  # noqa: BLE001
+                print("update on quit:", e, file=sys.stderr)
             try:
                 tr.stop()
             except Exception:  # noqa: BLE001
@@ -554,9 +558,15 @@ def main():
         if not args.browser and not args.notifier and already_running():
             return   # the running copy brought its window forward
     b = backend.Backend()
+    import updater
+    b.updater = updater.Updater(b)
+    if not args.demo and not args.browser and b.updater.on_start():
+        os._exit(0)   # an automatic update downloaded earlier is being installed; it restarts Popped
     if args.demo:
         import demo
         demo.prepare(b)
+    else:
+        b.updater.start()   # checks GitHub at start, then daily (installed copies only)
     if args.browser:
         run_browser(b, args.port, open_tab=not args.no_open)
     else:

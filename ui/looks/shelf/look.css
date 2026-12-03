@@ -320,7 +320,7 @@ details[open] > summary.sh-ach-h svg { transform: none; }
 .sh-connect ol { color: var(--t2); line-height: 1.7; padding-left: 20px; margin: 0 0 20px; }
 .sh-connect ol a { color: var(--blue-2); }
 .sh-connect label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--t3); margin-bottom: 14px; }
-.sh-connect .sh-input { padding: 9px 10px; font-size: 14px; text-transform: none; letter-spacing: 0; }
+.sh-connect .sh-input, .sh-connect .sh-select { padding: 9px 10px; font-size: 14px; text-transform: none; letter-spacing: 0; }
 .sh-connect .sh-play { height: 42px; font-size: 15px; padding: 0 30px; }
 
 /* ---------- settings ---------- */
