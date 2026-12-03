@@ -75,7 +75,7 @@ def _global_pct(b, appid: int) -> dict:
     def build():
         d = backend.steam_get("ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/", {"gameid": appid}) or {}
         return {"p": {a["name"]: round(float(a["percent"]), 1) for a in ((d.get("achievementpercentages") or {}).get("achievements") or [])}}
-    return feeds.cached(f"gpct:{appid}", "sh", build).get("p") or {}
+    return feeds.cached(f"gpct:{appid}", "week", build).get("p") or {}
 
 
 # --------------------------------------------------------------------------- #
@@ -127,7 +127,7 @@ def _icons(b, rows: list[dict]):
             d = backend.steam_get("ISteamUserStats/GetSchemaForGame/v2/", {"key": b.settings["key"], "appid": appid, "l": "english"}) or {}
             achs = (((d.get("game") or {}).get("availableGameStats") or {}).get("achievements")) or []
             return {"i": {a["name"]: a.get("icon", "") for a in achs}, "n": {a["name"]: a.get("displayName", "") for a in achs}}
-        sch = feeds.cached(f"schema:{appid}", "sh", build)
+        sch = feeds.cached(f"schema:{appid}", "week", build)
         for r in rows:
             bst = r.get("best")
             if bst and bst["appid"] == appid:

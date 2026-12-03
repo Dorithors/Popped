@@ -114,28 +114,65 @@ def install(hwnd: int, caption: bool = False) -> bool:
     return True
 
 
-def enable_drag_regions(window) -> None:
-    """Turn on WebView2's non-client regions (CSS app-region: drag) for a pywebview window.
-    It has to be set before the page loads, so it hooks pywebview's WebView2 setup."""
-    _uids.add(window.uid)
+# YouTube's embedded player in a WebView needs an HTTP Referer that names the app (YouTube's Required
+# Minimum Functionality: an https URL whose host is the app ID registered with the OS; Popped's is its
+# AppUserModelID "Popped"). The page's iframe can't choose its own Referer, so WebView2 sets it.
+YT_REFERER = "https://popped/"
+YT_EMBEDS = ("https://www.youtube-nocookie.com/embed/*", "https://www.youtube.com/embed/*")
+_handlers: list = []   # keeps the .NET event handlers alive
+
+
+def _youtube_referer(core) -> None:
+    from Microsoft.Web.WebView2.Core import CoreWebView2WebResourceContext as Ctx
+    from Microsoft.Web.WebView2.Core import CoreWebView2WebResourceRequestSourceKinds as Kinds
+    for url in YT_EMBEDS:   # Document requests from any frame, including the cross-site player iframe
+        core.AddWebResourceRequestedFilter(url, Ctx.Document, Kinds.Document)
+
+    prefixes = tuple(u.rstrip("*") for u in YT_EMBEDS)
+
+    def on_request(sender, e):   # other filters (pywebview's own) raise this event too: only the player
+        try:
+            if str(e.Request.Uri).startswith(prefixes):
+                e.Request.Headers.SetHeader("Referer", YT_REFERER)
+        except Exception:  # noqa: BLE001
+            pass
+    core.WebResourceRequested += on_request
+    _handlers.append(on_request)
+
+
+def _hook() -> None:
+    """Wrap pywebview's WebView2 setup once: drag regions for the windows that asked for them, and
+    YouTube's Referer for every window (main, companion)."""
     try:
         from webview.platforms import edgechromium
     except Exception:  # noqa: BLE001
         return
     E = edgechromium.EdgeChrome
-    if getattr(E, "_popped_ncr", False):
+    if getattr(E, "_popped_hook", False):
         return
     orig = E.on_webview_ready
 
     def on_ready(self, sender, args):
-        try:
-            if args.IsSuccess and self.pywebview_window.uid in _uids:
-                sender.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = True
-        except Exception as e:  # noqa: BLE001  an older WebView2 runtime: the page falls back to its own drag
-            print("winframe: no WebView2 drag regions:", e, file=sys.stderr)
+        if args.IsSuccess:
+            if self.pywebview_window.uid in _uids:
+                try:
+                    sender.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = True
+                except Exception as e:  # noqa: BLE001  an older WebView2 runtime: the page falls back to its own drag
+                    print("winframe: no WebView2 drag regions:", e, file=sys.stderr)
+            try:
+                _youtube_referer(sender.CoreWebView2)
+            except Exception as e:  # noqa: BLE001  an older WebView2 runtime: videos may refuse to play
+                print("winframe: no YouTube referer:", e, file=sys.stderr)
         return orig(self, sender, args)
     E.on_webview_ready = on_ready
-    E._popped_ncr = True
+    E._popped_hook = True
+
+
+def enable_drag_regions(window) -> None:
+    """Turn on WebView2's non-client regions (CSS app-region: drag) for a pywebview window.
+    It has to be set before the page loads, so it hooks pywebview's WebView2 setup."""
+    _uids.add(window.uid)
+    _hook()
 
 
 def command(hwnd: int, what: str) -> None:

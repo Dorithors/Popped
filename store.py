@@ -7,21 +7,17 @@ Public sources, no key:
   * Steam store: api/featured, api/featuredcategories, api/storesearch, api/appdetails,
     search/results (charts), IStoreBrowseService/GetItems (reviews, tags, Deck, art),
     ISteamUserStats/GetGlobalAchievementPercentagesForApp (rarest achievement).
-  * Steam Hunters (steamhunters.com/api/apps?appIds=...): how many hunters start and perfect
-    a game, median time to 100%, points. Shown with a link back ("Data: Steam Hunters").
 """
 from __future__ import annotations
 
 import html
 import re
-import time
 from html.parser import HTMLParser
 
 import backend
 import feeds
 
 TTL = {"front": 3600, "hunt": 12 * 3600, "app": 6 * 3600, "search": 600}
-SH_API = "https://steamhunters.com/api/apps"
 
 
 def _cached(key, kind, build, force=False):
@@ -84,65 +80,6 @@ def front(b, cc: str, force=False) -> dict:
         return out
     r = _cached(f"store:front:{cc}", "front", build, force)
     for k in ("featured", "specials", "top", "new"):
-        _mark(r.get(k) or [], b)
-    return r
-
-
-# --------------------------------------------------------------------------- #
-# popular with achievement hunters (Steam charts ranked by Steam Hunters stats)
-# --------------------------------------------------------------------------- #
-def _steamhunters(appids: list[int]) -> dict[int, dict]:
-    out = {}
-    for i in range(0, len(appids), 40):
-        params = [("appIds", a) for a in appids[i:i + 40]]
-        try:
-            r = backend.session.get(SH_API, params=params, headers=feeds.UA, timeout=20)
-            data = r.json() if r.status_code == 200 else []
-        except Exception:  # noqa: BLE001
-            data = []
-        for x in data if isinstance(data, list) else []:
-            started = x.get("playersStartedCount") or 0
-            perfected = x.get("playersPerfectedCount") or 0
-            if not x.get("appId") or not x.get("achievementCount"):
-                continue
-            out[int(x["appId"])] = {
-                "hunters": started, "perfected": perfected,
-                "perfect_rate": round(100 * perfected / started, 1) if started else None,
-                "median_h": round(x["medianCompletionTime"] / 60, 1) if x.get("medianCompletionTime") else None,
-                "points": x.get("points"), "ach_count": x.get("achievementCount"),
-                "unobtainable": x.get("unobtainableAchievementCount") or 0,
-            }
-        time.sleep(0.3)
-    return out
-
-
-def hunt(b, cc: str, force=False) -> dict:
-    def build():
-        names = {}
-        for filt in ("topsellers", "popularnew", "specials"):
-            for x in feeds._search(filt, cc, "", 2 if filt == "topsellers" else 1):
-                names.setdefault(x["appid"], x["name"])
-        pool = list(names)
-        sh = _steamhunters(pool)
-        if not sh:
-            raise RuntimeError("Couldn't reach Steam Hunters.")
-        # skip games with unobtainable achievements, and token sets (CS2 has 1) that skew "easiest"
-        rows = [{"appid": a, **v} for a, v in sh.items() if not v["unobtainable"] and (v["ach_count"] or 0) >= 5]
-        most = sorted(rows, key=lambda x: -x["hunters"])[:20]
-        easy = sorted((x for x in rows if x["hunters"] >= 300 and x["perfect_rate"] is not None),
-                      key=lambda x: -x["perfect_rate"])[:20]
-        fast = sorted((x for x in rows if x["median_h"] and x["perfected"] >= 50), key=lambda x: x["median_h"])[:20]
-        ids = list(dict.fromkeys(x["appid"] for x in most + easy + fast))
-        det = _enrich(ids, cc)
-        fill = lambda lst: [{**x, **(det.get(x["appid"]) or {}), "name": (det.get(x["appid"]) or {}).get("name") or x.get("name", "")}
-                            for x in lst if x["appid"] in det]
-        out = {"most": fill(most), "easy": fill(easy), "fast": fill(fast)}
-        for lst in out.values():
-            for x in lst:
-                x["name"] = x.get("name") or names.get(x["appid"], f"App {x['appid']}")
-        return out
-    r = _cached(f"store:hunt:{cc}", "hunt", build, force)
-    for k in ("most", "easy", "fast"):
         _mark(r.get(k) or [], b)
     return r
 
@@ -232,7 +169,6 @@ def app(b, appid: int, cc: str, force=False) -> dict:
         det = _enrich([appid], cc).get(appid) or {}
         gl = feeds.get_json(f"{backend.STEAM_API}/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/", {"gameid": appid}) or {}
         pcts = sorted(float(a["percent"]) for a in ((gl.get("achievementpercentages") or {}).get("achievements") or []))
-        sh = _steamhunters([appid]).get(appid)
         ach = x.get("achievements") or {}
         po = x.get("price_overview") or {}
         # trailers are segmented DASH (separate video + audio); the UI streams them with its own
@@ -258,11 +194,10 @@ def app(b, appid: int, cc: str, force=False) -> dict:
             "ach_total": ach.get("total") or 0,
             "ach_highlight": [{"name": h.get("name", ""), "icon": feeds.safe_url(h.get("path", ""))} for h in (ach.get("highlighted") or [])[:12]],
             "rarest_pct": round(pcts[0], 1) if pcts else None, "median_pct": round(pcts[len(pcts) // 2], 1) if pcts else None,
-            "hunters": sh,
             "reviews": det.get("reviews"), "tags": det.get("tags") or [], "deck": det.get("deck", "unknown"),
             "assets": det.get("assets") or {},
         }
-    r = _cached(f"store:app3:{cc}:{appid}", "app", build, force)
+    r = _cached(f"store:app4:{cc}:{appid}", "app", build, force)
     if r.get("appid"):
         r["diff"] = b.difficulty(r.get("rarest_pct"), False) if r.get("ach_total") else "unknown"
         owned, wish = _flags(b)
@@ -275,15 +210,23 @@ def app(b, appid: int, cc: str, force=False) -> dict:
     return r
 
 
-def _sh_app(appid: int) -> dict:
-    d = feeds.get_json(f"{SH_API}/{appid}")
-    return d if isinstance(d, dict) else {}
-
-
-def _sh_achs(appid: int) -> dict[str, dict]:
-    """apiName -> Steam Hunters entry (name, description, obtainability: 0 = obtainable)."""
-    d = feeds.get_json(f"{SH_API}/{appid}/achievements")
-    return {a.get("apiName"): a for a in d if isinstance(a, dict)} if isinstance(d, list) else {}
+def _keyless_achs(appid: int) -> list[dict]:
+    """Every achievement with name, description, icon and global %, from Steam without a key
+    (IPlayerService/GetGameAchievements): for when there's no working Steam Web API key."""
+    d = feeds.get_json(f"{backend.STEAM_API}/IPlayerService/GetGameAchievements/v1/", {"appid": appid, "language": "english"}) or {}
+    base = f"https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/{appid}/"
+    out = []
+    for a in ((d.get("response") or {}).get("achievements") or []):
+        if a.get("archived"):
+            continue
+        try:
+            pct = round(float(a.get("player_percent_unlocked")), 1)
+        except (TypeError, ValueError):
+            pct = None
+        out.append({"api": a.get("internal_name", ""), "name": a.get("localized_name") or a.get("internal_name", ""),
+                    "desc": a.get("localized_desc", ""), "icon": feeds.safe_url(base + a["icon"]) if a.get("icon") else "",
+                    "hidden": bool(a.get("hidden")), "pct": pct})
+    return out
 
 
 def _rarest(appid: int) -> float | None:
@@ -294,7 +237,7 @@ def _rarest(appid: int) -> float | None:
 
 def app_extras(b, appid: int, cc: str, force=False) -> dict:
     """The parts of a store page that need extra lookups: every achievement (easiest first), editions,
-    DLC (and whether the 100% needs DLC), and similar games with their difficulty. Cached like the page."""
+    DLC, and similar games with their difficulty. Cached like the page."""
     appid = int(appid)
     key = b.settings.get("key", "")
 
@@ -306,17 +249,14 @@ def app_extras(b, appid: int, cc: str, force=False) -> dict:
             f_schema = pool.submit(lambda: feeds.get_json(f"{backend.STEAM_API}/ISteamUserStats/GetSchemaForGame/v2/",
                                                           {"key": key, "appid": appid, "l": "english"}) if key else None)
             f_gl = pool.submit(lambda: feeds.get_json(f"{backend.STEAM_API}/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/", {"gameid": appid}))
-            f_sh, f_sha = pool.submit(_sh_app, appid), pool.submit(_sh_achs, appid)
             f_like = pool.submit(feeds.get_bytes, f"{backend.STORE}/recommended/morelike/app/{appid}/", {"l": "english", "cc": cc})
-            schema, gl, sh, sh_achs, like = f_schema.result(), f_gl.result(), f_sh.result(), f_sha.result(), f_like.result()
+            schema, gl, like = f_schema.result(), f_gl.result(), f_like.result()
         pcts = {a["name"]: round(float(a["percent"]), 1) for a in (((gl or {}).get("achievementpercentages") or {}).get("achievements") or [])}
         meta = ((((schema or {}).get("game") or {}).get("availableGameStats") or {}).get("achievements")) or []
         achs = [{"api": m["name"], "name": m.get("displayName") or m["name"], "desc": m.get("description", ""),
-                 "icon": feeds.safe_url(m.get("icon", "")), "hidden": bool(m.get("hidden")), "pct": pcts.get(m["name"]),
-                 "unobtainable": bool((sh_achs.get(m["name"]) or {}).get("obtainability"))} for m in meta]
-        if not achs and pcts:   # no (working) key: names and descriptions from Steam Hunters, no icons
-            achs = [{"api": k, "name": (sh_achs.get(k) or {}).get("name") or k, "desc": (sh_achs.get(k) or {}).get("description", ""),
-                     "icon": "", "hidden": False, "pct": v, "unobtainable": bool((sh_achs.get(k) or {}).get("obtainability"))} for k, v in pcts.items()]
+                 "icon": feeds.safe_url(m.get("icon", "")), "hidden": bool(m.get("hidden")), "pct": pcts.get(m["name"])} for m in meta]
+        if not achs and pcts:   # no (working) key: Steam's keyless list
+            achs = _keyless_achs(appid)
         achs.sort(key=lambda a: -(a["pct"] if a["pct"] is not None else -1))
         # editions: the purchase options Steam lists on the page ("Hades - 24,50€")
         editions = []
@@ -330,9 +270,6 @@ def app_extras(b, appid: int, cc: str, force=False) -> dict:
         det = feeds._details(dlc_ids, cc) if dlc_ids else {}
         dlc = [{"appid": i, "name": det[i]["name"], "price": det[i]["price"], "price_orig": det[i]["price_orig"], "discount": det[i]["discount"],
                 "reviews": det[i]["reviews"], "assets": det[i]["assets"], "release_ts": det[i]["release_ts"]} for i in dlc_ids if i in det]
-        # does the 100% need DLC? Steam Hunters counts players who finished the base game separately
-        base, full = sh.get("playersBaseGameCompletedCount"), sh.get("playersCompletedCount")
-        dlc_note = ("paid" if sh.get("hasPaidDlc") else "free") if (base is not None and full is not None and base != full) else ("none" if sh else "unknown")
         # similar games (Steam's "More like this"), with difficulty from each game's rarest achievement
         ids = []
         for m in re.finditer(rb'data-ds-appid="(\d+)"', like or b""):
@@ -344,11 +281,9 @@ def app_extras(b, appid: int, cc: str, force=False) -> dict:
         ids = [i for i in ids if i in sdet and sdet[i].get("type", 0) == 0]
         with ThreadPoolExecutor(max_workers=6) as pool:
             rare = dict(zip(ids, pool.map(_rarest, ids)))
-        shs = _steamhunters(ids) if ids else {}
-        similar = [{**_item(i, sdet[i]["name"], sdet[i]), "rarest_pct": rare.get(i), "hunters": shs.get(i)} for i in ids]
-        return {"achievements": achs, "editions": editions, "dlc": dlc, "dlc_note": dlc_note,
-                "sh_base_completed": base, "sh_completed": full, "similar": similar}
-    r = _cached(f"store:extras:{cc}:{appid}", "app", build, force)
+        similar = [{**_item(i, sdet[i]["name"], sdet[i]), "rarest_pct": rare.get(i)} for i in ids]
+        return {"achievements": achs, "editions": editions, "dlc": dlc, "similar": similar}
+    r = _cached(f"store:extras2:{cc}:{appid}", "app", build, force)
     for g in r.get("similar") or []:
         g["diff"] = b.difficulty(g.get("rarest_pct"), False) if g.get("rarest_pct") is not None else "unknown"
     _mark(r.get("similar") or [], b)

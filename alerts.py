@@ -100,7 +100,7 @@ class Alerts:
         self.save()
         if not new:
             return
-        hours = lambda i: self.b.time_100(i["appid"])[0]   # noqa: E731  your own time, else Steam Hunters' median
+        hours = lambda i: self.b.time_100(i["appid"])[0]   # noqa: E731  your own time to 100%, if you set one
         new.sort(key=lambda i: hours(i) or 999)
         if len(new) == 1:
             i = new[0]

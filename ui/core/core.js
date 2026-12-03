@@ -88,7 +88,7 @@ P.diffHint = d => {
     unknown: "No global unlock data", done: "All achievements unlocked" }[d] || "";
 };
 P.autoPlan = g => {
-  const rank = a => a.unobtainable ? 4 : (a.flags || []).includes("missable") ? 0 : (a.flags || []).includes("grind") ? 3 : (a.flags || []).includes("online") ? 2 : 1;
+  const rank = a => (a.flags || []).includes("missable") ? 0 : (a.flags || []).includes("grind") ? 3 : (a.flags || []).includes("online") ? 2 : 1;
   return g.achievements.filter(a => !a.skip).sort((a, b) => rank(a) - rank(b) || (b.pct ?? -1) - (a.pct ?? -1)).map(a => a.api);
 };   // a.skip: "online" / "set" (an achievement set you skip) / "archived" (retired by the developer)
 /* a set's name without the game's own name in front: "Call of Duty: Black Ops 7 - Zombies" -> "Black Ops 7 - Zombies" */
@@ -266,7 +266,6 @@ P.data = {
   friendProfile: (sid, force) => { if (force) memo.delete(`fp:${sid}`); return remember(`fp:${sid}`, 3 * MIN, () => api.friend_profile(sid)); },
   friendsActivity: () => remember("fact", MIN, () => api.friends_activity()),
   playerProfile: (q, force) => { if (force) memo.delete(`pp:${q}`); return remember(`pp:${q}`, 10 * MIN, () => api.player_profile(q)); },
-  shUser: sid => remember(`shu:${sid}`, 30 * MIN, () => api.steamhunters_user(sid)),
   community: (sid, force) => { if (force) memo.delete(`cp:${sid}`); return remember(`cp:${sid}`, 10 * MIN, () => api.community_profile(sid, !!force)); },
   recentActivity: sid => remember(`ra:${sid || "me"}`, 5 * MIN, () => api.recent_activity(sid || null)),
   accounts: () => api.accounts(),
@@ -284,7 +283,6 @@ P.data = {
   homeFeed: force => api.home_feed(!!force),
   newsGroups: () => api.news_groups(),
   storeFront: force => api.store_front(!!force),
-  storeHunt: force => api.store_hunt(!!force),
   storeSearch: q => api.store_search(q),
   storeApp: (appid, force) => {
     if (force) memo.delete(`app:${appid}`);
@@ -706,6 +704,7 @@ P.showAbout = () => {
     <p>Steam achievement hunting. Free software under the <a href="${gh}/blob/main/LICENSE">GNU General Public License v3.0</a>.</p>
     <p class="pc-ask-dim">Popped isn't affiliated with or endorsed by Valve. Steam is a trademark of Valve Corporation. Other names are used only to say where data comes from or which style something is inspired by.</p>
     <p class="pc-ask-dim">Everything Popped stores stays on this PC, and nothing is sent to Popped's developer. <a href="${gh}/blob/main/PRIVACY.md">Privacy</a> lists what goes where.</p>
+    <p class="pc-ask-dim">Video guides use YouTube API Services. By using them you agree to the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>; see also the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>
     <div class="pc-ask-b"><button class="pc-about-n">Third-party notices</button><button class="pc-about-g">GitHub</button><button class="pc-ask-t pc-about-ok">OK</button></div></div>`, "pc-ask-ov");
   ov.querySelector(".pc-about-ok").onclick = () => closeOverlay();
   ov.querySelector(".pc-about-g").onclick = () => P.actions.openUrl(gh);
@@ -891,7 +890,7 @@ async function poll() {
       P.emit("refreshed", st.refresh);
     }
     wasRunning = st.refresh.running;
-    // the library is saved early in a refresh (before store and Steam Hunters lookups): show it right away
+    // the library is saved early in a refresh (before store lookups): show it right away
     const libAt = st.refresh.lib_at || 0;
     if (lastLibAt === null) lastLibAt = libAt;          // first poll: just remember where we are
     else if (libAt && libAt !== lastLibAt) {
@@ -1018,7 +1017,7 @@ document.addEventListener("click", e => { if (e.target.closest("button, a, [data
    (P.SETTINGS_ALIAS). Each look draws this its own way. */
 P.SETTINGS_ALIAS = { accounts: "account", hide: "library", pace: "difficulty", tray: "look" };
 P.settingsModel = () => {
-  const s = S.settings, n = s.notify || {}, pace = S.pace || {}, al = s.alerts || {}, dc = s.discord || {}, cp = s.companion || {};
+  const s = S.settings, n = s.notify || {}, al = s.alerts || {}, dc = s.discord || {}, cp = s.companion || {};
   const pct = v => Math.round(v * 100) + "%", x = v => "×" + (+v).toFixed(2), raw = v => (+v).toFixed(1);
   const head = label => ({ type: "head", label });
   return [
@@ -1062,15 +1061,11 @@ P.settingsModel = () => {
       { type: "toggle", path: "hide_online_heavy", label: "Mostly online games", sub: "30% or more of the achievements look online or multiplayer (guessed)", value: s.hide_online_heavy },
       { type: "custom", id: "hiddenGames", label: "Games you hid" },
     ] },
-    { id: "difficulty", group: "Hunting", title: "Difficulty & time", lead: "Difficulty comes from the rarest achievement you still need. Time to 100% is the median of the players who perfected the game (Steam Hunters), or your own time, which you can set on a game page.", rows: [
+    { id: "difficulty", group: "Hunting", title: "Difficulty & time", lead: "Difficulty comes from the rarest achievement you still need. Time to 100% is your own estimate, which you can set on each game's page.", rows: [
       { type: "number", path: "diff.easy", label: "Easy", sub: "That achievement is owned by at least this % of players", value: s.diff.easy, min: 0, max: 100, step: .5 },
       { type: "number", path: "diff.moderate", label: "Moderate", sub: "% of players", value: s.diff.moderate, min: 0, max: 100, step: .5 },
       { type: "number", path: "diff.hard", label: "Hard", sub: "% of players. Anything rarer is Brutal.", value: s.diff.hard, min: 0, max: 100, step: .1 },
       { type: "number", path: "quick_hours", label: "Quick win", sub: "Hours left that count as a quick win", value: s.quick_hours, min: .5, max: 100, step: .5 },
-      head("Your pace"),
-      { type: "select", path: "pace.mode", label: "Times to 100%", value: s.pace.mode, options: [["manual", "Use my factor"], ["auto", "Learn from my games"]],
-        sub: pace.learned ? `Learned from ${pace.samples} of your perfect games: ×${pace.learned}` : `Learning needs 3 perfect games with a Steam Hunters time (you have ${pace.samples || 0})` },
-      { type: "range", path: "pace.factor", label: "My factor", sub: "×1.00 = the average player, ×1.25 = you take 25% longer", value: s.pace.factor, min: .5, max: 2, step: .05, fmt: x },
     ] },
     { id: "suggestions", group: "Hunting", title: "Suggestions", lead: "What counts most when Popped suggests a game.", rows: [
       { type: "range", path: "weights.genre", label: "Similar genres", value: s.weights.genre, min: 0, max: 2, step: .1, fmt: raw },
@@ -1156,7 +1151,7 @@ P.settingsModel = () => {
       { type: "secret", path: "sgdb_key", label: "SteamGridDB API key", sub: `Optional: fills in art Steam doesn't have, and sharp icons for Discord. Free at <a href="https://www.steamgriddb.com/profile/preferences/api">steamgriddb.com › Preferences › API</a>. Stored only on this PC.`, set: s.sgdb_set },
       { type: "buttons", label: "Update art", sub: "Look up icons, covers, heroes and logos for every game again", buttons: [["Update art", () => P.actions.refreshArt()]] },
       head("Video guides"),
-      { type: "secret", path: "yt_key", label: "YouTube API key", sub: `Optional: lists guide videos inside Popped and plays them in YouTube's own player. Without it, Popped opens YouTube's search in your browser. Free from <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">Google Cloud › YouTube Data API v3</a> (enable it, then Credentials › Create API key); 10,000 units a day is about 95 searches. Stored only on this PC.`, set: s.yt_set },
+      { type: "secret", path: "yt_key", label: "YouTube API key", sub: `Optional: lists guide videos inside Popped and plays them in YouTube's own player. Without it, Popped opens YouTube's search in your browser. Free from <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">Google Cloud › YouTube Data API v3</a> (enable it, then Credentials › Create API key); 10,000 units a day is about 95 searches. Stored only on this PC.<br>Video search uses YouTube API Services: by adding a key you agree to the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>, and the <a href="https://policies.google.com/privacy">Google Privacy Policy</a> applies.`, set: s.yt_set },
     ] },
     { id: "updates", group: "Data", title: "Updates", lead: S.installed ? "" : "This copy runs from source. Updates are for copies installed with the Popped installer; new versions are on GitHub.", rows: [
       ...(S.installed ? [{ type: "select", label: "When there's a new version", sub: "Popped checks GitHub when it starts and once a day", path: "update_mode", value: s.update_mode || "ask",

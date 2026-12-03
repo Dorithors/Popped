@@ -29,19 +29,17 @@ F_FEEDS = backend.DATA / "feeds.json"
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Popped/4.0"}
 MAX_BYTES = 3_000_000
 
+# Only sources whose terms allow an app to show their feed: Steam's own news, and PCGamesN, whose
+# terms allow using its RSS feeds with a link to the original article (networknmedia.com/terms).
+# Left out on purpose (checked 2026-12-03): Future plc (PC Gamer, GamesRadar+) forbids bots that
+# monitor its content; Ziff Davis (IGN, Eurogamer, Rock Paper Shotgun, VG247) forbids retrieval
+# programs; GamingOnLinux's feed says "do not reproduce without consent". Ask before adding a source.
 NEWS_GROUPS = {
     "steam": ("Steam news for your games", []),
-    "pc": ("PC sites", [("PC Gamer", "https://www.pcgamer.com/rss/"),
-                        ("Rock Paper Shotgun", "https://www.rockpapershotgun.com/feed"),
-                        ("PCGamesN", "https://www.pcgamesn.com/mainrss.xml")]),
-    "general": ("General gaming sites", [("Eurogamer", "https://www.eurogamer.net/feed"),
-                                         ("IGN", "https://feeds.feedburner.com/ign/pc-articles"),
-                                         ("VG247", "https://www.vg247.com/feed"),
-                                         ("GamesRadar+", "https://www.gamesradar.com/rss/")]),
-    "deck": ("Steam & Deck news", [("Steam", "https://store.steampowered.com/feeds/news/"),
-                                   ("GamingOnLinux", "https://www.gamingonlinux.com/article_rss.php")]),
+    "pc": ("PCGamesN", [("PCGamesN", "https://www.pcgamesn.com/mainrss.xml")]),
+    "deck": ("Steam & Steam Deck news", [("Steam", "https://store.steampowered.com/feeds/news/")]),
 }
-TTL = {"releases": 3 * 3600, "news": 30 * 60, "changelogs": 60 * 60, "game": 6 * 3600, "sh": 7 * 86400, "events": 12 * 3600}
+TTL = {"releases": 3 * 3600, "news": 30 * 60, "changelogs": 60 * 60, "game": 6 * 3600, "week": 7 * 86400, "events": 12 * 3600}
 _lock = threading.Lock()
 _cache: dict = {}
 
@@ -49,10 +47,17 @@ _cache: dict = {}
 # --------------------------------------------------------------------------- #
 # helpers
 # --------------------------------------------------------------------------- #
+# cache keys from Popped 0.1 holding data from sources Popped no longer reads (old news sources, Map Genie /
+# IGN lookups, YouTube's search page, Steam Hunters): dropped when the cache loads
+OLD_KEYS = ("news:", "game:", "maps:", "yt:", "shach:", "shuser:", "store:hunt", "store:app3:", "store:extras")
+
+
 def _load():
     global _cache
     if not _cache:
         _cache = backend.load_json(F_FEEDS, {})
+        if any(k.startswith(OLD_KEYS) for k in _cache):
+            _cache = {k: v for k, v in _cache.items() if not k.startswith(OLD_KEYS)}
     return _cache
 
 
@@ -305,7 +310,7 @@ def releases(cc: str, force: bool = False) -> dict:
 # news + patch notes
 # --------------------------------------------------------------------------- #
 NS = {"media": "http://search.yahoo.com/mrss/", "atom": "http://www.w3.org/2005/Atom",
-      "content": "http://purl.org/rss/1.0/modules/content/"}
+      "content": "http://purl.org/rss/1.0/modules/content/", "dc": "http://purl.org/dc/elements/1.1/"}
 
 
 def parse_feed(source: str, body: bytes) -> list[dict]:
@@ -334,8 +339,19 @@ def parse_feed(source: str, body: bytes) -> list[dict]:
         title = plain(g("title"), 0)
         if title and safe_url(link):
             out.append({"source": source, "title": title, "url": safe_url(link), "excerpt": plain(desc),
+                        "author": plain(g("dc:creator") or g("atom:author/atom:name") or g("author"), 0)[:80],
                         "image": safe_url(img), "t": ts(g("pubDate") or g("atom:published") or g("atom:updated"))})
     return out
+
+
+# Steam's news API also passes on press articles (PC Gamer, Rock Paper Shotgun, ...). Only those from
+# sources whose own terms allow showing their feeds are kept (see NEWS_GROUPS); the rest are left out.
+PRESS_OK = {"pcgamesn"}
+
+
+def press_ok(n: dict) -> bool:
+    label = re.sub(r"[^a-z0-9]", "", (n.get("feedlabel") or "").lower())
+    return label in PRESS_OK and not FOREIGN.search(n.get("title", ""))
 
 
 def steam_news(appids: list[int], names: dict[int, str], patch_only: bool) -> list[dict]:
@@ -352,8 +368,8 @@ def steam_news(appids: list[int], names: dict[int, str], patch_only: bool) -> li
             if not patch_only and "patchnotes" in (n.get("tags") or []):
                 continue  # patch notes have their own mode
             official = n.get("feedname") == "steam_community_announcements"
-            if not official and FOREIGN.search(n.get("title", "")):
-                continue  # Steam passes on press feeds in many languages; keep English-ish ones
+            if not official and not press_ok(n):
+                continue
             item = {"source": names.get(appid, "") if official else (n.get("feedlabel") or n.get("author") or "News"),
                     "game": names.get(appid, ""), "appid": appid, "official": official,
                     "title": plain(n.get("title", ""), 0), "url": safe_url(n.get("url", "")),
@@ -401,7 +417,7 @@ def news(b: "backend.Backend", groups: list[str], force: bool = False) -> dict:
         if not out:
             raise RuntimeError("No news could be loaded.")
         return {"items": out, "groups": [[g, NEWS_GROUPS[g][0]] for g in groups]}
-    return cached("news:" + ",".join(sorted(groups)), "news", build, force)
+    return cached("news2:" + ",".join(sorted(groups)), "news", build, force)   # news2: after the source list changed
 
 
 def changelogs(b: "backend.Backend", force: bool = False) -> dict:
@@ -510,8 +526,9 @@ def _yt_age(iso: str) -> str:
 
 def youtube_search(query: str, key: str, limit: int = 12) -> list[dict]:
     """Videos through the YouTube Data API with the user's own key (YouTube's terms don't allow
-    reading its search pages). Only embeddable videos, not ones made for kids; they play in YouTube's
-    own embedded player. Uses about 101 of the key's 10,000 daily quota units per search."""
+    reading its search pages). Results are shown as YouTube returns them (its terms don't allow
+    changing search results); `videoEmbeddable` only asks for videos the embedded player can play.
+    Uses about 101 of the key's 10,000 daily quota units per search."""
     try:
         r = backend.session.get(f"{YT_API}/search", params={"part": "snippet", "type": "video", "q": query, "maxResults": limit,
                                                               "videoEmbeddable": "true", "relevanceLanguage": "en", "key": key}, timeout=15)
@@ -533,12 +550,12 @@ def youtube_search(query: str, key: str, limit: int = 12) -> list[dict]:
     out = []
     for vid in ids:
         x = by.get(vid)
-        if not x or (x.get("status") or {}).get("madeForKids"):
+        if not x:
             continue
         sn, cd = x.get("snippet") or {}, x.get("contentDetails") or {}
         length = _yt_duration(cd.get("duration", ""))
-        if not length or length == "0:00":   # live streams and premieres
-            continue
+        if not length or length == "0:00":   # live streams and premieres: shown, labelled
+            length = "Live" if sn.get("liveBroadcastContent") in ("live", "upcoming") else ""
         out.append({"id": vid, "title": str(sn.get("title", ""))[:200], "channel": str(sn.get("channelTitle", ""))[:80], "length": length,
                     "views": _yt_count((x.get("statistics") or {}).get("viewCount")), "age": _yt_age(sn.get("publishedAt", "")),
                     "thumb": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg"})
@@ -557,13 +574,13 @@ def videos(name: str, ach: str = "", force: bool = False, key: str = "") -> dict
 
 
 def game_extras(appid: int, name: str, force: bool = False) -> dict:
-    """News (developer posts, patch notes and press) plus tips: guides and forum threads."""
+    """News (developer posts, patch notes, and press from allowed sources) plus tips: guides and forum threads."""
     def build():
         d = get_json(f"{backend.STEAM_API}/ISteamNews/GetNewsForApp/v2/", {"appid": appid, "count": 12, "maxlength": 400}) or {}
         news = []
         for n in (d.get("appnews") or {}).get("newsitems", []):
             official = n.get("feedname") == "steam_community_announcements"
-            if not official and FOREIGN.search(n.get("title", "")):
+            if not official and not press_ok(n):
                 continue
             item = {"source": "Developer" if official else (n.get("feedlabel") or n.get("author") or "News"),
                     "patch": "patchnotes" in (n.get("tags") or []), "title": plain(n.get("title", ""), 0),
@@ -574,4 +591,4 @@ def game_extras(appid: int, name: str, force: bool = False) -> dict:
             g, dsc = pool.submit(_guides, appid), pool.submit(_discussions, appid)
             guides, threads = g.result(), dsc.result()
         return {"news": news, "guides": guides, "threads": threads}
-    return cached(f"game:{appid}", "game", build, force)
+    return cached(f"game2:{appid}", "game", build, force)   # game2: after press sources changed

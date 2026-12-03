@@ -1,4 +1,4 @@
-"""Demo mode: fake Steam / store / Steam Hunters responses so you can try the app without an API key.
+"""Demo mode: fake Steam / store responses so you can try the app without an API key.
 Run:  python popped.py --demo    (data goes to ./data-demo, your real data is untouched)
 
 Your library, achievements, friends and times are made up. Art is real: the demo games use real
@@ -230,24 +230,6 @@ def fake_store_get(path, params):
     return None
 
 
-def fake_steamhunters(appids):
-    """Demo: Steam Hunters numbers (median 100% time) for the fake library and wishlist; other games
-    (store charts) ask the real Steam Hunters."""
-    out, rest = {}, []
-    wish = {w[0]: w for w in WISH}
-    for a in appids:
-        h = DB[a]["h100"] if a in DB else (30 + a % 90) if a in wish else None
-        if a in DB or a in wish:
-            n = 200 + a % 4000
-            out[a] = {"hunters": n, "perfected": n // 7, "perfect_rate": round(100 / 7, 1), "median_h": h,
-                      "points": 100 + a % 900, "ach_count": len(DB[a]["achs"]) if a in DB else 40, "unobtainable": 0}
-        else:
-            rest.append(a)
-    if rest:
-        out.update(_real["steamhunters"](rest))
-    return out
-
-
 class _FastTime:
     """backend.time replacement: no sleeping in demo mode."""
     def __getattr__(self, n):
@@ -292,9 +274,6 @@ def install():
     _real["steam_get"] = backend.steam_get
     backend.steam_get = fake_steam_get
     backend.store_get = fake_store_get
-    import store
-    _real["steamhunters"] = store._steamhunters
-    store._steamhunters = fake_steamhunters
     backend.time = _FastTime()
 
 
@@ -314,4 +293,7 @@ def prepare(b: "backend.Backend"):
                            {"id": "g2", "type": "achievements", "target": 60, "period": "month"},
                            {"id": "g3", "type": "game", "appid": 367520, "deadline": "2026-12-31"}]
         b.user["notes"]["367520"] = {"text": "Path of Pain: practise the saw section first.", "working": ["ACH_4"]}
+        b.save_user()
+    if not b.user.get("times"):   # demo: your own times to 100% for most games (the only source of times)
+        b.user["times"] = {str(a): g["h100"] for a, g in DB.items() if g.get("h100")}
         b.save_user()

@@ -3,7 +3,7 @@ Popped backend: fetches and caches everything, and exposes an `Api` object
 that the UI calls (through pywebview, or the local HTTP fallback in popped.py).
 
 All data lives in ./data next to this file. Nothing is sent anywhere except
-requests to Steam and Steam Hunters.
+requests to Steam.
 """
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ import math
 import os
 import random
 import re
-import statistics
 import sys
 import threading
 import time
@@ -32,7 +31,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.1"   # shown by the installer (installer/build.ps1 reads it from here)
+VERSION = "0.1.1"   # shown by the installer (installer/build.ps1 reads it from here)
 # Installed with the Popped installer (it puts installed.txt next to popped.py): data lives in
 # %APPDATA%\Popped, so updating or uninstalling never touches it. A copy run from its own folder
 # keeps data\ next to it.
@@ -151,7 +150,7 @@ DEFAULT_SETTINGS = {
     "hide_spoilers": True,      # blur hidden achievements you haven't unlocked yet
     "start_page": "home",       # "home" or "last": reopen on the page you closed Popped on
     "home_feed": "news",        # Home: "news" or "changelogs" (patch notes of recent + tracked games)
-    "news_sources": ["steam", "pc", "general", "deck"],   # see feeds.NEWS_GROUPS
+    "news_sources": ["steam", "pc", "deck"],   # see feeds.NEWS_GROUPS
     "release_filters": ["reviewed"],  # Home "New on PC" chips: reviewed, genres, big, ach
     "default_sort": "recent",   # Library opens with the most recently played games first
     "art_v": 0,                 # bumped by "Update art now" so the UI skips its cached copies
@@ -171,7 +170,7 @@ DEFAULT_USER = {"tracked": [], "hidden": [], "notes": {}, "goals": [], "deadline
                 "session_goal": None,   # {"appid", "apis": [...], "t"}: achievements to go for this session
                 "maps": {},        # {"<appid>": {"source": "pins" or "link", "url", "title"}}: the companion's map
                 "pinmaps": {},     # {"<appid>": {"image", "markers": [{"x", "y", "label", "api", "done"}]}}: your own map
-                "times": {}}       # {"<appid>": hours}: your own time to 100% (else Steam Hunters' median)
+                "times": {}}       # {"<appid>": hours}: your own time to 100%
 
 session = requests.Session()
 session.headers["User-Agent"] = "Popped/4.0 (local app)"
@@ -447,6 +446,11 @@ class Backend:
         self.lib = load_json(F_LIBRARY, {})
         F_HLTB_OLD.unlink(missing_ok=True)
         self.store = load_json(F_STORE, {})
+        if any("sh" in v for v in self.store.values() if isinstance(v, dict)):   # Steam Hunters data from 0.1
+            for v in self.store.values():
+                if isinstance(v, dict):
+                    v.pop("sh", None)
+            save_json(F_STORE, self.store)
         self.sets = load_json(F_SETS, {})
         self.friends = load_json(F_FRIENDS, {})
         self.wishlist = load_json(F_WISHLIST, {})
@@ -587,7 +591,7 @@ class Backend:
             games = keep + results
 
             # Save the library now, so games and achievements show while the slower parts below
-            # (store details, Steam Hunters times and art) are still filling in.
+            # (store details and art) are still filling in.
             # The UI notices progress["lib_at"] change and reloads.
             self.lib = {"player": player, "games": games, "owned": basics, "recent": recent,
                         "no_achievements": sorted(no_ach), "refreshed_at": time.time()}
@@ -598,10 +602,6 @@ class Backend:
             # Store details (tags, controller, Deck, price) and art paths: 50 games per request,
             # so even a big library takes seconds. Refreshed monthly.
             self._store_update([g["appid"] for g in games])
-            try:
-                self._sh_update([g["appid"] for g in games])
-            except Exception:  # noqa: BLE001  Steam Hunters is optional
-                pass
             try:
                 self._sets_update(games)
             except Exception:  # noqa: BLE001  achievement sets are optional
@@ -1128,10 +1128,6 @@ class Backend:
                             "rarest_pct": round(min(pcts), 1),
                             "genres": st.get("genres", []), "deck": st.get("deck", "unknown"),
                             "controller": st.get("controller", "none")})
-            try:
-                self._sh_update([o["appid"] for o in out], max_age=7 * 86400)   # median 100% times
-            except Exception:  # noqa: BLE001  Steam Hunters is optional
-                pass
             self._fetch_sgdb([o["appid"] for o in out])
             self.wishlist = {"items": out, "refreshed_at": time.time()}
             save_json(F_WISHLIST, self.wishlist)
@@ -1139,19 +1135,6 @@ class Backend:
             self.wishlist["error"] = str(e)
         finally:
             self.wishlist["running"] = False
-
-    def _sh_update(self, appids: list[int], max_age: float = 14 * 86400):
-        """Steam Hunters numbers per game (unobtainable achievements, perfect rate, median 100%)."""
-        import store
-        need = [a for a in appids if time.time() - ((self.store.get(str(a)) or {}).get("sh") or {}).get("at", 0) > max_age]
-        if not need:
-            return
-        self._p("Checking Steam Hunters", 0, len(need))
-        got = store._steamhunters(need)
-        for a in need:
-            st = self.store.setdefault(str(a), {"at": 0})
-            st["sh"] = {**(got.get(a) or {}), "at": time.time()}
-        save_json(F_STORE, self.store)
 
     def _sets_update(self, games: list[dict], max_age: float = 14 * 86400):
         """Steam's achievement sets (base game, DLC, modes) and archived achievements for every game.
@@ -1234,7 +1217,7 @@ class Backend:
         for a in need:
             old = self.store.get(str(a)) or {}
             # remember misses too (delisted games), so we don't ask again every refresh
-            self.store[str(a)] = {**({k: old[k] for k in ("sgdb", "sh") if k in old}),
+            self.store[str(a)] = {**({k: old[k] for k in ("sgdb",) if k in old}),
                                   **(got.get(a) or {"ok": False, "v": STORE_V, "at": time.time(), "assets": {}})}
         self._p(done=len(need))
         save_json(F_STORE, self.store)
@@ -1296,16 +1279,9 @@ class Backend:
 
     # ---------------- Derived data ----------------
     def pace_factor(self) -> dict:
-        pace = self.settings["pace"]
-        samples = []
-        for g in self.lib.get("games", []):
-            med = ((self.store.get(str(g["appid"])) or {}).get("sh") or {}).get("median_h")
-            done = sum(a["achieved"] for a in g["achievements"]) == g["total_ach"]
-            if done and med and g["playtime_h"] > 0.5:
-                samples.append(g["playtime_h"] / med)
-        learned = round(min(3.0, max(0.3, statistics.median(samples))), 2) if len(samples) >= 3 else None
-        factor = learned if pace["mode"] == "auto" and learned else float(pace.get("factor") or 1.0)
-        return {"factor": factor, "learned": learned, "samples": len(samples)}
+        """No outside completion times any more (Steam Hunters was left out 2026-12-03), so there's nothing
+        to learn a pace from: your own time to 100% is already your own estimate."""
+        return {"factor": 1.0, "learned": None, "samples": 0}
 
     def difficulty(self, pct, done) -> str:
         if done:
@@ -1335,8 +1311,9 @@ class Backend:
         return {"n": n, "only": only, "skip": skip, "own": mine or ""}
 
     def time_100(self, appid: int, st: dict | None = None) -> tuple:
-        """Hours to 100% and where they come from: your own time for the game ("own"; also the old
-        overrides.json "hours"), else Steam Hunters' median time of the players who perfected it ("sh")."""
+        """Hours to 100%: your own time for the game ("own"; also the old overrides.json "hours").
+        No outside source: HowLongToBeat's terms don't allow apps to read it, and Steam Hunters is left out
+        until its owner says apps may use its data."""
         own = (self.user.get("times") or {}).get(str(int(appid)))
         if own is None and F_OVERRIDES.exists():
             own = (load_json(F_OVERRIDES, {}).get(str(int(appid))) or {}).get("hours")
@@ -1345,9 +1322,7 @@ class Backend:
                 return float(own), "own"
             except (TypeError, ValueError):
                 pass
-        st = st if st is not None else self.store.get(str(int(appid)), {})
-        med = (st.get("sh") or {}).get("median_h")
-        return (float(med), "sh") if med else (None, "")
+        return None, ""
 
     def summary(self, g: dict, pace: float) -> dict:
         st = self.store.get(str(g["appid"]), {})
@@ -1393,8 +1368,6 @@ class Backend:
             "sets": {"n": len(hi["sets"]), "done": sum(1 for x in hi["sets"] if x["done"])} if hi["sets"] else None,
             "tracked": g["appid"] in self.user["tracked"], "hidden": g["appid"] in self.user["hidden"],
             **self.local_state(g["appid"]),
-            "unobtainable": (st.get("sh") or {}).get("unobtainable") or 0,
-            "sh_median_h": (st.get("sh") or {}).get("median_h"), "sh_perfect_rate": (st.get("sh") or {}).get("perfect_rate"),
         }
 
     def visible(self, s: dict) -> bool:
@@ -1924,16 +1897,11 @@ class Api:
         note = b.user["notes"].get(str(appid), {"text": "", "working": []})
         achs = sorted(g["achievements"], key=lambda a: (a["achieved"], -(a["pct"] if a["pct"] is not None else -1)))
         pins = [p["api"] for p in b.user.get("pins", []) if p["appid"] == appid]
-        unob = []
-        if s.get("unobtainable"):
-            import feeds
-            sha = feeds.cached(f"shach:{appid}", "sh", lambda: {"apis": [a.get("apiName") for a in (feeds.get_json(f"https://steamhunters.com/api/apps/{appid}/achievements") or []) if isinstance(a, dict) and a.get("obtainability")]})
-            unob = sha.get("apis") or []
         prog = b.ach_progress(appid)
         hi = b.hunt_info(g)
         of = (b.sets.get(str(appid)) or {}).get("of") or {} if hi["sets"] else {}
         arch = set((b.sets.get(str(appid)) or {}).get("arch") or [])
-        achs = [{**a, "unobtainable": a["api"] in unob, **({"prog": prog[a["api"]]} if a["api"] in prog else {}),
+        achs = [{**a, **({"prog": prog[a["api"]]} if a["api"] in prog else {}),
                  **({"skip": hi["excl"][a["api"]]} if a["api"] in hi["excl"] else {}),
                  **({"set": of[a["api"]]} if a["api"] in of else {}), **({"archived": True} if a["api"] in arch else {})} for a in achs]
         goal = b.user.get("session_goal") or {}
@@ -1971,10 +1939,6 @@ class Api:
             self._b.user["favorite_game"] = int(favorite) if str(favorite).isdigit() else None
         self._b.save_user()
         return {"ok": True}
-
-    def steamhunters_user(self, steamid):
-        import userprofile
-        return userprofile.steamhunters_user(str(steamid))
 
     def friends_activity(self):
         return self._b.friends_activity()
@@ -2326,10 +2290,6 @@ class Api:
         import store
         return store.front(self._b, self._b.settings.get("store_region", "nl"), bool(force))
 
-    def store_hunt(self, force=False):
-        import store
-        return store.hunt(self._b, self._b.settings.get("store_region", "nl"), bool(force))
-
     def store_search(self, q):
         import store
         return store.search(self._b, str(q or ""), self._b.settings.get("store_region", "nl"))
@@ -2366,7 +2326,7 @@ class Api:
         return self._b.start_art_refresh()
 
     def set_time(self, appid, hours):
-        """Your own hours to 100% for a game (used instead of Steam Hunters' median); None clears it."""
+        """Your own hours to 100% for a game; None clears it."""
         t = self._b.user.setdefault("times", {})
         try:
             h = float(hours) if hours not in (None, "") else None

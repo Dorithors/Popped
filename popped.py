@@ -232,7 +232,7 @@ def warm_feeds(b: backend.Backend, delay: float = 2.0):
     def run():
         time.sleep(delay)
         api = backend.Api(b)
-        for name in ("home_feed", "releases", "store_front", "store_hunt"):
+        for name in ("home_feed", "releases", "store_front"):
             try:
                 getattr(api, name)()
             except Exception:  # noqa: BLE001  just a warm-up
@@ -321,6 +321,7 @@ def run_window(b: backend.Backend, notifier_only: bool, start_hidden: bool = Fal
         if win32:
             try:
                 import winframe
+                winframe._hook()   # YouTube's Referer for embedded videos, in every window
                 custom = not b.settings.get("native_titlebar")
                 if custom:
                     winframe.enable_drag_regions(main)

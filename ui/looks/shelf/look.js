@@ -64,7 +64,6 @@ function cover(g) {
       <i class="sh-cov-sheen"></i>
       <div class="sh-cov-hover"><b>${esc(g.name)}</b>${g.total_ach ? `${pctBar(g.pct, g.done ? "gold" : "")}
         <span>${g.unlocked}/${g.total_ach} · ${Math.floor(g.pct)}%</span><span>${timeLeft(g)}</span>${g.done ? "" : diffTag(g)}` : `<span>No achievements · ${P.hrs(g.playtime_h)} played</span>`}
-        ${g.unobtainable ? `<span class="sh-cov-unob">${P.plural(g.unobtainable, "unobtainable achievement")}</span>` : ""}
         ${g.installed ? `<span class="sh-cov-inst">${I.download}Installed${g.size ? " · " + P.bytes(g.size) : ""}</span>` : ""}</div></div></a>`;
 }
 /* popover menu anchored to a button. items: [{label, on, checked, sep, header}] or html */
@@ -483,7 +482,7 @@ function newsImg(i) {
 }
 function newsItem(i) {
   return `<a class="sh-news" href="${esc(i.url)}"><div class="sh-news-img">${newsImg(i)}</div>
-    <div class="sh-news-t"><div class="sh-news-m">${esc(i.source)}${i.game && i.game !== i.source ? ` · ${esc(i.game)}` : ""}<span>${ago2(i.t)}</span></div>
+    <div class="sh-news-t"><div class="sh-news-m">${esc(i.source)}${i.author ? ` · by ${esc(i.author)}` : ""}${i.game && i.game !== i.source ? ` · ${esc(i.game)}` : ""}<span>${ago2(i.t)}</span></div>
       <b>${esc(i.title)}</b>${i.excerpt ? `<p>${esc(i.excerpt)}</p>` : ""}</div></a>`;
 }
 function noteItem(i) {
@@ -713,7 +712,6 @@ async function pGame(main, arg) {
         <button class="sh-ico big" id="shMore" title="More">${I.gear}</button></div>
     </div>
     <div class="sh-sub">${flagTags(g)}<div class="sh-goalchip" id="shGoalChip"></div><span class="sh-sub-sp"></span><div class="sh-friends-mini" id="shFrMini"></div></div>
-    ${g.unobtainable ? `<div class="sh-unob">${I.flag}<div><b>${P.plural(g.unobtainable, "achievement")} can't be unlocked anymore</b><span>Steam Hunters lists ${g.unobtainable === 1 ? "it" : "them"} as unobtainable, so a real 100% isn't possible. ${g.unobtainable === 1 ? "It's" : "They're"} marked in the list and put last in the hunt plan.</span></div></div>` : ""}
     <div class="sh-cols"><div class="sh-colmain">
       <section class="sh-panel sh-achs"><header><div class="sh-tabs2 sh-achview"><button data-av="list">Achievements</button><button data-av="plan">Hunt plan</button></div>
         <span class="sh-dim">You've unlocked ${g.unlocked}/${g.total_ach} (${g.pct.toFixed(0)}%)</span>
@@ -830,16 +828,16 @@ function drawPlan(g) {
   const el = $("#shAchList");
   const by = Object.fromEntries(g.achievements.map(a => [a.api, a]));
   const order = P.planOrder(g), doneN = order.filter(a => by[a].achieved).length;
-  const next = order.filter(a => !by[a].achieved && !by[a].unobtainable);
+  const next = order.filter(a => !by[a].achieved);
   el.innerHTML = `<div class="sh-plan-h"><span><b>${doneN}</b> of ${order.length} done${g.est_left_h ? ` · ≈ ${P.hrs(g.est_left_h)} left` : ""}${(g.plan || []).length ? "" : " · auto order"}</span>
       <button class="sh-btn ghost small" id="shPlanAuto" title="Missables first, grind last, otherwise easiest first">Auto order</button>
       ${next.length ? `<button class="sh-btn small" id="shPlanGoal">${I.flag}Next 3 as session goal</button>` : ""}</div>
-    <div class="sh-plan">${order.map((api, i) => { const a = by[api]; return `<div class="sh-plan-r ${a.achieved ? "done" : ""} ${a.unobtainable ? "unob" : ""} ${spoiler(a) ? "spoiler" : ""}" draggable="true" data-api="${esc(api)}">
+    <div class="sh-plan">${order.map((api, i) => { const a = by[api]; return `<div class="sh-plan-r ${a.achieved ? "done" : ""} ${spoiler(a) ? "spoiler" : ""}" draggable="true" data-api="${esc(api)}">
       <i class="sh-plan-grip" title="Drag to reorder">${I.grip}</i><em class="sh-plan-n">${i + 1}</em>
       <span class="sh-plan-c">${a.achieved ? I.check : ""}</span>
       <div class="sh-ach-ico sm ${a.achieved ? "" : "gray"}" style="${a.icon ? `background-image:url('${esc(P.cached(a.achieved ? a.icon : a.icongray || a.icon))}')` : ""}"></div>
       <div class="sh-ach-t"><b>${esc(a.name)}</b><span>${esc(a.desc || "")}</span>${progBar(a, "sm")}</div>
-      ${(a.flags || []).filter(f => f === "missable" || f === "grind").map(f => `<span class="sh-flag">${P.FLAGS[f]}</span>`).join("")}${a.unobtainable ? `<span class="sh-flag warn">Unobtainable</span>` : ""}
+      ${(a.flags || []).filter(f => f === "missable" || f === "grind").map(f => `<span class="sh-flag">${P.FLAGS[f]}</span>`).join("")}
       <b class="sh-plan-p">${a.pct == null ? "–" : a.pct + "%"}</b></div>`; }).join("")}</div>`;
   const save = () => { g.plan = $$(".sh-plan-r", el).map(r => r.dataset.api); P.actions.savePlan(g.appid, g.plan); drawPlan(g); };
   let drag = null;
@@ -865,7 +863,7 @@ function drawGoalChip(g) {
 }
 function pickGoal(g) {
   const by = Object.fromEntries(g.achievements.map(a => [a.api, a]));
-  const cand = P.planOrder(g).filter(a => !by[a].achieved && !by[a].unobtainable);
+  const cand = P.planOrder(g).filter(a => !by[a].achieved);
   const sel = new Set(g.session_goal || []);
   const ov = P.overlay(`<div class="sh-goalpick"><h3>Session goal</h3><p class="sh-dim small">Pick what you want to unlock this session (up to 12). The session timer at the top ticks them off as they pop.</p>
     <div class="sh-goal-list">${cand.map(a => `<label class="${spoiler(by[a]) ? "spoiler" : ""}"><input type="checkbox" value="${esc(a)}" ${sel.has(a) ? "checked" : ""}>
@@ -908,7 +906,7 @@ async function openAch(g, api) {
         <button class="sh-btn ghost" id="achDl">${I.cal}${(g.deadlines || []).some(d => d.api === api && !d.done) ? "Deadline set" : "Set a deadline"}</button>`}</div>
     <section><h4>Your note</h4><textarea class="sh-input sh-achp-note" id="achNote" placeholder="Tips, where you left off, what's left…">${esc(g.ach_notes?.[api] || "")}</textarea></section>
     <section id="achFr"></section>
-    <section><h4>Video guides</h4><div id="achVids" class="sh-dim small">Searching YouTube…</div></section>
+    <section><h4>Video guides from YouTube</h4><div id="achVids" class="sh-dim small">Searching YouTube…</div></section>
     <section><h4>Steam guides and threads for “${esc(a.name)}”</h4><div class="sh-dim small sh-achp-hint">Steam's own search results; guides may cover more than this achievement.</div><div id="achGuides" class="sh-dim small">Searching Steam…</div>
       <div class="sh-tiplinks"><a href="https://www.youtube.com/results?search_query=${q}+achievement">More on YouTube ${I.ext}</a>
         <a href="https://truesteamachievements.com/searchresults.aspx?search=${encodeURIComponent(a.name)}">TrueSteamAchievements ${I.ext}</a>
@@ -1010,7 +1008,6 @@ function achRow(a, working, g) {
     ${pinned || noted ? `<div class="sh-ach-marks">${pinned ? `<i title="Pinned to Home">${I.pin}</i>` : ""}${noted ? `<i title="Has a note">${I.note}</i>` : ""}</div>` : ""}
     <div class="sh-ach-ico ${a.achieved ? "" : "gray"}" ${ico ? `style="background-image:url('${esc(P.cached(ico))}')"` : ""}>${ico ? "" : a.achieved ? I.trophy : I.lock}</div>
     <div class="sh-ach-t">${spoiler(a) ? `<em class="sh-spoil-l">Hidden achievement · hover to reveal</em>` : ""}<b>${esc(a.name)}</b><span>${esc(a.desc || (a.hidden ? "Hidden achievement" : ""))}</span>${progBar(a)}
-      ${a.unobtainable ? `<div class="sh-ach-f"><span class="sh-flag warn" title="Steam Hunters lists this achievement as unobtainable">Unobtainable</span></div>` : ""}
       ${(a.flags || []).length || setOf(a, g) || (a.skip && a.skip !== "online") ? `<div class="sh-ach-f">${setOf(a, g) ? `<span class="sh-flag set" title="Achievement set">${I.stack}${esc(P.setName(setOf(a, g).name, g.name))}</span>` : ""}${a.skip && a.skip !== "online" && !a.achieved ? `<span class="sh-flag warn">${P.SKIP_WHY[a.skip]}</span>` : ""}${(a.flags || []).map(f => `<span class="sh-flag" title="${esc(P.FLAG_HINT[f] || "")}">${I[f] || ""}${P.FLAGS[f] || f}</span>`).join("")}</div>` : ""}</div>
     ${a.achieved && a.t ? `<div class="sh-ach-when">Unlocked ${P.fmtDate(a.t)}</div>` : ""}
     <div class="sh-ach-p"><b>${a.pct == null ? "–" : a.pct + "%"}</b><span>of players</span>${pctBar(a.pct, a.pct == null ? "" : a.pct < 1 ? "r4" : a.pct < 5 ? "r3" : a.pct < 20 ? "r2" : "r1")}</div>
@@ -1097,7 +1094,7 @@ function wishRow(i) {
     <div class="sh-rel-t"><b>${esc(i.name)}</b>
       <span class="sh-rel-tags">${(i.tags && i.tags.length ? i.tags : i.genres).slice(0, 3).map(esc).join(" · ")}</span>
       <span class="sh-rel-rev ${revClass(r)}">${r ? `${esc(r.label)}${r.score ? ` <em>(${P.nf.format(r.count)})</em>` : ""}` : ""}</span></div>
-    <div class="sh-wfacts"><span title="Achievements">${I.trophy}${i.total_ach}</span><span title="Time to 100%${i.time_src === "own" ? " (your own)" : " (Steam Hunters median)"}">${I.grind}${P.fmtH(i.c100_h)}</span>${diffTag(i)}</div>
+    <div class="sh-wfacts"><span title="Achievements">${I.trophy}${i.total_ach}</span><span title="Time to 100% (your own)">${I.grind}${P.fmtH(i.c100_h)}</span>${diffTag(i)}</div>
     <div class="sh-rel-deck">${i.deck === "verified" ? `<span class="sh-deckb v" title="Steam Deck Verified">${DECK_ICON}Verified</span>`
       : i.deck === "playable" ? `<span class="sh-deckb p" title="Steam Deck Playable">${DECK_PLAY}Playable</span>` : ""}</div>
     <div class="sh-price sm">${i.discount ? `<span class="sh-disc">-${i.discount}%</span><div><s>${esc(i.price_initial)}</s><b>${esc(i.price)}</b></div>`
@@ -1329,8 +1326,7 @@ async function pFriend(main, sid, preloaded, query) {
         <div id="shFpGames"></div></section>`}
       <section class="sp-sec" id="spComments"></section>`,
     side: `<div class="sp-box sp-status ${stateCls(p)}"><b class="sh-pres ${stateCls(p)}">${esc(P.presence(p))}</b>${p.state === "ingame" && p.game ? `<a class="sh-link" href="${gameLink(p.game.appid, inLib(p.game.appid))}">${esc(p.game.name || "View game")}</a>` : ""}
-        <span class="sh-dim small">${x.stranger ? "Not on your friends list · " : ""}${p.created ? `Member since ${new Date(p.created * 1000).getFullYear()}` : ""}${x.owned_count ? ` · ${P.plural(x.owned_count, "game")}` : ""}</span></div>
-      <div class="sh-shu sp-shu" id="shShu"></div>`,
+        <span class="sh-dim small">${x.stranger ? "Not on your friends list · " : ""}${p.created ? `Member since ${new Date(p.created * 1000).getFullYear()}` : ""}${x.owned_count ? ` · ${P.plural(x.owned_count, "game")}` : ""}</span></div>`,
   });
   // their recent activity in Steam's style (from the data already loaded)
   const ra = $("#spRecentF", el);
@@ -1351,7 +1347,6 @@ async function pFriend(main, sid, preloaded, query) {
   };
   $$("[data-fg]").forEach(b => b.onclick = () => { frGames = b.dataset.fg; drawGames(); });
   $("#shFpRef").onclick = async () => { el.innerHTML = `<div class="sh-dim">Reloading…</div>`; await (preloaded ? P.data.playerProfile(query, true) : P.data.friendProfile(sid, true)); P.rerender(); };
-  drawShUser($("#shShu", el), sid, p.name);
   drawGames();
 }
 
@@ -1375,17 +1370,6 @@ function drawPins(el, pins) {
     const H = await P.data.home(true); drawPins(el, H.pins || []);
   });
   const clr = $("#shPinClr", el); if (clr) clr.onclick = async () => { await P.actions.clearDonePins(); const H = await P.data.home(true); drawPins(el, H.pins || []); };
-}
-
-/* Steam Hunters numbers for a profile (read-only, credited) */
-async function drawShUser(el, sid, name, data) {
-  if (!el) return;
-  const r = data || await P.data.shUser(sid).catch(() => null);
-  if (!r || !r.found) return;
-  el.innerHTML = r.updated
-    ? `<span class="sh-shu-l">Steam Hunters</span><span><b>${P.nf.format(r.points || 0)}</b> points</span><span><b>${r.perfect || 0}</b> perfect</span><span><b>${r.completed || 0}</b> completed</span>
-       <span><b>${(r.agc || 0).toFixed(1)}%</b> avg. completion</span>${r.legendary ? `<span><b>${r.legendary}</b> legendary</span>` : ""}<a class="sh-link" href="${esc(r.url)}">Data: Steam Hunters ${I.ext}</a>`
-    : `<span class="sh-shu-l">Steam Hunters</span><span class="sh-dim">${esc(name || "This profile")} isn't on Steam Hunters yet.</span><a class="sh-link" href="${esc(r.url)}">Add it on steamhunters.com ${I.ext}</a>`;
 }
 
 /* Home: who's in-game right now and recent friend unlocks in your games */
@@ -1421,17 +1405,13 @@ function storeRow(x, extra = "") {
       <span class="sh-rel-tags">${(x.tags || []).slice(0, 3).map(esc).join(" · ")}</span>${extra || revSpan(x.reviews)}</div>
     <div class="sh-rel-deck">${deckBadge(x)}</div>${priceBox(x)}</a>`;
 }
-let storeTab = "top", huntTab = "most", featI = 0, featTimer = null;
+let storeTab = "top", featI = 0, featTimer = null;
 async function pStore(main, arg) {
   clearInterval(featTimer);
   if ((arg || "").startsWith("search/")) return pStoreSearch(main, decodeURIComponent(arg.slice(7)));
   if ((arg || "").startsWith("browse/")) { const [, kind, ...v] = arg.split("/"); return pStoreBrowse(main, kind, v.join("/")); }
   main.innerHTML = `<div class="sh-page sh-store">${storeSearchBar()}
     <section class="sh-feat" id="shFeat"><div class="sh-dim small">Loading the store…</div></section>
-    <section class="sh-sec"><header><h2>Popular with achievement hunters</h2>
-      <div class="sh-tabs2">${[["most", "Most hunted"], ["easy", "Easiest 100%"], ["fast", "Fastest 100%"]].map(([k, l]) => `<button data-ht="${k}" class="${huntTab === k ? "on" : ""}">${l}</button>`).join("")}</div>
-      <a class="sh-link" href="https://steamhunters.com/">Data: Steam Hunters ${I.ext}</a></header>
-      <div id="shHunt" class="sh-dim small">Ranking today's Steam charts by achievement hunters…</div></section>
     <section class="sh-sec"><header><h2>Special offers</h2></header><div class="sh-specials" id="shSpec"></div></section>
     <section class="sh-sec"><header><div class="sh-tabs2">${[["top", "Top sellers"], ["new", "New & trending"]].map(([k, l]) => `<button data-st2="${k}" class="${storeTab === k ? "on" : ""}">${l}</button>`).join("")}</div></header>
       <div id="shStoreList"></div></section>
@@ -1450,17 +1430,6 @@ async function pStore(main, arg) {
   };
   $$("[data-st2]").forEach(b => b.onclick = () => { storeTab = b.dataset.st2; drawList(); });
   drawList();
-  const h = await P.data.storeHunt();
-  if (P.route.name !== "store") return;
-  const drawHunt = () => {
-    $$("[data-ht]").forEach(b => b.classList.toggle("on", b.dataset.ht === huntTab));
-    $("#shHunt").className = "";
-    $("#shHunt").innerHTML = (h[huntTab] || []).slice(0, 10).map((x, i) => storeRow(x, `<span class="sh-hunt-n"><em>${i + 1}</em>
-        ${P.nf.format(x.hunters)} hunters · ${x.perfect_rate ?? "–"}% perfect it · ${x.median_h != null ? `~${P.fmtH(x.median_h)} to 100%` : "no median yet"} · ${x.ach_count} achievements</span>`)).join("")
-      || `<div class="sh-dim small">${h.error ? esc(h.error) : "Nothing to show."}</div>`;
-  };
-  $$("[data-ht]").forEach(b => b.onclick = () => { huntTab = b.dataset.ht; drawHunt(); });
-  drawHunt();
 }
 function drawFeat(list) {
   const el = $("#shFeat");
@@ -1555,7 +1524,6 @@ async function pApp(main, arg) {
   if (!a.appid) { main.innerHTML = `<div class="sh-page"><div class="sh-empty">${esc(a.error || "Couldn't load this game.")}</div><a class="sh-link" href="#/store">Back to the store</a></div>`; return; }
   mediaI = 0;
   const media = [...a.movies.map(m => ({ kind: "movie", thumb: m.thumb, full: m.thumb, name: m.name, dash: m.dash })), ...a.screenshots.map(s => ({ kind: "shot", thumb: s.thumb, full: s.full }))];
-  const hs = a.hunters;
   main.innerHTML = `<div class="sh-app">${a.background ? `<div class="sh-app-bg" style="background-image:url('${esc(a.background)}')"></div>` : ""}
    <div class="sh-page">
     <div class="sh-crumbs"><a href="#/store">Store</a> › ${esc(a.name)}</div>
@@ -1597,10 +1565,7 @@ async function pApp(main, arg) {
           <div class="sh-dim small">Difficulty from the rarest achievement: ${a.rarest_pct ?? "–"}% of players have it. Half of the achievements are owned by at least ${a.median_pct ?? "–"}% of players.</div>
           ${a.ach_highlight.length ? `<div class="sh-ach-strip">${a.ach_highlight.map(h => `<i title="${esc(h.name)}" style="background-image:url('${esc(P.cached(h.icon))}')"></i>`).join("")}</div>` : ""}`
           : `<div class="sh-dim small">This game has no Steam achievements.</div>`}
-        ${hs ? `<h4>Steam Hunters</h4><div class="sh-hunt-big"><div><label>Hunters</label><b>${P.nf.format(hs.hunters)}</b></div>
-            <div><label>Perfected</label><b>${hs.perfect_rate ?? "–"}%</b></div><div><label>Median 100%</label><b>${hs.median_h != null ? P.fmtH(hs.median_h) : "–"}</b></div></div>
-          <a class="sh-link" href="https://steamhunters.com/apps/${a.appid}">Data: Steam Hunters ${I.ext}</a>` : ""}
-        <h4>Time to 100%</h4><div class="sh-dim small">${a.own_h != null ? `Your own time: <b>${P.fmtH(a.own_h)}</b>. ` : ""}${hs?.median_h != null ? `Median of the players who perfected it: ${P.fmtH(hs.median_h)} (Steam Hunters). ` : ""}<a class="sh-link" href="${esc(P.hltbUrl(a.name))}">HowLongToBeat ${I.ext}</a></div>
+        <h4>Time to 100%</h4><div class="sh-dim small">${a.own_h != null ? `Your own time: <b>${P.fmtH(a.own_h)}</b>. ` : ""}<a class="sh-link" href="${esc(P.hltbUrl(a.name))}">Look it up on HowLongToBeat ${I.ext}</a></div>
         <h4>Steam Deck</h4><div>${deckBadge(a) || `<span class="sh-dim small">${a.deck === "unsupported" ? "Unsupported" : "Not tested yet"}</span>`}</div>
       </section>
       ${S.settings.friends?.enabled !== false ? `<section class="sh-panel sh-appfr" id="shAppFr" hidden></section>` : ""}</div></div>
@@ -1883,9 +1848,7 @@ async function drawAppExtras(a) {
   if (P.route.name !== "app" || +P.route.arg !== a.appid || !x) return;
   // editions and DLC
   const ed = $("#shEdSec");
-  const note = { paid: `<div class="sh-dlcnote paid">${I.trophy}<div><b>The 100% needs paid DLC.</b><span>${x.sh_base_completed != null ? `${P.nf.format(x.sh_base_completed)} hunters finished the base game, ${P.nf.format(x.sh_completed)} finished everything. ` : ""}Steam doesn't say which DLC adds which achievements.</span></div></div>`,
-    free: `<div class="sh-dlcnote">${I.trophy}<div><b>Some achievements come from free updates or DLC.</b><span>You don't need to buy anything for the 100%.</span></div></div>`,
-    none: a.ach_total ? `<div class="sh-dlcnote ok">${I.check}<div><b>Every achievement is in the base game.</b><span>No DLC needed for the 100%.</span></div></div>` : "" }[x.dlc_note] || "";
+  const note = "";
   if ((x.editions || []).length > 1 || (x.dlc || []).length || note) {
     ed.hidden = false;
     ed.innerHTML = `<header><h2>${(x.dlc || []).length ? "Editions & DLC" : "Editions"}</h2></header>${note}
@@ -1901,8 +1864,7 @@ async function drawAppExtras(a) {
     const hideSp = S.settings.hide_spoilers !== false;
     const row = h => `<div class="sh-ach sh-sach ${h.hidden && hideSp ? "spoiler" : ""}">
       <div class="sh-ach-ico" ${h.icon ? `style="background-image:url('${esc(P.cached(h.icon))}')"` : ""}>${h.icon ? "" : I.trophy}</div>
-      <div class="sh-ach-t">${h.hidden && hideSp ? `<em class="sh-spoil-l">Hidden achievement · hover to reveal</em>` : ""}<b>${esc(h.name)}</b><span>${esc(h.desc || (h.hidden ? "Hidden achievement" : ""))}</span>
-        ${h.unobtainable ? `<div class="sh-ach-f"><span class="sh-flag warn">Unobtainable (Steam Hunters)</span></div>` : ""}</div>
+      <div class="sh-ach-t">${h.hidden && hideSp ? `<em class="sh-spoil-l">Hidden achievement · hover to reveal</em>` : ""}<b>${esc(h.name)}</b><span>${esc(h.desc || (h.hidden ? "Hidden achievement" : ""))}</span></div>
       <div class="sh-ach-p"><b>${h.pct == null ? "–" : h.pct + "%"}</b><span>${P.rarity(h.pct)}</span>${pctBar(h.pct, h.pct == null ? "" : h.pct < 1 ? "r4" : h.pct < 5 ? "r3" : h.pct < 20 ? "r2" : "r1")}</div></div>`;
     const draw = () => {
       const shown = appAchAll ? list : list.slice(0, 12);
@@ -1919,7 +1881,7 @@ async function drawAppExtras(a) {
   if ((x.similar || []).length) {
     sim.hidden = false;
     sim.innerHTML = `<header><h2>More like this</h2><span class="sh-dim small">From Steam's recommendations, with how hard each 100% is</span></header>
-      <div class="sh-simgrid">${x.similar.map(g => storeRow(g, `<span class="sh-sim-h">${g.rarest_pct != null ? `${diffTag(g)}<em>rarest ${g.rarest_pct}%</em>` : `<em>No achievements</em>`}${g.hunters?.median_h != null ? `<em>~${P.fmtH(g.hunters.median_h)} to 100%</em>` : ""}</span>`)).join("")}</div>`;
+      <div class="sh-simgrid">${x.similar.map(g => storeRow(g, `<span class="sh-sim-h">${g.rarest_pct != null ? `${diffTag(g)}<em>rarest ${g.rarest_pct}%</em>` : `<em>No achievements</em>`}</span>`)).join("")}</div>`;
   }
 }
 /* friends who own the game, with their progress */
@@ -1953,10 +1915,10 @@ async function pNext(main) {
     <div class="sh-nx-q"><label>Also</label><div class="sh-nx-chips"><button data-nx="ctrl" data-v="1" class="${NX.ctrl ? "on" : ""}">Playable with a controller</button>${L.local ? `<button data-nx="inst" data-v="1" class="${NX.inst ? "on" : ""}">Installed only</button>` : ""}</div></div>
     <h2 class="sh-nx-rh">Your best picks</h2><div id="shNxList"></div></div>`;
   const draw = () => {
-    const left = g => g.est_left_h ?? (g.sh_median_h != null ? g.sh_median_h * (1 - g.pct / 100) : null);
+    const left = g => g.est_left_h;
     const scored = [];
     for (const g of L.games) {
-      if (g.done || g.unobtainable || g.hidden) continue;
+      if (g.done || g.hidden) continue;
       const h = left(g), why = [];
       if (NX.inst && !g.installed) continue;
       if (NX.ctrl && !["full", "partial"].includes(g.controller)) continue;
@@ -2080,12 +2042,11 @@ async function pMe(main, arg) {
     main: tab ? `<div id="shMeBody"></div>` : `<div id="spShow"></div><section class="sp-sec" id="spRecent"><h3>Recent activity</h3><div class="sh-dim small">Loading…</div></section><section class="sp-sec" id="spComments"></section>`,
     side: `<div class="sp-box sp-status"><span><b>${o.unlocked ? P.nf.format(o.unlocked) : 0}</b> achievements · <b>${o.perfect}</b> perfect · <b>${o.avg}%</b> average</span></div>
       <div class="sp-box"><div class="sp-count"><span>Member for</span><b>${o.years != null ? P.plural(o.years, "year") : "–"}</b></div><div class="sp-count"><span>Hours played</span><b>${P.nf.format(o.hours)}</b></div>
-        <div class="sp-count"><span>Games played</span><b>${P.nf.format(o.games_played)}</b></div></div><div class="sh-shu sp-shu" id="shMeShu"></div>`,
+        <div class="sp-count"><span>Games played</span><b>${P.nf.format(o.games_played)}</b></div></div>`,
   });
   spFill(el, o.steamid, { comments: !tab, side: !tab });
   $("#spShare", el)?.addEventListener("click", () => P.shareCard("profile", o, `${o.name || "My"} profile`));
   if (!tab) {
-    drawShUser($("#shMeShu", el), null, "Your profile", o.steamhunters);
     drawShowcases($("#spShow", el), o);
     spRecent($("#spRecent", el), null);
     $("#spCustom", el).onclick = () => customizeShowcases(o);
@@ -2387,19 +2348,16 @@ async function editDeadline(pre = {}, gctx = null) {
   };
 }
 
-/* Game page side panel: time to 100% (your own, else Steam Hunters' median); HowLongToBeat only as a link */
+/* Game page side panel: time to 100% (your own estimate); HowLongToBeat only as a link */
 function drawGameTime(g) {
   const el = $("#shTimeP"); if (!el) return;
-  const src = g.time_src === "own" ? "Your own time."
-    : g.time_src === "sh" ? `Median of the players who perfected it on <a class="sh-link" href="https://steamhunters.com/apps/${g.appid}">Steam Hunters</a>.`
-    : "Steam Hunters has no median for this game yet. Set your own time below.";
-  const pace = S.pace && S.pace.factor !== 1 ? ` (×${S.pace.factor} for your pace)` : "";
+  const src = g.time_src === "own" ? "Your own time." : "No time yet: set your own below.";
   el.innerHTML = `<header><h3>Time to 100%</h3><a class="sh-link" href="${esc(P.hltbUrl(g.name))}" title="Look it up on HowLongToBeat">HowLongToBeat ${I.ext}</a></header>
     <div class="sh-time-big">${g.c100_h != null ? P.fmtH(g.c100_h) : "–"}</div>
-    <div class="sh-dim small">${src}${!g.done && g.est_left_h != null ? ` About ${P.fmtH(g.est_left_h)} left${pace}.` : ""}</div>
+    <div class="sh-dim small">${src}${!g.done && g.est_left_h != null ? ` About ${P.fmtH(g.est_left_h)} left.` : ""}</div>
     <div class="sh-time-own"><input class="sh-input small" id="shTimeIn" type="number" min="0.5" max="10000" step="0.5" placeholder="Hours" value="${g.time_src === "own" ? g.c100_h : ""}">
       <button class="sh-btn small" id="shTimeSave">${g.time_src === "own" ? "Change" : "Use my time"}</button>
-      ${g.time_src === "own" ? `<button class="sh-link" id="shTimeClr">Use Steam Hunters' time</button>` : ""}</div>`;
+      ${g.time_src === "own" ? `<button class="sh-link" id="shTimeClr">Clear my time</button>` : ""}</div>`;
   const save = v => P.actions.setTime(g.appid, v);   // "changed" redraws the page
   $("#shTimeSave", el).onclick = () => { const v = parseFloat($("#shTimeIn", el).value); if (v > 0) save(v); else P.toast("Enter your hours to 100%"); };
   $("#shTimeIn", el).onkeydown = e => { if (e.key === "Enter") $("#shTimeSave", el).click(); };

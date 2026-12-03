@@ -209,7 +209,7 @@ function drawCheck(body) {
   const order = P.planOrder(g), left = order.filter(a => !got.has(a));
   const hide = a => a.hidden && !got.has(a.api) && P.state.settings?.hide_spoilers !== false;
   const row = (api, i) => { const a = by[api]; if (!a) return ""; const done = got.has(api);
-    return `<div class="cp-item ${done ? "done" : ""} ${a.unobtainable ? "unob" : ""} ${hide(a) ? "spoiler" : ""}">
+    return `<div class="cp-item ${done ? "done" : ""} ${hide(a) ? "spoiler" : ""}">
       <span class="cp-chk">${done ? I.check : ""}</span><i class="cp-ico2" style="${(done ? a.icon : a.icongray || a.icon) ? `background-image:url('${esc(P.cached(done ? a.icon : a.icongray || a.icon))}')` : ""}"></i>
       <div><b>${i != null ? `<em>${i + 1}.</em> ` : ""}${esc(a.name)}</b><span>${esc(a.desc || "")}</span>${a.prog && !done ? `<span class="cp-prog"><i><b style="width:${P.progPct(a.prog).toFixed(1)}%"></b></i>${P.progText(a.prog)}</span>` : ""}${g.ach_notes?.[api] ? `<span class="cp-note">${esc(g.ach_notes[api])}</span>` : ""}</div><em class="cp-pct">${a.pct ?? "–"}%</em></div>`; };
   body.innerHTML = `${goal.length ? `<section class="cp-sec"><h3>${I.flag}Session goal</h3>${goal.map(a => row(a)).join("")}</section>` : ""}
@@ -229,17 +229,17 @@ async function drawGuides(body) {
   body.innerHTML = `${next ? `<section class="cp-sec" id="cpNextG"><h3>For your next achievement: ${esc(next.name)}</h3><div id="cpNextR"><div class="cp-dim">Searching Steam…</div></div><div id="cpNextV"></div></section>` : ""}
     <section class="cp-sec"><h3>Steam guides</h3>${(x.guides || []).map(gd => `<button class="cp-row" data-read="${esc(gd.url)}"><b>${esc(gd.title)}</b><span>${gd.achievement ? "Achievement guide" : "Guide"}${gd.stars ? ` · ${"★".repeat(gd.stars)}` : ""}</span></button>`).join("") || `<div class="cp-dim">No guides found.</div>`}</section>
     <section class="cp-sec"><h3>Achievement threads</h3>${(x.threads || []).map(d => `<button class="cp-row" data-read="${esc(d.url)}"><b>${esc(d.title)}</b><span>${P.plural(d.replies, "reply", "replies")}</span></button>`).join("") || `<div class="cp-dim">No threads found.</div>`}</section>
-    <section class="cp-sec" id="cpVids"><h3>Video guides</h3><div class="cp-dim">Searching YouTube…</div></section>`;
+    <section class="cp-sec" id="cpVids"><h3>Video guides from YouTube</h3><div class="cp-dim">Searching YouTube…</div></section>`;
   wireReads(body);
   const vids = (el, title, r, n) => {
     const items = r.items || [];
     el.innerHTML = `<h3>${title}</h3>` + (items.length ? P.videoRows(items.slice(0, n)) : P.videoEmpty(r, "pc-vempty cp-dim", false));
     P.wireVideoRows(el, items);
   };
-  P.data.videos(st.appid, "").then(r => { const el = $("#cpVids"); if (el) vids(el, "Video guides", r, 6); }).catch(() => {});
+  P.data.videos(st.appid, "").then(r => { const el = $("#cpVids"); if (el) vids(el, "Video guides from YouTube", r, 6); }).catch(() => {});
   if (next) P.data.videos(st.appid, next.name).then(r => {
     const el = $("#cpNextV"); if (!el || !(r.items || []).length) return;
-    vids(el, "Videos", r, 3);
+    vids(el, "Videos from YouTube", r, 3);
   }).catch(() => {});
   if (next) P.data.achSearch(st.appid, next.name).then(r => {
     const el = $("#cpNextR"); if (!el) return;

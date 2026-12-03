@@ -6,7 +6,7 @@
 
 <sub>Screenshots use Popped's built-in demo data. Game art comes from Steam.</sub>
 
-- **Knows what's quick to finish:** how long hunters took to 100% each game (Steam Hunters) and Steam's global unlock rates for every game you own.
+- **Knows what's quick to finish:** Steam's global unlock rates for every game you own, plus your own time to 100% for any game.
 - **Looks like a Steam client:** library, game pages, store, profiles and friends, built for achievement hunting.
 - **Popups in seven console styles:** Steam, PS3, PS4, PS5, Xbox 360, Xbox One and Xbox Series.
 - **Runs on your PC:** your API key and data never leave it, and nothing involving payments or passwords happens inside Popped.
@@ -34,10 +34,10 @@ Every game you own that has achievements, as a grid of tall covers. Hover a cove
 ### Game pages
 A Steam-style page for each game:
 - **Play bar:** your progress, time to 100% and difficulty.
-- **Achievements:** listed easiest first, with progress bars for counters like 44/50, and warnings for missable, online, grindy and unobtainable ones. Hidden achievements stay blurred until you reveal them.
+- **Achievements:** listed easiest first, with progress bars for counters like 44/50, and warnings for missable, online and grindy ones. Hidden achievements stay blurred until you reveal them.
 - **Hunt plan:** order your achievements yourself, or let Popped do it (missables first, grind last), then pick a few as a goal for this session.
-- **Alongside:** the time to 100% (the median of the players who perfected it, or your own time), a 100% forecast, notes, friends who own the game, your screenshots and play sessions.
-- **Help:** Steam guides and forum threads in a built-in reader, plus video guides (add your own free YouTube API key to watch them inside Popped; without one, YouTube's search opens in your browser).
+- **Alongside:** the time to 100% (your own estimate, with a HowLongToBeat link to look it up), a 100% forecast, notes, friends who own the game, your screenshots and play sessions.
+- **Help:** Steam guides and forum threads in a built-in reader, plus video guides (add your own free YouTube API key to watch them inside Popped; without one, YouTube's search opens in your browser). Video guides use YouTube API Services: by using them you agree to the [YouTube Terms of Service](https://www.youtube.com/t/terms), and the [Google Privacy Policy](https://policies.google.com/privacy) applies.
 - **Achievement sets:** DLC and mode groups from Steam, each of which you can count or skip.
 
 ![A game page with hero art, the play bar, achievements easiest first, notes and the time to 100%](docs/images/game.jpg)
@@ -46,13 +46,11 @@ A Steam-style page for each game:
 Browse the Steam store inside Popped: featured games, specials, top sellers, search and full game pages with trailers, reviews and requirements. Every page adds what matters for hunting:
 - how hard the 100% is;
 - the full achievement list, easiest first;
-- whether DLC is needed;
-- the median time to 100%;
-- what's popular with achievement hunters right now (data from [Steam Hunters](https://steamhunters.com)).
+- a HowLongToBeat link for the time to 100%.
 
 Buying and wishlisting open the Steam app.
 
-![The Store: a featured carousel and the Popular with achievement hunters list](docs/images/store.jpg)
+![The Store: a featured carousel, special offers and top sellers](docs/images/store.jpg)
 
 ### Stats, profile and friends
 - **Stats:** unlocks per month, an unlock calendar, completion by genre, goals and streaks, and a 100% forecast for your backlog.
@@ -104,7 +102,6 @@ A copy run from source keeps its data in `data\` next to `popped.py` and doesn't
 **First refresh:**
 - Your games and achievements appear after about a minute.
 - Genres, Steam Deck status and art follow a few seconds later.
-- Times to 100% from Steam Hunters follow within a minute.
 - You can use Popped while this runs.
 
 After that, Popped refreshes by itself when it opens and after you close a game, and a refresh takes seconds.
@@ -164,12 +161,12 @@ Turn each one on or off in **Settings › Alerts**, and press **Send a test noti
   - Brutal: under 1%
 
   You can change these thresholds in Settings.
-- **Achievement warnings** (online, missable, grind and so on) are guessed from the descriptions, so they're sometimes wrong. Unobtainable achievements come from Steam Hunters.
-- **Time to 100% looks wrong:** enter your own time on the game page (**Time to 100%** › **Use my time**). It replaces Steam Hunters' median for that game.
+- **Achievement warnings** (online, missable, grind and so on) are guessed from the descriptions, so they're sometimes wrong.
+- **No time to 100%:** enter your own on the game page (**Time to 100%** › **Use my time**). HowLongToBeat is linked there if you want to look it up.
 - **If something breaks:** check `error.log` in your data folder (`%APPDATA%\Popped`). Running `Popped.exe --browser` opens Popped in your web browser instead of its own window.
 
 ## License
 
 Popped is free software under the [GNU General Public License v3.0](LICENSE). You may use, change and share it, and versions you share must stay under the same license.
 
-Popped isn't affiliated with or endorsed by Valve, Steam, Sony, Microsoft, Google, YouTube, HowLongToBeat, Steam Hunters, Map Genie, IGN or SteamGridDB. Their names are used only to say where data comes from or which style something is inspired by. Popped contains none of their logos, sounds or fonts. Game art in the screenshots belongs to its owners.
+Popped isn't affiliated with or endorsed by Valve, Steam, Sony, Microsoft, Google, YouTube, HowLongToBeat, Map Genie, IGN or SteamGridDB. Their names are used only to say where data comes from or which style something is inspired by. Popped contains none of their logos, sounds or fonts. Game art in the screenshots belongs to its owners.

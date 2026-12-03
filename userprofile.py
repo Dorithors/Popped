@@ -38,19 +38,6 @@ def _player(b) -> dict:
     return feeds.cached(f"me:{sid}", "game", build)
 
 
-def steamhunters_user(sid: str) -> dict:
-    """Public Steam Hunters numbers for a Steam profile (read-only; cached 6 hours)."""
-    def build():
-        d = feeds.get_json(f"https://steamhunters.com/api/steam-users/{sid}")
-        if not isinstance(d, dict) or not d.get("steamId"):
-            return {"found": False}
-        return {"found": True, "updated": bool(d.get("isProfileUpdated")), "points": d.get("points"), "perfect": d.get("perfectGameCount"),
-                "completed": d.get("completedGameCount"), "started": d.get("startedGameCount"), "agc": d.get("agc"),
-                "achievements": d.get("achievementUnlockCount"), "legendary": d.get("legendaryAchievementUnlockCount"),
-                "url": f"https://steamhunters.com/profiles/{sid}"}
-    return feeds.cached(f"shuser:{sid}", "game", build)
-
-
 def _unlocks(b) -> list[dict]:
     """Every unlocked achievement with a time, newest first."""
     out = []
@@ -93,7 +80,6 @@ def overview(b) -> dict:
         "showcases": b.user.get("showcases") or DEFAULT_SHOWCASES, "showcase_names": SHOWCASES,
         "favorite_game": b.user.get("favorite_game"),
         "steamid": (b.lib.get("player") or {}).get("steamid"),
-        "steamhunters": steamhunters_user((b.lib.get("player") or {}).get("steamid")) if (b.lib.get("player") or {}).get("steamid") else None,
     }
 
 
