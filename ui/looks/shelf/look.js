@@ -149,6 +149,8 @@ const TITLE_MENUS = () => ({
     { sep: true },
     { label: "Check for updates…", on: () => P.checkForUpdates() },
     { label: "Update settings", on: () => P.go("settings/updates") },
+    { sep: true },
+    { label: "About Popped", on: () => P.showAbout() },
   ],
 });
 function titleRow() {
@@ -724,9 +726,7 @@ async function pGame(main, arg) {
         <section class="sh-panel"><header><h3>Notes</h3></header>
           <textarea class="sh-input sh-notes" id="shNote" rows="5" placeholder="Routes, reminders, which save to use…">${esc(g.note.text || "")}</textarea>
           <div id="shWorking"></div></section>
-        <section class="sh-panel"><header><h3>HowLongToBeat</h3>${g.hltb_id ? `<a class="sh-link" href="https://howlongtobeat.com/game/${g.hltb_id}">Open ${I.ext}</a>` : ""}</header>
-          <div class="sh-hltb"><div><label>Main story</label><b>${P.fmtH(g.main_h)}</b></div><div><label>+ Extras</label><b>${P.fmtH(g.extra_h)}</b></div><div><label>100%</label><b>${P.fmtH(g.c100_h)}</b></div></div>
-          <div class="sh-dim small">${g.hltb_samples ? `100% time from ${P.plural(g.hltb_samples, "player")}` : "No HowLongToBeat data"}${S.pace && S.pace.factor !== 1 ? `. Time left adjusted ×${S.pace.factor} for your pace` : ""}${g.hltb_check ? `. Matched to "${esc(g.hltb_name)}": check it's right` : ""}.</div></section>
+        <section class="sh-panel sh-time" id="shTimeP"></section>
         <section class="sh-panel sh-fc-p" id="shFcP"></section>
         <section class="sh-panel sh-sess-p" id="shSessP" hidden></section>
         <section class="sh-panel sh-shots-p" id="shShotsP" hidden></section>
@@ -759,6 +759,7 @@ async function pGame(main, arg) {
   drawAchs(g);
   if (g.has_friends) drawFriends(g);
   drawGx(g);
+  drawGameTime(g);
   drawGameShots(g);
   drawGameSessions(g);
   drawGoalChip(g);
@@ -941,7 +942,7 @@ async function openAch(g, api) {
     const el = $("#achVids", ov); if (!el) return;
     const items = (r.items || []).slice(0, 4);
     el.className = "sh-vlist";
-    el.innerHTML = items.length ? P.videoRows(items, "pc-vrow sh-vrow") : `<div class="sh-dim small">${r.error ? "Couldn't reach YouTube right now." : "YouTube found no videos for it."}</div>`;
+    el.innerHTML = items.length ? P.videoRows(items, "pc-vrow sh-vrow") : P.videoEmpty(r, "pc-vempty sh-dim small");
     P.wireVideoRows(el, r.items || []);
   }).catch(() => { const el = $("#achVids", ov); if (el) el.textContent = "Couldn't reach YouTube right now."; });
   P.data.achSearch(g.appid, a.name).then(r => {
@@ -969,8 +970,8 @@ async function drawGx(g, force) {
     const items = r.items || [];
     el.innerHTML = items.length ? `<div class="sh-vgrid">${P.videoRows(items, "pc-vrow sh-vrow")}</div>
       <div class="sh-vfoot"><span class="sh-dim small">YouTube results for “${esc(r.query)}”, played in YouTube's own player.</span>
-      <a class="sh-link" href="https://www.youtube.com/results?search_query=${encodeURIComponent(r.query)}">More on YouTube ${I.ext}</a></div>`
-      : `<div class="sh-dim small">${r.error ? "Couldn't reach YouTube right now." : "YouTube found no guide videos."}</div>`;
+      <a class="sh-link" href="${esc(r.url || "")}">More on YouTube ${I.ext}</a></div>`
+      : P.videoEmpty(r, "pc-vempty sh-dim small");
     P.wireVideoRows(el, items);
     return;
   }
@@ -1096,7 +1097,7 @@ function wishRow(i) {
     <div class="sh-rel-t"><b>${esc(i.name)}</b>
       <span class="sh-rel-tags">${(i.tags && i.tags.length ? i.tags : i.genres).slice(0, 3).map(esc).join(" · ")}</span>
       <span class="sh-rel-rev ${revClass(r)}">${r ? `${esc(r.label)}${r.score ? ` <em>(${P.nf.format(r.count)})</em>` : ""}` : ""}</span></div>
-    <div class="sh-wfacts"><span title="Achievements">${I.trophy}${i.total_ach}</span><span title="HowLongToBeat 100% time">${I.grind}${P.fmtH(i.c100_h)}</span>${diffTag(i)}</div>
+    <div class="sh-wfacts"><span title="Achievements">${I.trophy}${i.total_ach}</span><span title="Time to 100%${i.time_src === "own" ? " (your own)" : " (Steam Hunters median)"}">${I.grind}${P.fmtH(i.c100_h)}</span>${diffTag(i)}</div>
     <div class="sh-rel-deck">${i.deck === "verified" ? `<span class="sh-deckb v" title="Steam Deck Verified">${DECK_ICON}Verified</span>`
       : i.deck === "playable" ? `<span class="sh-deckb p" title="Steam Deck Playable">${DECK_PLAY}Playable</span>` : ""}</div>
     <div class="sh-price sm">${i.discount ? `<span class="sh-disc">-${i.discount}%</span><div><s>${esc(i.price_initial)}</s><b>${esc(i.price)}</b></div>`
@@ -1599,7 +1600,7 @@ async function pApp(main, arg) {
         ${hs ? `<h4>Steam Hunters</h4><div class="sh-hunt-big"><div><label>Hunters</label><b>${P.nf.format(hs.hunters)}</b></div>
             <div><label>Perfected</label><b>${hs.perfect_rate ?? "–"}%</b></div><div><label>Median 100%</label><b>${hs.median_h != null ? P.fmtH(hs.median_h) : "–"}</b></div></div>
           <a class="sh-link" href="https://steamhunters.com/apps/${a.appid}">Data: Steam Hunters ${I.ext}</a>` : ""}
-        <h4>HowLongToBeat</h4><div class="sh-hltb" id="shAppHltb">${a.hltb ? hltbCells(a.hltb) : `<div class="sh-dim small" style="grid-column:1/-1">Looking up…</div>`}</div>
+        <h4>Time to 100%</h4><div class="sh-dim small">${a.own_h != null ? `Your own time: <b>${P.fmtH(a.own_h)}</b>. ` : ""}${hs?.median_h != null ? `Median of the players who perfected it: ${P.fmtH(hs.median_h)} (Steam Hunters). ` : ""}<a class="sh-link" href="${esc(P.hltbUrl(a.name))}">HowLongToBeat ${I.ext}</a></div>
         <h4>Steam Deck</h4><div>${deckBadge(a) || `<span class="sh-dim small">${a.deck === "unsupported" ? "Unsupported" : "Not tested yet"}</span>`}</div>
       </section>
       ${S.settings.friends?.enabled !== false ? `<section class="sh-panel sh-appfr" id="shAppFr" hidden></section>` : ""}</div></div>
@@ -1636,10 +1637,6 @@ async function pApp(main, arg) {
       if (!open) about.closest(".sh-sec").scrollIntoView({ block: "start", behavior: "smooth" });
     };
   }
-  if (!a.hltb) {
-    const h = await P.data.storeHltb(a.appid, a.name);
-    if (P.route.name === "app" && +P.route.arg === appid) $("#shAppHltb").innerHTML = h && h.c100 != null ? hltbCells(h) : `<div class="sh-dim small" style="grid-column:1/-1">No HowLongToBeat data.</div>`;
-  }
 }
 /* Steam user reviews as a percentage with a positive/negative bar, plus the Metacritic score */
 function reviewBlock(a) {
@@ -1655,7 +1652,6 @@ function reviewBlock(a) {
     ${mc ? `<a class="sh-mc" href="${esc(a.metacritic_url || `https://www.metacritic.com/search/${encodeURIComponent(a.name)}/`)}" title="Metacritic score">
       <b class="${mcCls}">${mc}</b><span><label>Metacritic</label><em>${mc >= 75 ? "Generally favorable" : mc >= 50 ? "Mixed or average" : "Generally unfavorable"}</em></span></a>` : ""}</div>`;
 }
-const hltbCells = h => `<div><label>Main story</label><b>${P.fmtH(h.main)}</b></div><div><label>+ Extras</label><b>${P.fmtH(h.extra)}</b></div><div><label>100%</label><b>${P.fmtH(h.c100)}</b></div>`;
 
 /* ------------------------------------------------------------------ *
  *  CONNECT (first run: after picking the look)
@@ -1797,11 +1793,31 @@ const CUSTOM = {
       el.innerHTML = `<span class="sh-dim">Popped ${esc(st.current || S.version)}${st.available ? ` · <b class="sh-upd-new">${esc(lt.version)} is available</b>`
           : st.enabled && lt ? " · up to date" : ""}${st.error ? ` · ${esc(st.error)}` : when ? ` · checked ${esc(when)}` : ""}</span>
         ${st.available ? `<button class="sh-btn" data-a="show">What's new…</button>` : ""}
+        ${st.previous ? `<button class="sh-btn ghost" data-a="back">Go back to ${esc(st.previous)}…</button>` : ""}
         <button class="sh-btn ghost" data-a="check">Check now</button>`;
       el.querySelector("[data-a=check]").onclick = async () => draw(await P.checkForUpdates());
       const sh = el.querySelector("[data-a=show]"); if (sh) sh.onclick = () => P.showUpdate(st);
+      const bk = el.querySelector("[data-a=back]"); if (bk) bk.onclick = () => P.rollback(st);
     };
     draw(await P.settingsApi.updateStatus());
+  },
+  async restorePoints(el) {
+    const draw = list => {
+      el.innerHTML = `${list.length ? `<div class="sh-rps">${list.map((p, i) => `<div class="sh-rp">
+          <span><b>${esc(new Date(p.made * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }))}</b>
+            <em class="sh-dim">${esc(p.label)} · Popped ${esc(p.version)} · ${esc(P.bytes(p.size))}</em></span>
+          ${p.newer ? `<em class="sh-dim">From a newer version</em>` : `<button class="sh-btn ghost" data-i="${i}">Restore…</button>`}</div>`).join("")}</div>`
+        : `<div class="sh-dim">None yet. Popped makes one before every update.</div>`}
+        <div class="sh-rp-b"><button class="sh-btn ghost" data-a="make">Make one now</button></div>`;
+      el.querySelectorAll("[data-i]").forEach(b => b.onclick = () => P.restorePoint(list[+b.dataset.i]));
+      el.querySelector("[data-a=make]").onclick = async e => {
+        e.target.disabled = true; e.target.textContent = "Saving…";
+        const r = await P.settingsApi.makeRestorePoint();
+        P.toast(r.ok ? "Restore point saved" : `Couldn't save a restore point ${r.message || ""}`);
+        draw(await P.settingsApi.restorePoints());
+      };
+    };
+    draw(await P.settingsApi.restorePoints());
   },
   shortcuts(el) {
     const sc = S.icon?.shortcuts || {}, have = Object.values(sc).filter(Boolean).length;
@@ -2369,6 +2385,25 @@ async function editDeadline(pre = {}, gctx = null) {
       remind: +$("#dlRem", ov).value, note: $("#dlNote", ov).value, done: !!pre.done };
     if (await P.actions.saveDeadline(d)) after();
   };
+}
+
+/* Game page side panel: time to 100% (your own, else Steam Hunters' median); HowLongToBeat only as a link */
+function drawGameTime(g) {
+  const el = $("#shTimeP"); if (!el) return;
+  const src = g.time_src === "own" ? "Your own time."
+    : g.time_src === "sh" ? `Median of the players who perfected it on <a class="sh-link" href="https://steamhunters.com/apps/${g.appid}">Steam Hunters</a>.`
+    : "Steam Hunters has no median for this game yet. Set your own time below.";
+  const pace = S.pace && S.pace.factor !== 1 ? ` (×${S.pace.factor} for your pace)` : "";
+  el.innerHTML = `<header><h3>Time to 100%</h3><a class="sh-link" href="${esc(P.hltbUrl(g.name))}" title="Look it up on HowLongToBeat">HowLongToBeat ${I.ext}</a></header>
+    <div class="sh-time-big">${g.c100_h != null ? P.fmtH(g.c100_h) : "–"}</div>
+    <div class="sh-dim small">${src}${!g.done && g.est_left_h != null ? ` About ${P.fmtH(g.est_left_h)} left${pace}.` : ""}</div>
+    <div class="sh-time-own"><input class="sh-input small" id="shTimeIn" type="number" min="0.5" max="10000" step="0.5" placeholder="Hours" value="${g.time_src === "own" ? g.c100_h : ""}">
+      <button class="sh-btn small" id="shTimeSave">${g.time_src === "own" ? "Change" : "Use my time"}</button>
+      ${g.time_src === "own" ? `<button class="sh-link" id="shTimeClr">Use Steam Hunters' time</button>` : ""}</div>`;
+  const save = v => P.actions.setTime(g.appid, v);   // "changed" redraws the page
+  $("#shTimeSave", el).onclick = () => { const v = parseFloat($("#shTimeIn", el).value); if (v > 0) save(v); else P.toast("Enter your hours to 100%"); };
+  $("#shTimeIn", el).onkeydown = e => { if (e.key === "Enter") $("#shTimeSave", el).click(); };
+  const clr = $("#shTimeClr", el); if (clr) clr.onclick = () => save(null);
 }
 
 /* Game page side panel: when you'll finish, and this game's deadlines */

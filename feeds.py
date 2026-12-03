@@ -21,6 +21,7 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from urllib.parse import quote
 
 import backend
 
@@ -478,49 +479,81 @@ def _yt_text(o) -> str:
     return o.get("simpleText") or "".join(r.get("text", "") for r in o.get("runs", []) if isinstance(r, dict))
 
 
-def youtube_search(query: str, limit: int = 12) -> list[dict]:
-    """Videos from YouTube's public search page (no key). Only ids, titles and channel names are kept;
-    they play in YouTube's own embedded player (youtube-nocookie.com). The SOCS cookie is the
-    "reject all" consent answer, so the EU consent page doesn't stand in the way."""
-    try:
-        r = backend.session.get("https://www.youtube.com/results", params={"search_query": query, "hl": "en", "gl": "US"},
-                                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Safari/537.36",
-                                         "Accept-Language": "en-US,en;q=0.9"}, cookies={"SOCS": "CAI"}, timeout=15)
-        m = re.search(r"var ytInitialData = (\{.*?\});</script>", r.text) if r.status_code == 200 else None
-        data = json.loads(m.group(1)) if m else None
-    except Exception:  # noqa: BLE001
-        data = None
-    if data is None:
-        raise RuntimeError("YouTube couldn't be reached.")
-    out, seen = [], set()
+YT_API = "https://www.googleapis.com/youtube/v3"
 
-    def walk(o):
-        if len(out) >= limit:
-            return
-        if isinstance(o, dict):
-            v = o.get("videoRenderer")
-            if isinstance(v, dict):
-                vid = str(v.get("videoId", ""))
-                length = _yt_text(v.get("lengthText"))
-                if YT_ID.match(vid) and vid not in seen and length:   # no length = live stream or upcoming
-                    seen.add(vid)
-                    out.append({"id": vid, "title": _yt_text(v.get("title"))[:200], "channel": _yt_text(v.get("ownerText"))[:80],
-                                "length": length, "views": _yt_text(v.get("shortViewCountText")) or _yt_text(v.get("viewCountText")),
-                                "age": _yt_text(v.get("publishedTimeText")), "thumb": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg"})
-                return
-            for x in o.values():
-                walk(x)
-        elif isinstance(o, list):
-            for x in o:
-                walk(x)
-    walk(data)
+
+def _yt_duration(iso: str) -> str:
+    m = re.match(r"^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$", iso or "")
+    if not m:
+        return ""
+    d, h, mi, se = (int(x or 0) for x in m.groups())
+    h += d * 24
+    return f"{h}:{mi:02d}:{se:02d}" if h else f"{mi}:{se:02d}"
+
+
+def _yt_count(n) -> str:
+    n = int(n or 0)
+    return f"{n / 1e6:.1f}M views" if n >= 1e6 else f"{n / 1e3:.0f}K views" if n >= 1e3 else f"{n} views"
+
+
+def _yt_age(iso: str) -> str:
+    try:
+        days = (time.time() - datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()) / 86400
+    except (ValueError, AttributeError):
+        return ""
+    for n, unit in ((365, "year"), (30, "month"), (7, "week"), (1, "day")):
+        if days >= n:
+            k = int(days // n)
+            return f"{k} {unit}{'s' if k > 1 else ''} ago"
+    return "today"
+
+
+def youtube_search(query: str, key: str, limit: int = 12) -> list[dict]:
+    """Videos through the YouTube Data API with the user's own key (YouTube's terms don't allow
+    reading its search pages). Only embeddable videos, not ones made for kids; they play in YouTube's
+    own embedded player. Uses about 101 of the key's 10,000 daily quota units per search."""
+    try:
+        r = backend.session.get(f"{YT_API}/search", params={"part": "snippet", "type": "video", "q": query, "maxResults": limit,
+                                                              "videoEmbeddable": "true", "relevanceLanguage": "en", "key": key}, timeout=15)
+        if r.status_code in (400, 403):
+            reason = ((r.json().get("error") or {}).get("errors") or [{}])[0].get("reason", "")
+            raise RuntimeError("YouTube's daily limit for your key is used up; try again tomorrow." if "quota" in reason.lower()
+                               else "YouTube didn't accept the API key. Check it in Settings › Refresh & art.")
+        r.raise_for_status()
+        ids = [i["id"]["videoId"] for i in r.json().get("items", []) if YT_ID.match(str((i.get("id") or {}).get("videoId", "")))]
+        if not ids:
+            return []
+        v = backend.session.get(f"{YT_API}/videos", params={"part": "snippet,contentDetails,statistics,status", "id": ",".join(ids), "key": key}, timeout=15)
+        v.raise_for_status()
+    except RuntimeError:
+        raise
+    except Exception:  # noqa: BLE001
+        raise RuntimeError("Couldn't reach YouTube right now.")
+    by = {x["id"]: x for x in v.json().get("items", [])}
+    out = []
+    for vid in ids:
+        x = by.get(vid)
+        if not x or (x.get("status") or {}).get("madeForKids"):
+            continue
+        sn, cd = x.get("snippet") or {}, x.get("contentDetails") or {}
+        length = _yt_duration(cd.get("duration", ""))
+        if not length or length == "0:00":   # live streams and premieres
+            continue
+        out.append({"id": vid, "title": str(sn.get("title", ""))[:200], "channel": str(sn.get("channelTitle", ""))[:80], "length": length,
+                    "views": _yt_count((x.get("statistics") or {}).get("viewCount")), "age": _yt_age(sn.get("publishedAt", "")),
+                    "thumb": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg"})
     return out
 
 
-def videos(name: str, ach: str = "", force: bool = False) -> dict:
-    """YouTube guide videos for a game, or for one of its achievements (cached 6 hours)."""
+def videos(name: str, ach: str = "", force: bool = False, key: str = "") -> dict:
+    """YouTube guide videos for a game or one of its achievements (cached 6 hours). Without the user's
+    own YouTube API key there's only a link that opens YouTube's search in the browser."""
     q = f'{name} "{ach}" achievement' if ach else f"{name} 100% achievement guide"
-    return cached(f"yt:{q.lower()}", "game", lambda: {"query": q, "items": youtube_search(q)}, force)
+    url = "https://www.youtube.com/results?search_query=" + quote(q)
+    if not key:
+        return {"query": q, "items": [], "need_key": True, "url": url}
+    res = cached(f"yt2:{q.lower()}", "game", lambda: {"query": q, "items": youtube_search(q, key)}, force)
+    return {**res, "url": url}
 
 
 def game_extras(appid: int, name: str, force: bool = False) -> dict:

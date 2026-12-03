@@ -3,8 +3,8 @@
 Forecast: when you'll finish each game (and your whole started backlog) at the pace you actually play.
   Pace per game = hours per week over the last ~4 weeks, from daily playtime snapshots
   (data/playtime_log.json, written after each refresh). Until there are 10+ days of snapshots, Steam's own
-  "played in the last 2 weeks" is used. Time left = Popped's usual estimate (HowLongToBeat 100% x your
-  personal pace, minus progress). Games without a HowLongToBeat time use your recent unlocks instead.
+  "played in the last 2 weeks" is used. Time left = Popped's usual estimate (your own 100% time, else Steam
+  Hunters' median, x your personal pace, minus progress). Games without a time use your recent unlocks instead.
 Deadlines: user.deadlines, your own dates for a game or one achievement, with a reminder (alerts.py).
 Events: Steam's public event calendar for your games (store.steampowered.com/events, no key); only
   "in-game event" entries with an end date (Warframe operations, seasonal events, ...).

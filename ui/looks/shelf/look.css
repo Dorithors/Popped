@@ -237,10 +237,9 @@ details[open] > summary.sh-ach-h svg { transform: none; }
 .sh-wk-row i { width: 26px; height: 26px; flex: none; background: #2a313b center/cover; }
 .sh-wk-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sh-wk-row em { font-style: normal; color: var(--t3); }
-.sh-hltb { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
-.sh-hltb div { background: rgba(255,255,255,.04); padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
-.sh-hltb label { font-size: 11px; color: var(--t3); text-transform: uppercase; letter-spacing: .04em; }
-.sh-hltb b { font-size: 17px; }
+.sh-time-big { font-size: 26px; font-weight: 300; color: #fff; margin: 2px 0 4px; }
+.sh-time-own { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.sh-time-own .sh-input { width: 80px; }
 .sh-info { display: grid; grid-template-columns: 100px 1fr; gap: 6px 10px; margin: 0 0 12px; font-size: 12.5px; }
 .sh-info dt { color: var(--t3); } .sh-info dd { margin: 0; }
 .sh-links { display: flex; flex-direction: column; gap: 6px; }
@@ -1506,3 +1505,12 @@ a.sp-count:hover span { color: #fff; } .sp-count b { color: #fff; font-weight: 3
 [data-look="shelf"] .sh-aset-t:hover { color: #fff; } [data-look="shelf"] .sh-aset-t:disabled { opacity: .5; }
 [data-look="shelf"] .sh-flag.set svg { width: 12px; height: 12px; }
 [data-look="shelf"] .sh-flag.set { color: #a9c8de; background: rgba(102,192,244,.1); }
+
+/* Settings › Updates › Restore points */
+.sh-srow.c-restorePoints { flex-direction: column; align-items: stretch; gap: 10px; }
+.sh-srow.c-restorePoints .sh-sc { display: block; }
+.sh-rps { display: flex; flex-direction: column; }
+.sh-rp { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+.sh-rp span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sh-rp em { font-style: normal; font-size: 12px; }
+.sh-rp-b { margin-top: 10px; }

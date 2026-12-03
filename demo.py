@@ -1,4 +1,4 @@
-"""Demo mode: fake Steam / store / HLTB responses so you can try the app without an API key.
+"""Demo mode: fake Steam / store / Steam Hunters responses so you can try the app without an API key.
 Run:  python popped.py --demo    (data goes to ./data-demo, your real data is untouched)
 
 Your library, achievements, friends and times are made up. Art is real: the demo games use real
@@ -98,7 +98,7 @@ def _game_data():
         out[appid] = {"name": name, "genres": genres, "dev": dev, "deck": deck, "ctrl": ctrl, "achs": achs,
                       "play": R.randint(60, 6000) if got else R.randint(0, 40),
                       "last": NOW - R.randint(0, 300 * 86400) if got else 0,
-                      "hltb": round(R.choice([3, 5, 8, 12, 18, 25, 40, 70, 120]) * R.uniform(.8, 1.2), 1) if i % 9 else None}
+                      "h100": round(R.choice([3, 5, 8, 12, 18, 25, 40, 70, 120]) * R.uniform(.8, 1.2), 1) if i % 9 else None}
     # make the 3 most recent clearly recent
     for appid in (1145360, 553420, 646570):
         out[appid]["last"] = NOW - R.randint(3600, 4 * 86400)
@@ -230,26 +230,22 @@ def fake_store_get(path, params):
     return None
 
 
-class _Entry:
-    def __init__(self, appid, name, c):
-        self.game_id = appid
-        self.game_name = name
-        self.similarity = 1.0
-        self.completionist = c
-        self.main_story = round(c * .35, 1)
-        self.main_extra = round(c * .6, 1)
-        self.game_image_url = ""
-        self.json_content = {"profile_steam": appid, "comp_100_count": R.randint(4, 900)}
-
-
-def fake_hltb_search(name):
-    for appid, g in DB.items():
-        if backend.clean_name(g["name"]) == name and g["hltb"]:
-            return [_Entry(appid, g["name"], g["hltb"])]
-    for w in WISH:
-        if w[1] == name:
-            return [_Entry(w[0], w[1], 30 + w[0] % 90)]
-    return []
+def fake_steamhunters(appids):
+    """Demo: Steam Hunters numbers (median 100% time) for the fake library and wishlist; other games
+    (store charts) ask the real Steam Hunters."""
+    out, rest = {}, []
+    wish = {w[0]: w for w in WISH}
+    for a in appids:
+        h = DB[a]["h100"] if a in DB else (30 + a % 90) if a in wish else None
+        if a in DB or a in wish:
+            n = 200 + a % 4000
+            out[a] = {"hunters": n, "perfected": n // 7, "perfect_rate": round(100 / 7, 1), "median_h": h,
+                      "points": 100 + a % 900, "ach_count": len(DB[a]["achs"]) if a in DB else 40, "unobtainable": 0}
+        else:
+            rest.append(a)
+    if rest:
+        out.update(_real["steamhunters"](rest))
+    return out
 
 
 class _FastTime:
@@ -296,8 +292,9 @@ def install():
     _real["steam_get"] = backend.steam_get
     backend.steam_get = fake_steam_get
     backend.store_get = fake_store_get
-    backend.hltb_search = fake_hltb_search
-    backend.hltb_by_id = lambda i: None
+    import store
+    _real["steamhunters"] = store._steamhunters
+    store._steamhunters = fake_steamhunters
     backend.time = _FastTime()
 
 

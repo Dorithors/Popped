@@ -9,7 +9,6 @@ Public sources, no key:
     ISteamUserStats/GetGlobalAchievementPercentagesForApp (rarest achievement).
   * Steam Hunters (steamhunters.com/api/apps?appIds=...): how many hunters start and perfect
     a game, median time to 100%, points. Shown with a link back ("Data: Steam Hunters").
-  * HowLongToBeat via backend.hltb_lookup (cached in the HLTB cache).
 """
 from __future__ import annotations
 
@@ -270,9 +269,9 @@ def app(b, appid: int, cc: str, force=False) -> dict:
         r["owned"], r["wished"] = appid in owned, appid in wish
         r["in_popped"] = appid in b._games_by_id
         r.update(b.local_state(appid))
-        h = b.hltb.get(str(appid))
-        if h and h.get("found"):
-            r["hltb"] = {"main": h.get("main"), "extra": h.get("extra"), "c100": h.get("completionist"), "id": h.get("id")}
+        own = (b.user.get("times") or {}).get(str(appid))
+        if own is not None:
+            r["own_h"] = own
     return r
 
 
@@ -355,16 +354,6 @@ def app_extras(b, appid: int, cc: str, force=False) -> dict:
     _mark(r.get("similar") or [], b)
     _mark(r.get("dlc") or [], b)
     return r
-
-
-def app_hltb(b, appid: int, name: str) -> dict:
-    """HowLongToBeat times for a store game (slow the first time; cached in the HLTB cache)."""
-    appid = int(appid)
-    h = b.hltb.get(str(appid))
-    if not h or "error" in h or (not h.get("found") and time.time() - h.get("at", 0) > 7 * 86400):
-        h = b.hltb[str(appid)] = backend.hltb_lookup(appid, name)
-        backend.save_json(backend.F_HLTB, b.hltb)
-    return {"main": h.get("main"), "extra": h.get("extra"), "c100": h.get("completionist"), "id": h.get("id")} if h.get("found") else {}
 
 
 # --------------------------------------------------------------------------- #

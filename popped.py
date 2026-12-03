@@ -535,6 +535,8 @@ def run_browser(b: backend.Backend, port: int = 0, open_tab: bool = True):
         b.start_refresh()
     if open_tab:
         webbrowser.open(url)
+    # updates and restores quit Popped so the installer can run (updater.Updater._quit_soon)
+    b.ui_hooks.setdefault("quit", lambda: (b.updater and b.updater.on_quit(), os._exit(0)))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

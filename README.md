@@ -6,7 +6,7 @@
 
 <sub>Screenshots use Popped's built-in demo data. Game art comes from Steam.</sub>
 
-- **Knows what's quick to finish:** HowLongToBeat times and Steam's global unlock rates for every game you own.
+- **Knows what's quick to finish:** how long hunters took to 100% each game (Steam Hunters) and Steam's global unlock rates for every game you own.
 - **Looks like a Steam client:** library, game pages, store, profiles and friends, built for achievement hunting.
 - **Popups in seven console styles:** Steam, PS3, PS4, PS5, Xbox 360, Xbox One and Xbox Series.
 - **Runs on your PC:** your API key and data never leave it, and nothing involving payments or passwords happens inside Popped.
@@ -36,18 +36,18 @@ A Steam-style page for each game:
 - **Play bar:** your progress, time to 100% and difficulty.
 - **Achievements:** listed easiest first, with progress bars for counters like 44/50, and warnings for missable, online, grindy and unobtainable ones. Hidden achievements stay blurred until you reveal them.
 - **Hunt plan:** order your achievements yourself, or let Popped do it (missables first, grind last), then pick a few as a goal for this session.
-- **Alongside:** HowLongToBeat times, a 100% forecast, notes, friends who own the game, your screenshots and play sessions.
-- **Help:** Steam guides and forum threads in a built-in reader, plus video guides.
+- **Alongside:** the time to 100% (the median of the players who perfected it, or your own time), a 100% forecast, notes, friends who own the game, your screenshots and play sessions.
+- **Help:** Steam guides and forum threads in a built-in reader, plus video guides (add your own free YouTube API key to watch them inside Popped; without one, YouTube's search opens in your browser).
 - **Achievement sets:** DLC and mode groups from Steam, each of which you can count or skip.
 
-![A game page with hero art, the play bar, achievements easiest first, notes and HowLongToBeat times](docs/images/game.jpg)
+![A game page with hero art, the play bar, achievements easiest first, notes and the time to 100%](docs/images/game.jpg)
 
 ### Store
 Browse the Steam store inside Popped: featured games, specials, top sellers, search and full game pages with trailers, reviews and requirements. Every page adds what matters for hunting:
 - how hard the 100% is;
 - the full achievement list, easiest first;
 - whether DLC is needed;
-- HowLongToBeat times;
+- the median time to 100%;
 - what's popular with achievement hunters right now (data from [Steam Hunters](https://steamhunters.com)).
 
 Buying and wishlisting open the Steam app.
@@ -67,7 +67,7 @@ When an achievement unlocks, Popped shows a popup in the style you pick, with it
 ![Popups in all seven styles: Steam, PS3, PS4, PS5, Xbox 360, Xbox One and Xbox Series](docs/images/popups.jpg)
 
 ### And also
-- **In-game companion:** a second-monitor window or an overlay with an interactive map (Map Genie or IGN, or your own pinned image), your checklist, guides and notes. The hotkey is Ctrl+Shift+Tab.
+- **In-game companion:** a second-monitor window or an overlay with your own pin map (any map image, with pins linked to achievements) and a saved link to your favourite online map, your checklist, guides and notes. The hotkey is Ctrl+Shift+Tab.
 - **Calendar:** deadlines with reminders, Steam in-game events, and when you'll finish each game at your current pace.
 - **Alerts:** Windows notifications for wishlist sales, friends overtaking you, your streak and patch notes for games you track.
 - **Share cards:** PNG images of a perfect game, your profile or your year.
@@ -104,7 +104,7 @@ A copy run from source keeps its data in `data\` next to `popped.py` and doesn't
 **First refresh:**
 - Your games and achievements appear after about a minute.
 - Genres, Steam Deck status and art follow a few seconds later.
-- HowLongToBeat times fill in over the next few minutes (about 10 for a thousand games), starting with the games you're playing.
+- Times to 100% from Steam Hunters follow within a minute.
 - You can use Popped while this runs.
 
 After that, Popped refreshes by itself when it opens and after you close a game, and a refresh takes seconds.
@@ -150,10 +150,10 @@ Turn each one on or off in **Settings › Alerts**, and press **Send a test noti
 
 ## Privacy and safety
 
-- **Your data stays on your PC.** Everything Popped stores lives in `%APPDATA%\Popped` (or `data\` next to `popped.py` when run from source). Your Steam Web API key is only sent to Steam, and backups never include it.
+- **Your data stays on your PC** ([privacy details](PRIVACY.md)). Everything Popped stores lives in `%APPDATA%\Popped` (or `data\` next to `popped.py` when run from source). Your Steam Web API key is only sent to Steam, and backups never include it.
 - **No payments, passwords or account changes inside Popped.** Buy, wishlist, install and uninstall hand off to the Steam app (or your browser).
 - **Steam's local files are only read**, never changed: installed games, collections, screenshots and achievement progress.
-- **Third-party pages are shown as they are.** Map Genie and IGN maps load their own pages. Nothing from them is copied or re-hosted.
+- **Other sites' terms are respected.** Popped only uses services whose terms allow it. HowLongToBeat, Map Genie and IGN are links that open in your browser, and video search uses your own YouTube API key.
 
 ## Notes and troubleshooting
 
@@ -165,11 +165,11 @@ Turn each one on or off in **Settings › Alerts**, and press **Send a test noti
 
   You can change these thresholds in Settings.
 - **Achievement warnings** (online, missable, grind and so on) are guessed from the descriptions, so they're sometimes wrong. Unobtainable achievements come from Steam Hunters.
-- **Wrong HowLongToBeat match:** create `data\overrides.json` with `{"<steam appid>": {"hltb_id": 12345}}` or `{"<appid>": {"hours": 8}}`.
+- **Time to 100% looks wrong:** enter your own time on the game page (**Time to 100%** › **Use my time**). It replaces Steam Hunters' median for that game.
 - **If something breaks:** check `error.log` in your data folder (`%APPDATA%\Popped`). Running `Popped.exe --browser` opens Popped in your web browser instead of its own window.
 
 ## License
 
 Popped is free software under the [GNU General Public License v3.0](LICENSE). You may use, change and share it, and versions you share must stay under the same license.
 
-Popped isn't affiliated with or endorsed by Valve, Steam, Sony, Microsoft, HowLongToBeat, Steam Hunters, Map Genie, IGN or SteamGridDB. Their names are used only to say where data comes from or which style something is inspired by. Popped contains none of their logos, sounds or fonts. Game art in the screenshots belongs to its owners.
+Popped isn't affiliated with or endorsed by Valve, Steam, Sony, Microsoft, Google, YouTube, HowLongToBeat, Steam Hunters, Map Genie, IGN or SteamGridDB. Their names are used only to say where data comes from or which style something is inspired by. Popped contains none of their logos, sounds or fonts. Game art in the screenshots belongs to its owners.

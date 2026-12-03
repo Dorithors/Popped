@@ -11,16 +11,25 @@
 - Installing: a hidden PowerShell waits for this process to end, then runs the installer with
   /SILENT /RELAUNCH=1 (Inno shows only a progress window, keeps the install folder, then starts
   Popped again). Copies run from source don't update themselves.
+- Safe updates: before every update Popped makes a restore point (a zip of the data folder without
+  the caches that refill by themselves) and keeps the newest few. "Go back to <previous version>"
+  downloads that release's installer (checked the same way) and installs it; if the update changed
+  the data format (backend.DATA_V), the restore point from before the update is put back too.
+  Restore points can also be restored by hand (Settings > Updates). Restoring happens after Popped
+  has quit (tar.exe unpacks the zip over the data folder), then Popped starts again.
 """
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import subprocess
 import sys
 import threading
 import time
+import zipfile
+from datetime import datetime
 from pathlib import Path
 
 import requests
@@ -31,8 +40,16 @@ REPO = "Dorithors/Popped"
 RELEASES = f"https://github.com/{REPO}/releases"
 API = os.environ.get("POPPED_UPDATE_URL") or f"https://api.github.com/repos/{REPO}/releases/latest"
 ASSET = re.compile(r"^Popped-Setup-(\d+(?:\.\d+){0,3})\.exe$", re.I)
+RELEASES_API = os.environ.get("POPPED_RELEASES_URL") or f"https://api.github.com/repos/{REPO}/releases?per_page=50"
 CHECK_EVERY = 24 * 3600
 MAX_SIZE = 200 * 1024 * 1024
+RP_KEEP = 5                    # restore points kept (oldest are deleted)
+RP_META = "popped-restore-point.json"
+# left out of restore points: caches that refill by themselves, per-run files, and the backups themselves
+RP_SKIP = {"art", "webview", "EBWebView", "updates", "restore-points", "instance.json", "error.log",
+           "Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnGraphiteCache", "DawnWebGPUCache"}
+RP_REASONS = {"update": "Before updating", "rollback": "Before going back a version",
+              "restore": "Before restoring", "manual": "Made by you"}
 
 
 def vt(v: str) -> tuple:
@@ -44,6 +61,7 @@ class Updater:
         self.b = b
         self.f = backend.DATA / "update.json"
         self.dir = backend.DATA / "updates"
+        self.rp_dir = backend.ROOT / "restore-points"
         self.st = backend.load_json(self.f, {})
         self.lock = threading.Lock()
         self.busy = None          # "checking" | "downloading" | "installing"
@@ -70,6 +88,9 @@ class Updater:
         if inst and vt(backend.VERSION) >= vt(inst):
             self.st["show_notes"] = backend.VERSION
             self.st.pop("installing", None)
+            if self.st.get("from") and vt(self.st["from"]) < vt(backend.VERSION):
+                self.st["previous"] = self.st["from"]   # "Go back to <previous>"
+            self.st.pop("from", None)
         elif inst and time.time() - self.st.get("installing_at", 0) > 600:
             self.st.pop("installing", None)   # that update didn't happen; offer it again
         dl = self.st.get("downloaded") or {}
@@ -99,7 +120,13 @@ class Updater:
                 "skipped": self.st.get("skipped"), "busy": self.busy,
                 "progress": round(self.got / size * 100) if self.busy == "downloading" and size else None,
                 "show_notes": self.st.get("show_notes") if self.st.get("show_notes") == backend.VERSION else None,
-                "releases": RELEASES}
+                "releases": RELEASES, "previous": self.previous(), "data": getattr(self.b, "data_info", None),
+                "restore_points": self.restore_points()}
+
+    def previous(self) -> str | None:
+        """The version before the last update, when going back to it is possible."""
+        p = self.st.get("previous")
+        return p if p and backend.INSTALLED and vt(p) < vt(backend.VERSION) else None
 
     # ---------------------------------------------------------------- check
     def check(self, force=False) -> dict:
@@ -133,7 +160,7 @@ class Updater:
                 self.st["checked_at"] = time.time()
                 self.busy = None
                 self._save()
-        if self.available() and self.mode() == "auto" and not self.ready():
+        if self.available() and self.mode() == "auto" and not self.ready() and self.st.get("skipped") != self.latest()["version"]:
             threading.Thread(target=self.download, daemon=True).start()
         return self.status()
 
@@ -145,6 +172,17 @@ class Updater:
             return {"ok": False, "message": "There's no update to download."}
         if self.ready():
             return {"ok": True}
+        res = self._fetch(a)
+        if res.get("ok"):
+            for old in self.dir.glob("Popped-Setup-*.exe"):
+                if old != Path(res["path"]):
+                    old.unlink(missing_ok=True)
+            self.st["downloaded"] = {"version": lt["version"], "path": res["path"]}
+            self._save()
+        return res
+
+    def _fetch(self, a: dict) -> dict:
+        """Download a release asset into updates/ and check it against GitHub's SHA-256."""
         if not a.get("sha256"):
             return {"ok": False, "message": "This update can't be verified, so Popped won't install it. Download it from the release page instead."}
         if not a["url"].startswith(("https://github.com/", "https://objects.githubusercontent.com/")) and not os.environ.get("POPPED_UPDATE_URL"):
@@ -152,9 +190,11 @@ class Updater:
         with self.lock:
             self.busy, self.got = "downloading", 0
             self.dir.mkdir(parents=True, exist_ok=True)
-            dest = self.dir / a["name"]
+            dest = self.dir / Path(a["name"]).name
             part = dest.with_suffix(".part")
             try:
+                if dest.exists() and hashlib.sha256(dest.read_bytes()).hexdigest() == a["sha256"]:
+                    return {"ok": True, "path": str(dest)}
                 h = hashlib.sha256()
                 with requests.get(a["url"], stream=True, timeout=30, headers={"User-Agent": "Popped-updater"}) as r:
                     r.raise_for_status()
@@ -168,12 +208,7 @@ class Updater:
                 if h.hexdigest() != a["sha256"]:
                     raise RuntimeError("The download doesn't match GitHub's checksum, so it was thrown away.")
                 os.replace(part, dest)
-                for old in self.dir.glob("Popped-Setup-*.exe"):
-                    if old != dest:
-                        old.unlink(missing_ok=True)
-                self.st["downloaded"] = {"version": lt["version"], "path": str(dest)}
-                self._save()
-                return {"ok": True}
+                return {"ok": True, "path": str(dest)}
             except Exception as e:  # noqa: BLE001
                 part.unlink(missing_ok=True)
                 return {"ok": False, "message": str(e) if isinstance(e, RuntimeError) else "The download didn't finish. Try again later."}
@@ -189,21 +224,149 @@ class Updater:
             res = self.download()
             if not res.get("ok"):
                 return res
-        setup = Path(self.st["downloaded"]["path"])
         self.busy = "installing"
-        self.st.update(installing=self.st["downloaded"]["version"], installing_at=time.time())
+        rp = self.snapshot("update")
+        if not rp.get("ok"):
+            self.busy = None
+            return {"ok": False, "message": f"Popped couldn't make a restore point first, so it didn't update. {rp.get('message', '')}".strip()}
+        self.st.update(installing=self.st["downloaded"]["version"], installing_at=time.time(), **{"from": backend.VERSION})
         self._save()
-        args = f'/SILENT /SUPPRESSMSGBOXES /NORESTART /DIR="{backend.HERE}"' + (" /RELAUNCH=1" if relaunch else "")
-        env = {**os.environ, "P_SETUP": str(setup), "P_ARGS": args, "P_PID": str(os.getpid())}
+        self._handoff(setup=Path(self.st["downloaded"]["path"]), relaunch=relaunch)
+        self._quit_soon(quit_after)
+        return {"ok": True}
+
+    # ---------------------------------------------------------------- hand-off after quitting
+    def _relaunch_cmd(self) -> tuple[str, str]:
+        exe = backend.HERE / "Popped.exe"
+        if exe.exists():
+            return str(exe), ""
+        py = Path(sys.executable)
+        pyw = py.with_name("pythonw.exe")
+        return str(pyw if pyw.exists() else py), f'"{backend.HERE / "popped.py"}"'
+
+    def _handoff(self, setup: Path | None = None, relaunch=True, restore: Path | None = None):
+        """A hidden PowerShell waits for this process to end, then (optionally) unpacks a restore
+        point over the data folder, then runs the installer or starts Popped again."""
+        env = {**os.environ, "P_PID": str(os.getpid()), "P_ROOT": str(backend.ROOT),
+               "P_RESTORE": str(restore or ""), "P_META": RP_META, "P_SETUP": str(setup or ""),
+               "P_ARGS": f'/SILENT /SUPPRESSMSGBOXES /NORESTART /DIR="{backend.HERE}"' + (" /RELAUNCH=1" if relaunch else "")}
+        run, run_args = self._relaunch_cmd()
+        env.update(P_RUN=run if relaunch and not setup else "", P_RUNARGS=run_args)
         ps = ("Wait-Process -Id ([int]$env:P_PID) -Timeout 90 -ErrorAction SilentlyContinue; "
-              "Start-Process -FilePath $env:P_SETUP -ArgumentList $env:P_ARGS")
-        flags = 0x00000008 | 0x00000200 | 0x08000000   # detached, own group, no window
+              "if ($env:P_RESTORE) { & \"$env:SystemRoot\\System32\\tar.exe\" -xf $env:P_RESTORE -C $env:P_ROOT; "
+              "Remove-Item -LiteralPath (Join-Path $env:P_ROOT $env:P_META) -ErrorAction SilentlyContinue }; "
+              "if ($env:P_SETUP) { Start-Process -FilePath $env:P_SETUP -ArgumentList $env:P_ARGS } "
+              "elseif ($env:P_RUN) { if ($env:P_RUNARGS) { Start-Process -FilePath $env:P_RUN -ArgumentList $env:P_RUNARGS } "
+              "else { Start-Process -FilePath $env:P_RUN } }")
+        # own process group with a hidden console. Not DETACHED_PROCESS: PowerShell without any console
+        # doesn't start at all (that's how 0.1 shipped, so its "Update now" never ran the installer)
+        flags = 0x00000200 | 0x08000000
         subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps],
                          env=env, creationflags=flags if sys.platform.startswith("win") else 0, close_fds=True)
-        quit_fn = self.b.ui_hooks.get("quit") if quit_after else None
+
+    def _quit_soon(self, really=True):
+        quit_fn = self.b.ui_hooks.get("quit") if really else None
         if quit_fn:
             threading.Thread(target=lambda: (time.sleep(0.4), quit_fn()), daemon=True).start()
+
+    # ---------------------------------------------------------------- restore points
+    def snapshot(self, reason="manual") -> dict:
+        """Zip the data folder (every account, without caches) into restore-points/."""
+        root = backend.ROOT
+        self.rp_dir.mkdir(parents=True, exist_ok=True)
+        dest = self.rp_dir / f"popped-{backend.VERSION}-{datetime.now():%Y%m%d-%H%M%S}-{reason}.zip"
+        part = dest.with_suffix(".part")
+        try:
+            with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+                for d, dirs, files in os.walk(root):
+                    dirs[:] = [x for x in dirs if x not in RP_SKIP]
+                    for f in files:
+                        if f in RP_SKIP or f.endswith((".part", ".tmp")):
+                            continue
+                        full = Path(d) / f
+                        try:
+                            z.write(full, full.relative_to(root).as_posix())
+                        except OSError:
+                            pass   # a file in use (rare): leave it out rather than fail
+                z.writestr(RP_META, json.dumps({"version": backend.VERSION, "data_v": backend.DATA_V,
+                                                "made": time.time(), "reason": reason}))
+            os.replace(part, dest)
+        except OSError as e:
+            part.unlink(missing_ok=True)
+            return {"ok": False, "message": f"({e.strerror or e})"}
+        for old in sorted(self.rp_dir.glob("popped-*.zip"), key=lambda p: p.stat().st_mtime)[:-RP_KEEP]:
+            old.unlink(missing_ok=True)
+        return {"ok": True, "file": dest.name}
+
+    def restore_points(self) -> list:
+        out = []
+        for f in sorted(self.rp_dir.glob("popped-*.zip"), key=lambda p: p.stat().st_mtime, reverse=True):
+            try:
+                with zipfile.ZipFile(f) as z:
+                    m = json.loads(z.read(RP_META))
+            except (OSError, KeyError, ValueError, zipfile.BadZipFile):
+                continue
+            out.append({"file": f.name, "version": m.get("version"), "data_v": m.get("data_v"), "made": m.get("made"),
+                        "reason": m.get("reason"), "label": RP_REASONS.get(m.get("reason"), "Restore point"),
+                        "size": f.stat().st_size, "newer": (m.get("data_v") or 0) > backend.DATA_V})
+        return out
+
+    def _point(self, name: str) -> Path | None:
+        f = self.rp_dir / Path(str(name or "")).name   # a bare file name inside restore-points/ only
+        return f if f.suffix == ".zip" and f.exists() else None
+
+    def restore(self, name: str) -> dict:
+        """Put a restore point back: Popped quits, the data is replaced, Popped starts again."""
+        f = self._point(name)
+        info = next((p for p in self.restore_points() if p["file"] == (f.name if f else None)), None)
+        if not f or not info:
+            return {"ok": False, "message": "That restore point is gone."}
+        if info["newer"]:
+            return {"ok": False, "message": f"That restore point was made by Popped {info['version']}, which saves data this version can't read."}
+        rp = self.snapshot("restore")   # so this can be undone too
+        if not rp.get("ok"):
+            return {"ok": False, "message": "Popped couldn't save your current data first, so nothing was changed."}
+        self._handoff(restore=f, relaunch=True)
+        self._quit_soon()
         return {"ok": True}
+
+    # ---------------------------------------------------------------- going back a version
+    def rollback(self) -> dict:
+        """Install the version before the last update again (and its data, if the format changed)."""
+        prev = self.previous()
+        if not prev:
+            return {"ok": False, "message": "There's no earlier version to go back to."}
+        try:
+            r = requests.get(RELEASES_API, timeout=15, headers={"Accept": "application/vnd.github+json", "User-Agent": "Popped-updater"})
+            r.raise_for_status()
+            rel = next((x for x in r.json() if str(x.get("tag_name") or "").lstrip("vV") == prev and not x.get("draft")), None)
+        except Exception:  # noqa: BLE001
+            return {"ok": False, "message": "Couldn't reach GitHub."}
+        asset = next((a for a in (rel or {}).get("assets") or [] if ASSET.match(a.get("name") or "")), None)
+        if not asset:
+            return {"ok": False, "message": f"Popped {prev} isn't on GitHub any more."}
+        digest = str(asset.get("digest") or "")
+        a = {"name": asset["name"], "url": asset["browser_download_url"], "size": asset.get("size") or 0,
+             "sha256": digest[7:].lower() if digest.lower().startswith("sha256:") else ""}
+        res = self._fetch(a)
+        if not res.get("ok"):
+            return res
+        # the data: kept as it is when the format didn't change since that version; otherwise the
+        # restore point made just before updating from it goes back too (later changes are lost)
+        point = next((p for p in self.restore_points() if p["reason"] == "update" and p["version"] == prev), None)
+        restore = None
+        if point and (point.get("data_v") or 0) < backend.DATA_V:
+            restore = self._point(point["file"])
+        elif not point and backend.DATA_V > 1:
+            return {"ok": False, "message": f"Popped {prev} can't read your current data, and there's no restore point from before the update."}
+        if not self.snapshot("rollback").get("ok"):
+            return {"ok": False, "message": "Popped couldn't save your current data first, so nothing was changed."}
+        self.st.update(skipped=backend.VERSION, previous=None)   # don't offer this version again straight away
+        self._save()
+        self.busy = "installing"
+        self._handoff(setup=Path(res["path"]), relaunch=True, restore=restore)
+        self._quit_soon()
+        return {"ok": True, "restores_data": bool(restore)}
 
     def on_quit(self) -> bool:
         """Automatic updates: a downloaded update is installed when you quit (Popped isn't restarted)."""

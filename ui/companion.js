@@ -97,43 +97,43 @@ function draw() {
   ({ map: drawMap, check: drawCheck, guides: drawGuides, notes: drawNotes })[st.tab](body);
 }
 
-/* Map: Map Genie / IGN pages shown as they are, or your own pin map */
+/* Map: your own pin map, plus links that open map sites in the browser (Map Genie and IGN don't allow
+   their pages inside other apps), and a map link you saved for this game */
 async function drawMap(body) {
-  body.innerHTML = `<div class="cp-dim">Looking for maps…</div>`;
-  const r = await api.find_maps(st.appid).catch(e => ({ mapgenie: [], ign: [], error: String(e) }));
+  body.innerHTML = `<div class="cp-dim">Loading…</div>`;
+  const r = await api.find_maps(st.appid).catch(() => ({ links: [], name: "" }));
   if (!body.isConnected || st.tab !== "map") return;
-  const opts = [...r.mapgenie.map(m => ({ ...m, source: "mapgenie", label: `Map Genie · ${m.title}` })), ...r.ign.map(m => ({ ...m, source: "ign", label: `IGN · ${m.title}` }))];
-  const chosen = r.chosen;
-  let cur = st.mapUrl || (chosen && chosen.source !== "pins" ? chosen.url : "") || (chosen?.source === "pins" ? "pins" : "")
-    || ((opts.find(o => o.embed !== false) || opts[0])?.url || (r.pinmap ? "pins" : ""));
-  const pick = `<div class="cp-mapsrc">${opts.map(o => `<button data-map="${esc(o.url)}" class="${cur === o.url ? "on" : ""}">${esc(o.label)}</button>`).join("")}
-      <button data-map="pins" class="${cur === "pins" ? "on" : ""}">${I.pin}Your pins</button></div>`;
-  if (!cur && r.error && !opts.length) {
-    body.innerHTML = `${pick}<div class="cp-empty">Couldn't reach Map Genie or IGN to look for a map. Check your connection.<br><br>
-      <button class="cp-btn" id="cpRetry">Try again</button></div>`;
-    $("#cpRetry").onclick = () => drawMap(body);
-  } else if (!cur) {
-    body.innerHTML = `${pick}<div class="cp-empty">Map Genie and IGN don't have an interactive map for ${esc(r.name || "this game")}.<br><br>
-      <button class="cp-btn" id="cpMakeMap">${I.pin}Make your own map</button><p class="cp-dim">Pick a map image (a screenshot or a downloaded map), place pins and link them to achievements.</p></div>`;
-    $("#cpMakeMap").onclick = () => pickImage(() => { st.mapUrl = "pins"; drawMap(body); });
-  } else if (cur === "pins") {
-    body.innerHTML = `${pick}<div class="cp-pinmap" id="cpPinmap"></div>`;
+  const saved = r.chosen?.url ? r.chosen : null;   // older copies saved Map Genie / IGN picks the same way
+  const links = `<div class="cp-maplinks">
+      ${saved ? `<a class="cp-btn" href="${esc(saved.url)}" title="${esc(saved.url)}">${esc(saved.title || "Your map")} ${I.ext}</a><button class="cp-link" id="cpMapEdit">Change link</button>`
+        : `<button class="cp-link" id="cpMapEdit">Save a map link</button>`}
+      <span class="cp-dim">Find one:</span>${(r.links || []).map(l => `<a class="cp-link" href="${esc(l.url)}">${esc(l.label)} ${I.ext}</a>`).join("")}</div>`;
+  if (r.pinmap) {
+    body.innerHTML = `${links}<div class="cp-pinmap" id="cpPinmap"></div>`;
     drawPinMap($("#cpPinmap"), r.pinmap);
   } else {
-    const o = opts.find(x => x.url === cur) || { url: cur, label: chosen?.title || "Map" };
-    body.innerHTML = o.embed === false
-      ? `${pick}<div class="cp-empty">${esc(o.label)} can't be shown inside Popped: the site only allows it in a browser tab.<br><br>
-          <a class="cp-btn" href="${esc(o.url)}">Open in your browser ${I.ext}</a>
-          ${opts.some(x => x.embed !== false) ? `<p class="cp-dim">The other map above works right here.</p>` : ""}</div>`
-      : `${pick}<div class="cp-frame"><iframe src="${esc(o.url)}" referrerpolicy="no-referrer-when-downgrade" allow="fullscreen"></iframe></div>
-      <div class="cp-mapfoot"><span>${esc(o.label)}</span><a href="${esc(o.url)}">Open on the site ${I.ext}</a></div>`;
+    body.innerHTML = `${links}<div class="cp-empty">${saved ? `Your map for ${esc(r.name || "this game")} opens in your browser.` : `Interactive maps from Map Genie and IGN open in your browser. Save the one you use and it's one click away here.`}<br><br>
+      <button class="cp-btn" id="cpMakeMap">${I.pin}Make your own map</button><p class="cp-dim">Or pick a map image (a screenshot or a map you saved), place pins and link them to achievements.</p></div>`;
+    $("#cpMakeMap").onclick = () => pickImage(() => drawMap(body));
   }
-  $$("[data-map]", body).forEach(b => b.onclick = () => {
-    st.mapUrl = b.dataset.map;
-    const o = opts.find(x => x.url === st.mapUrl) || { source: chosen?.source, url: st.mapUrl, label: chosen?.title };
-    api.set_map(st.appid, st.mapUrl === "pins" ? { source: "pins", url: "", title: "Your pins" } : { source: o.source, url: o.url, title: o.label });
-    drawMap(body);
-  });
+  $("#cpMapEdit").onclick = () => editMapLink(saved, () => drawMap(body));
+}
+function editMapLink(saved, done) {
+  const ov = P.overlay(`<div class="cp-pinedit"><h3>Map link</h3><p class="cp-dim">Paste the address of the map you use. It opens in your browser.</p>
+    <label>Address<input class="cp-input" id="mlU" placeholder="https://…" value="${esc(saved?.url || "")}" spellcheck="false"></label>
+    <label>Name<input class="cp-input" id="mlN" placeholder="Map" value="${esc(saved?.title || "")}"></label>
+    <div class="cp-acts">${saved ? `<button class="cp-link" id="mlDel">Remove link</button>` : ""}<span></span><button class="cp-btn" id="mlOk">Save</button></div></div>`, "cp-ov");
+  if (saved) $("#mlDel", ov).onclick = async () => { await api.set_map(st.appid, null); P.closeOverlay(); done(); };
+  $("#mlOk", ov).onclick = async () => {
+    const url = $("#mlU", ov).value.trim();
+    if (!/^https:\/\/[^\s/]+\.\S+$/.test(url)) { P.toast("Paste an address that starts with https://"); return; }
+    let title = $("#mlN", ov).value.trim();
+    if (!title) try { title = new URL(url).hostname.replace(/^www\./, ""); } catch { title = "Map"; }
+    await api.set_map(st.appid, { source: "link", url, title });
+    P.closeOverlay(); done();
+  };
+  $("#mlU", ov).onkeydown = e => { if (e.key === "Enter") $("#mlOk", ov).click(); };
+  $("#mlU", ov).focus();
 }
 function pickImage(done) {
   const inp = document.createElement("input"); inp.type = "file"; inp.accept = "image/png,image/jpeg,image/webp,image/gif";
@@ -233,7 +233,7 @@ async function drawGuides(body) {
   wireReads(body);
   const vids = (el, title, r, n) => {
     const items = r.items || [];
-    el.innerHTML = `<h3>${title}</h3>` + (items.length ? P.videoRows(items.slice(0, n)) : `<div class="cp-dim">${r.error ? "Couldn't reach YouTube right now." : "YouTube found no videos."}</div>`);
+    el.innerHTML = `<h3>${title}</h3>` + (items.length ? P.videoRows(items.slice(0, n)) : P.videoEmpty(r, "pc-vempty cp-dim", false));
     P.wireVideoRows(el, items);
   };
   P.data.videos(st.appid, "").then(r => { const el = $("#cpVids"); if (el) vids(el, "Video guides", r, 6); }).catch(() => {});

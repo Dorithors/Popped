@@ -66,13 +66,12 @@ def chain(b: "backend.Backend", appid: int, kind: str) -> list[str]:
     st = b.store.get(str(appid)) or {}
     a, sg = st.get("assets") or {}, st.get("sgdb") or {}
     g = b._games_by_id.get(appid) or {}
-    hl = (b.hltb.get(str(appid)) or {}).get("image") or ""
     urls = {
         "cover": [a.get("cover"), f"{CDN}{appid}/library_600x900_2x.jpg", f"{CDN}{appid}/library_600x900.jpg",
                   f"{AKA}{appid}/library_600x900.jpg", sg.get("cover")],
         "hero": [a.get("hero"), f"{CDN}{appid}/library_hero.jpg", f"{AKA}{appid}/library_hero.jpg", sg.get("hero")],
         "logo": [f"{CDN}{appid}/logo.png", f"{AKA}{appid}/logo.png", sg.get("logo")],
-        "header": [a.get("header"), st.get("header"), f"{CDN}{appid}/header.jpg", f"{AKA}{appid}/header.jpg", hl],
+        "header": [a.get("header"), st.get("header"), f"{CDN}{appid}/header.jpg", f"{AKA}{appid}/header.jpg"],
         "icon": [g.get("icon"), a.get("icon"), sg.get("icon")],
     }[kind]
     return [u for u in dict.fromkeys(urls) if u and _allowed(u)]

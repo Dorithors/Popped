@@ -3,7 +3,7 @@ Popped backend: fetches and caches everything, and exposes an `Api` object
 that the UI calls (through pywebview, or the local HTTP fallback in popped.py).
 
 All data lives in ./data next to this file. Nothing is sent anywhere except
-requests to Steam and HowLongToBeat.
+requests to Steam and Steam Hunters.
 """
 from __future__ import annotations
 
@@ -92,10 +92,33 @@ DATA.mkdir(parents=True, exist_ok=True)
 
 # Extra Steam accounts each have their own folder under the main data folder: data/accounts/<steamid>/
 ROOT = DATA.parent.parent if DATA.parent.name == "accounts" else DATA
+
+# Data format version of everything in ROOT. Bump DATA_V only when saved data changes shape in a way
+# an older Popped can't read, and add the step that converts it to MIGRATIONS[new number].
+# updater.py makes a restore point before every update, so going back to an older version can put
+# the matching data back.
+DATA_V = 1
+MIGRATIONS: dict = {}   # {n: fn(root: Path)}: upgrades data from format n-1 to n
+F_DATA_V = ROOT / "data-version.json"
+
+
+def check_data_version() -> dict:
+    """Run once at start. Upgrades older data step by step; leaves data from a newer Popped alone
+    and reports it, so the UI can offer the restore point from before that update."""
+    st = load_json(F_DATA_V, None) if F_DATA_V.exists() else None
+    have = int((st or {}).get("data_v") or DATA_V)
+    if have > DATA_V:
+        return {"newer": True, "data_v": have, "by": (st or {}).get("version"), "ours": DATA_V}
+    for n in range(have + 1, DATA_V + 1):
+        if n in MIGRATIONS:
+            MIGRATIONS[n](ROOT)
+    if not st or have != DATA_V or st.get("version") != VERSION:
+        save_json(F_DATA_V, {"data_v": DATA_V, "version": VERSION})
+    return {"newer": False, "data_v": DATA_V, "upgraded_from": have if have < DATA_V else None}
 F_SETTINGS = DATA / "settings.json"
 F_USER = DATA / "user.json"
 F_LIBRARY = DATA / "library.json"
-F_HLTB = DATA / "hltb_cache.json"
+F_HLTB_OLD = DATA / "hltb_cache.json"   # left by Popped 0.1; removed (HowLongToBeat's terms don't allow reading it)
 F_STORE = DATA / "store_cache.json"
 F_SETS = DATA / "ach_sets.json"   # Steam achievement sets per game (IPlayerService/GetGameAchievements)
 F_FRIENDS = DATA / "friends.json"
@@ -105,9 +128,11 @@ F_OVERRIDES = DATA / "overrides.json"
 STEAM_API = "https://api.steampowered.com"
 STORE = "https://store.steampowered.com"
 
+SECRETS = ("key", "sgdb_key", "yt_key")   # never sent to the UI, exported or imported
 DEFAULT_SETTINGS = {
     "key": "", "user": "",
     "sgdb_key": "",             # optional SteamGridDB key: fills in art Steam doesn't have
+    "yt_key": "",               # optional YouTube Data API key: video guides inside Popped
     "auto_refresh": True,
     "store_region": "nl",
     "diff": {"easy": 20.0, "moderate": 5.0, "hard": 1.0},
@@ -144,8 +169,9 @@ DEFAULT_USER = {"tracked": [], "hidden": [], "notes": {}, "goals": [], "deadline
                 "online": {},      # {"<appid>": "skip" | "count"}: your choice per game (else settings.skip_online)
                 "plans": {},       # {"<appid>": ["api", ...]}: your hunt order for a game
                 "session_goal": None,   # {"appid", "apis": [...], "t"}: achievements to go for this session
-                "maps": {},        # {"<appid>": {"source", "url", "title"}}: the companion's chosen map
-                "pinmaps": {}}     # {"<appid>": {"image", "markers": [{"x", "y", "label", "api", "done"}]}}: your own map
+                "maps": {},        # {"<appid>": {"source": "pins" or "link", "url", "title"}}: the companion's map
+                "pinmaps": {},     # {"<appid>": {"image", "markers": [{"x", "y", "label", "api", "done"}]}}: your own map
+                "times": {}}       # {"<appid>": hours}: your own time to 100% (else Steam Hunters' median)
 
 session = requests.Session()
 session.headers["User-Agent"] = "Popped/4.0 (local app)"
@@ -221,16 +247,6 @@ def store_get(path: str, params: dict):
     return http_get_json(f"{STORE}/{path}", params)
 
 
-def hltb_search(name: str):
-    from howlongtobeatpy import HowLongToBeat
-    return HowLongToBeat(0.0).search(name)
-
-
-def hltb_by_id(hid: int):
-    from howlongtobeatpy import HowLongToBeat
-    return HowLongToBeat(0.0).search_from_id(int(hid))
-
-
 # --------------------------------------------------------------------------- #
 # Achievement flag guesses (keywords)
 # --------------------------------------------------------------------------- #
@@ -265,61 +281,11 @@ def flag_achievement(name: str, desc: str) -> list[str]:
 
 
 # --------------------------------------------------------------------------- #
-# HLTB name matching
+# Game name cleaning
 # --------------------------------------------------------------------------- #
-_EDITION_RE = re.compile(
-    r"\s*[-:–]?\s*\(?\b(game of the year|goty|definitive|enhanced|complete|remastered|"
-    r"anniversary|deluxe|ultimate|director'?s cut|gold|special)\b.*?(edition)?\)?\s*$", re.I)
-
-
 def clean_name(name: str) -> str:
     name = re.sub(r"[™®©]", "", name or "").replace("’", "'")
     return re.sub(r"\s+", " ", name).strip()
-
-
-def search_variants(name: str) -> list[str]:
-    base = clean_name(name)
-    out = [base]
-    stripped = _EDITION_RE.sub("", base).strip()
-    if stripped and stripped != base:
-        out.append(stripped)
-    no_colon = re.sub(r"\s+", " ", re.sub(r"[:\-–]", " ", stripped or base)).strip()
-    if no_colon not in out:
-        out.append(no_colon)
-    return out
-
-
-def hltb_lookup(appid: int, name: str, override_id=None) -> dict:
-    entry = None
-    try:
-        if override_id:
-            res = hltb_by_id(override_id)
-            entry = res if res and not isinstance(res, list) else (res[0] if res else None)
-        else:
-            for q in search_variants(name):
-                results = hltb_search(q) or []
-                exact = [r for r in results if str((r.json_content or {}).get("profile_steam")) == str(appid)]
-                if exact:
-                    entry = exact[0]
-                    break
-                if results:
-                    best = max(results, key=lambda r: (r.similarity, (r.json_content or {}).get("comp_100_count", 0)))
-                    if best.similarity >= 0.6:
-                        entry = best
-                        break
-    except Exception as e:  # HLTB is unofficial and changes sometimes
-        return {"error": f"{type(e).__name__}: {e}", "at": time.time()}
-    if not entry:
-        return {"found": False, "at": time.time()}
-    jc = entry.json_content or {}
-    return {
-        "found": True, "id": entry.game_id, "name": entry.game_name,
-        "image": entry.game_image_url or "",
-        "similarity": round(float(entry.similarity or 0), 2),
-        "main": entry.main_story or None, "extra": entry.main_extra or None,
-        "completionist": entry.completionist or None,
-        "samples": jc.get("comp_100_count"), "at": time.time(),
-    }
 
 
 # --------------------------------------------------------------------------- #
@@ -328,7 +294,6 @@ def hltb_lookup(appid: int, name: str, override_id=None) -> dict:
 DECK = {0: "unknown", 1: "unsupported", 2: "playable", 3: "verified"}
 
 
-HLTB_WORKERS = 4
 STORE_V = 4  # bump to re-fetch cached store details when their shape changes
 GENRE_TAGS = 8  # top Steam tags kept per game; they act as its genres (filter + suggestions)
 # Descriptive or meta tags that say nothing about what kind of game it is: skipped as genres
@@ -470,6 +435,7 @@ def sgdb_art(appid: int, key: str, kinds: list[str]) -> dict:
 class Backend:
     def __init__(self):
         from notifier import DEFAULT_NOTIFY
+        self.data_info = check_data_version()   # before anything is read
         self.settings = deep_merge(DEFAULT_SETTINGS, load_json(F_SETTINGS, {}))
         self.settings["notify"] = deep_merge(DEFAULT_NOTIFY, self.settings.get("notify") or {})
         if not self.settings.get("_sort_v2"):   # Library now opens on the most recently played games
@@ -479,7 +445,7 @@ class Backend:
         self.notifier = None
         self.user = deep_merge(DEFAULT_USER, load_json(F_USER, {}))
         self.lib = load_json(F_LIBRARY, {})
-        self.hltb = load_json(F_HLTB, {})
+        F_HLTB_OLD.unlink(missing_ok=True)
         self.store = load_json(F_STORE, {})
         self.sets = load_json(F_SETS, {})
         self.friends = load_json(F_FRIENDS, {})
@@ -621,7 +587,7 @@ class Backend:
             games = keep + results
 
             # Save the library now, so games and achievements show while the slower parts below
-            # (store details and art, then HowLongToBeat) are still filling in.
+            # (store details, Steam Hunters times and art) are still filling in.
             # The UI notices progress["lib_at"] change and reloads.
             self.lib = {"player": player, "games": games, "owned": basics, "recent": recent,
                         "no_achievements": sorted(no_ach), "refreshed_at": time.time()}
@@ -646,38 +612,7 @@ class Backend:
                 pass
             self.progress["lib_at"] = time.time()   # new genres/art: let the UI reload
             if self.after_refresh:
-                self.after_refresh()   # art paths are known now: start caching art while HLTB runs
-
-            # HowLongToBeat
-            overrides = {k: v for k, v in load_json(F_OVERRIDES, {}).items() if not k.startswith("_")}
-            need = []
-            for g in games:
-                c = self.hltb.get(str(g["appid"]))
-                want = overrides.get(str(g["appid"]), {}).get("hltb_id")
-                if full or c is None or "error" in c or (want and c.get("id") != want) \
-                        or (not c.get("found") and time.time() - c.get("at", 0) > 30 * 86400):
-                    need.append(g)
-            # Most useful first: tracked, then in-progress, then everything else, most recently played first
-            tracked = set(self.user["tracked"])
-            started = lambda g: any(a["achieved"] for a in g.get("achievements", []))
-            need.sort(key=lambda g: (g["appid"] not in tracked, not started(g), -(g.get("last_played") or 0)))
-            self._p("Looking up HowLongToBeat times", 0, len(need))
-
-            def look(g):
-                try:
-                    r = hltb_lookup(g["appid"], g["name"], overrides.get(str(g["appid"]), {}).get("hltb_id"))
-                except Exception as e:  # noqa: BLE001  skip this game, retry next refresh
-                    r = {"error": str(e), "at": time.time()}
-                time.sleep(0.6)  # per worker: 4 workers stay gentle on the site
-                return g, r
-            with ThreadPoolExecutor(max_workers=HLTB_WORKERS) as pool:
-                for i, (g, r) in enumerate(pool.map(look, need), 1):
-                    self.hltb[str(g["appid"])] = r
-                    self._p(done=i, message=g["name"])
-                    if i % 25 == 0:
-                        save_json(F_HLTB, self.hltb)
-                        self.progress["lib_at"] = time.time()   # show new times as they arrive
-            save_json(F_HLTB, self.hltb)
+                self.after_refresh()   # art paths are known now: start caching art
 
             self.lib = {"player": player, "games": games, "owned": basics, "recent": recent,
                         "no_achievements": sorted(no_ach), "refreshed_at": time.time()}
@@ -1187,18 +1122,16 @@ class Backend:
                 pcts = [float(a["percent"]) for a in ((gl or {}).get("achievementpercentages") or {}).get("achievements", [])]
                 if not pcts:
                     continue
-                h = self.hltb.get(str(appid))
-                if not h or "error" in h:
-                    h = self.hltb[str(appid)] = hltb_lookup(appid, st.get("name", ""))
-                    time.sleep(0.6)
                 out.append({"appid": appid, "name": st.get("name", ""), "header": st.get("header", ""),
                             "price": st.get("price", ""), "price_initial": st.get("price_initial", ""),
                             "discount": st.get("discount", 0), "total_ach": len(pcts),
                             "rarest_pct": round(min(pcts), 1),
-                            "hltb": h if h.get("found") else None,
                             "genres": st.get("genres", []), "deck": st.get("deck", "unknown"),
                             "controller": st.get("controller", "none")})
-            save_json(F_HLTB, self.hltb)
+            try:
+                self._sh_update([o["appid"] for o in out], max_age=7 * 86400)   # median 100% times
+            except Exception:  # noqa: BLE001  Steam Hunters is optional
+                pass
             self._fetch_sgdb([o["appid"] for o in out])
             self.wishlist = {"items": out, "refreshed_at": time.time()}
             save_json(F_WISHLIST, self.wishlist)
@@ -1366,10 +1299,10 @@ class Backend:
         pace = self.settings["pace"]
         samples = []
         for g in self.lib.get("games", []):
-            h = self.hltb.get(str(g["appid"]), {})
+            med = ((self.store.get(str(g["appid"])) or {}).get("sh") or {}).get("median_h")
             done = sum(a["achieved"] for a in g["achievements"]) == g["total_ach"]
-            if done and h.get("completionist") and g["playtime_h"] > 0.5:
-                samples.append(g["playtime_h"] / h["completionist"])
+            if done and med and g["playtime_h"] > 0.5:
+                samples.append(g["playtime_h"] / med)
         learned = round(min(3.0, max(0.3, statistics.median(samples))), 2) if len(samples) >= 3 else None
         factor = learned if pace["mode"] == "auto" and learned else float(pace.get("factor") or 1.0)
         return {"factor": factor, "learned": learned, "samples": len(samples)}
@@ -1401,10 +1334,23 @@ class Backend:
         skip = bool(n and not only and (mine == "skip" if mine else self.settings.get("skip_online")))
         return {"n": n, "only": only, "skip": skip, "own": mine or ""}
 
+    def time_100(self, appid: int, st: dict | None = None) -> tuple:
+        """Hours to 100% and where they come from: your own time for the game ("own"; also the old
+        overrides.json "hours"), else Steam Hunters' median time of the players who perfected it ("sh")."""
+        own = (self.user.get("times") or {}).get(str(int(appid)))
+        if own is None and F_OVERRIDES.exists():
+            own = (load_json(F_OVERRIDES, {}).get(str(int(appid))) or {}).get("hours")
+        if own is not None:
+            try:
+                return float(own), "own"
+            except (TypeError, ValueError):
+                pass
+        st = st if st is not None else self.store.get(str(int(appid)), {})
+        med = (st.get("sh") or {}).get("median_h")
+        return (float(med), "sh") if med else (None, "")
+
     def summary(self, g: dict, pace: float) -> dict:
         st = self.store.get(str(g["appid"]), {})
-        h = self.hltb.get(str(g["appid"]), {})
-        ov = load_json(F_OVERRIDES, {}).get(str(g["appid"]), {}) if F_OVERRIDES.exists() else {}
         achs = g["achievements"]
         unlocked = sum(a["achieved"] for a in achs)
         hi = self.hunt_info(g, st)
@@ -1416,7 +1362,7 @@ class Backend:
         known = [a["pct"] for a in locked if a["pct"] is not None]
         rarest = min(known) if known else None
         done = unlocked == g["total_ach"]
-        c100 = float(ov["hours"]) if ov.get("hours") is not None else (h.get("completionist") if h.get("found") else None)
+        c100, src = self.time_100(g["appid"], st)
         est = None
         if c100:
             c = c100 * pace
@@ -1436,11 +1382,7 @@ class Backend:
             "total_ach": g["total_ach"], "unlocked": unlocked, "left": g["total_ach"] - unlocked,
             "pct": round(100 * unlocked / g["total_ach"], 1), "done": done, "completed_at": completed_at,
             "rarest_pct": rarest, "diff": self.difficulty(rarest, done),
-            "main_h": h.get("main") if h.get("found") else None,
-            "extra_h": h.get("extra") if h.get("found") else None,
-            "c100_h": c100, "est_left_h": est, "hltb_id": h.get("id"), "hltb_name": h.get("name", ""),
-            "hltb_image": h.get("image", ""), "hltb_samples": h.get("samples"),
-            "hltb_check": bool(h.get("found") and (h.get("similarity") or 1) < 0.85),
+            "c100_h": c100, "time_src": src, "est_left_h": est,
             "header": st.get("header", ""), "assets": art_urls(g["appid"], st), "genres": st.get("genres", []),
             "controller": st.get("controller", "unknown") if st.get("ok") else "unknown",
             "deck": st.get("deck", "unknown"), "developers": st.get("developers", []),
@@ -1790,8 +1732,9 @@ class Api:
     # boot / status
     def bootstrap(self):
         b = self._b
-        return {"settings": {**{k: v for k, v in b.settings.items() if k not in ("key", "sgdb_key")},
-                             "key_set": bool(b.settings["key"]), "sgdb_set": bool(b.settings.get("sgdb_key"))},
+        return {"settings": {**{k: v for k, v in b.settings.items() if k not in SECRETS},
+                             "key_set": bool(b.settings["key"]), "sgdb_set": bool(b.settings.get("sgdb_key")),
+                             "yt_set": bool(b.settings.get("yt_key"))},
                 "player": b.lib.get("player"), "refreshed_at": b.lib.get("refreshed_at"),
                 "has_data": bool(b.lib.get("games")), "pace": b.pace_factor(),
                 "art_base": f"http://127.0.0.1:{b.art_port}" if b.art_port else "",
@@ -1821,6 +1764,23 @@ class Api:
     def update_notes_seen(self):
         u = self._upd()
         return u.notes_seen() if u else self.update_status()
+
+    # restore points and going back a version (Settings › Updates)
+    def update_restore_points(self):
+        u = self._upd()
+        return u.restore_points() if u else []
+
+    def update_snapshot(self):
+        u = self._upd()
+        return u.snapshot("manual") if u else {"ok": False, "message": "Not available here."}
+
+    def update_restore(self, name):
+        u = self._upd()
+        return u.restore(name) if u else {"ok": False, "message": "Not available here."}
+
+    def update_rollback(self):
+        u = self._upd()
+        return u.rollback() if u else {"ok": False, "message": "Not available here."}
 
     # ---------------- app icon (Settings › Look & window) ----------------
     def app_icon(self):
@@ -1929,7 +1889,7 @@ class Api:
         if b.art_port:
             # art comes from the local cache by appid, so the URLs (and the unused description)
             # don't need to cross the window bridge: this halves the payload for big libraries
-            drop = ("assets", "header", "icon", "hltb_image", "short")
+            drop = ("assets", "header", "icon", "short")
             sums = [{k: v for k, v in s.items() if k not in drop} for s in sums]
         # owned games without achievements (Library's "Show games without achievements" toggle)
         no_ach = set(b.lib.get("no_achievements", []))
@@ -2036,7 +1996,7 @@ class Api:
                 by_genre[gn].append(s["pct"])
         genres = sorted(({"genre": k, "avg": round(sum(v) / len(v), 1), "games": len(v)}
                          for k, v in by_genre.items() if len(v) >= 2), key=lambda x: -x["games"])[:12]
-        perfect = sorted(({"appid": s["appid"], "name": s["name"], "header": s["header"], "hltb_image": s["hltb_image"],
+        perfect = sorted(({"appid": s["appid"], "name": s["name"], "header": s["header"],
                            "t": s["completed_at"], "total": s["total_ach"]} for s in sums if s["done"]),
                          key=lambda x: -x["t"])
         return {"unlock_times": times, "rarest": owned_rare, "genres": genres, "perfect": perfect,
@@ -2104,12 +2064,10 @@ class Api:
         items = []
         pace = b.pace_factor()["factor"]
         for it in w.get("items", []):
-            h = it.get("hltb") or {}
+            c100, src = b.time_100(it["appid"])
             items.append({**it, "assets": art_urls(it["appid"], b.store.get(str(it["appid"]), {})),
                           "diff": b.difficulty(it.get("rarest_pct"), False),
-                          "c100_h": round(h["completionist"] * pace, 1) if h.get("completionist") else None,
-                          "main_h": h.get("main"), "extra_h": h.get("extra"), "hltb_id": h.get("id"),
-                          "hltb_image": h.get("image", "")})
+                          "c100_h": round(c100 * pace, 1) if c100 else None, "time_src": src})
         if items:  # reviews + tags from the store (cached; same lookup as Home's "New on PC")
             try:
                 import feeds
@@ -2246,13 +2204,18 @@ class Api:
         return True
 
     def videos(self, appid, ach="", force=False):
-        """YouTube guide videos for the game, or one achievement (played in YouTube's embedded player)."""
+        """YouTube guide videos for the game, or one achievement, through the YouTube Data API with the
+        user's own key (played in YouTube's embedded player). Without a key: a link to YouTube's search."""
         import feeds
         b = self._b
         name = (b._games_by_id.get(int(appid)) or {}).get("name") or (b.store.get(str(int(appid))) or {}).get("name") or ""
         if not name:
             return {"items": [], "query": ""}
-        return feeds.videos(name, str(ach or ""), bool(force))
+        try:
+            return feeds.videos(name, str(ach or ""), bool(force), (b.settings.get("yt_key") or "").strip())
+        except RuntimeError as e:
+            return {"items": [], "query": name, "error": str(e),
+                    "url": "https://www.youtube.com/results?search_query=" + requests.utils.quote(f"{name} {ach or '100% achievement guide'}")}
 
     def save_note(self, appid, text, working):
         self._b.user["notes"][str(int(appid))] = {"text": text or "", "working": list(working or [])}
@@ -2277,7 +2240,8 @@ class Api:
         new = dict(new or {})
         new.pop("key_set", None)
         new.pop("sgdb_set", None)
-        for secret in ("key", "sgdb_key"):
+        new.pop("yt_set", None)
+        for secret in SECRETS:
             if new.get(secret) in (None, "", "__keep__"):
                 new.pop(secret, None)
         old_identity = (b.settings["key"], b.settings["user"])
@@ -2389,10 +2353,6 @@ class Api:
     def store_app_friends(self, appid):
         return self._b.friends_owning(int(appid))
 
-    def store_hltb(self, appid, name):
-        import store
-        return store.app_hltb(self._b, int(appid), str(name or ""))
-
     def read_community(self, url, page=1, force=False):
         """In-app reader: a Steam guide or discussion thread, sanitised (community.py)."""
         import community
@@ -2405,15 +2365,24 @@ class Api:
     def refresh_art(self):
         return self._b.start_art_refresh()
 
-    def clear_hltb_cache(self):
-        self._b.hltb = {}
-        save_json(F_HLTB, {})
+    def set_time(self, appid, hours):
+        """Your own hours to 100% for a game (used instead of Steam Hunters' median); None clears it."""
+        t = self._b.user.setdefault("times", {})
+        try:
+            h = float(hours) if hours not in (None, "") else None
+        except (TypeError, ValueError):
+            h = None
+        if h is not None and 0 < h <= 10000:
+            t[str(int(appid))] = round(h, 1)
+        else:
+            t.pop(str(int(appid)), None)
+        self._b.save_user()
         return True
 
     def export_backup(self):
         b = self._b
         data = {"app": "popped", "version": 4, "exported_at": datetime.now().isoformat(timespec="seconds"),
-                "settings": {k: v for k, v in b.settings.items() if k not in ("key", "sgdb_key")},
+                "settings": {k: v for k, v in b.settings.items() if k not in SECRETS},
                 "user": b.user, "overrides": load_json(F_OVERRIDES, {})}
         name = f"popped-backup-{datetime.now():%Y%m%d-%H%M}.json"
         path = None
@@ -2442,9 +2411,9 @@ class Api:
             return {"ok": False, "message": "That doesn't look like a Popped backup file."}
         b.user = deep_merge(DEFAULT_USER, data.get("user", {}))
         b.save_user()
-        keep_key, keep_sgdb = b.settings["key"], b.settings.get("sgdb_key", "")
-        b.settings = deep_merge(DEFAULT_SETTINGS, data.get("settings", {}))
-        b.settings["key"], b.settings["sgdb_key"] = keep_key, keep_sgdb
+        keep = {k: b.settings.get(k, "") for k in SECRETS}
+        b.settings = deep_merge(DEFAULT_SETTINGS, {k: v for k, v in data.get("settings", {}).items() if k not in SECRETS})
+        b.settings.update(keep)
         b.save_settings()
         if data.get("overrides"):
             save_json(F_OVERRIDES, data["overrides"])
@@ -2599,23 +2568,28 @@ class Api:
         return True
 
     def find_maps(self, appid):
-        """Interactive maps for a game (Map Genie and IGN), your saved choice, and your own pin map."""
+        """Map links for a game (opened in the browser), your saved map link and your own pin map."""
         import maps
         b = self._b
         aid = int(appid)
         g = b._games_by_id.get(aid) or {}
         name = g.get("name") or (b.store.get(str(aid)) or {}).get("name") or ""
-        found = maps.find(name) if name else {"mapgenie": [], "ign": []}
         pm = b.user.get("pinmaps", {}).get(str(aid))
-        return {**found, "name": name, "chosen": b.user.get("maps", {}).get(str(aid)),
+        chosen = b.user.get("maps", {}).get(str(aid))
+        return {"name": name, "links": maps.links(name or "game"), "chosen": chosen,
                 "pinmap": {**pm, "image_url": f"/mapimg/{aid}?v={int(pm.get('v', 0))}"} if pm and pm.get("image") else None}
 
     def set_map(self, appid, choice):
-        """Remember which map to show for a game ({"source", "url", "title"}), or forget it (None)."""
+        """Remember the map for a game: your own pins, or a link you saved ({"source": "link", "url", "title"}),
+        or forget it (None). Links only ever open in the browser."""
+        import maps
         m = self._b.user.setdefault("maps", {})
-        ok_url = bool(choice) and str(choice.get("url", "")).startswith(("https://mapgenie.io/", "https://www.ign.com/maps/"))
-        if ok_url or (choice or {}).get("source") == "pins":   # only the two map sites, or your own pins
-            m[str(int(appid))] = {"source": str(choice.get("source", "")), "url": str(choice.get("url", "")), "title": str(choice.get("title", ""))[:120]}
+        choice = choice or {}
+        url = maps.clean_url(choice.get("url", ""))
+        if choice.get("source") == "pins":
+            m[str(int(appid))] = {"source": "pins", "url": "", "title": "Your pins"}
+        elif url:
+            m[str(int(appid))] = {"source": "link", "url": url, "title": str(choice.get("title", "") or "")[:120]}
         else:
             m.pop(str(int(appid)), None)
         self._b.save_user()
@@ -2749,6 +2723,14 @@ class Api:
             subprocess.Popen(["explorer", "/select,", str(p)])
             return True
         return False
+
+    def open_notices(self):
+        """Help › About: the third-party notices file the installer ships (GitHub's licence page otherwise)."""
+        f = HERE / "THIRD-PARTY-NOTICES.txt"
+        if f.exists() and sys.platform.startswith("win"):
+            os.startfile(str(f))   # noqa: S606 (a text file Popped ships itself)
+            return {"ok": True}
+        return self.open_url("https://github.com/Dorithors/Popped/blob/main/LICENSE")
 
     def copy_png(self, data_url):
         """Fallback when the page can't write the clipboard itself: PNG bytes as the "PNG" clipboard format."""

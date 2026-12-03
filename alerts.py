@@ -100,10 +100,11 @@ class Alerts:
         self.save()
         if not new:
             return
-        new.sort(key=lambda i: ((i.get("hltb") or {}).get("completionist") or 999))
+        hours = lambda i: self.b.time_100(i["appid"])[0]   # noqa: E731  your own time, else Steam Hunters' median
+        new.sort(key=lambda i: hours(i) or 999)
         if len(new) == 1:
             i = new[0]
-            h = (i.get("hltb") or {}).get("completionist")
+            h = hours(i)
             self.push("sale", f"{i['name']} is {i['discount']}% off",
                       f"On your wishlist · {i.get('price', '')}{f' · about {round(h)} h to 100%' if h else ''}", f"#/app/{i['appid']}")
         else:

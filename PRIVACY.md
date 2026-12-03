@@ -1,0 +1,42 @@
+# Privacy
+
+Popped runs entirely on your own PC. It has no servers, no accounts and no analytics, and **nothing is ever sent to Popped's developer**.
+
+## What Popped stores
+
+Everything is kept on your PC, in `%APPDATA%\Popped` (or in `data\` next to `popped.py` when you run it from source):
+- **Your Steam profile:** SteamID, the games you own, playtime, achievements and unlock times.
+- **Other Steam data:** store details, global unlock rates, and the public details of your Steam friends you compare with.
+- **What you add yourself:** notes, hunt plans, pins, goals, deadlines, shelves, your own times to 100%, map links and settings.
+- **Your keys:** your Steam Web API key and, if you add them, your SteamGridDB key, YouTube API key and Discord application ID. Backups and exports never include the keys.
+- **Caches:** game art and similar files, which fill up again by themselves.
+- **Logs:** a play-session log built from which game Steam is running, and `error.log` when something goes wrong.
+
+Uninstalling asks whether to delete this folder too. Restore points (Settings › Updates) are copies of the same data, kept in the same folder.
+
+## What Popped sends, and where
+
+Popped only fetches what it needs to show you, directly from your PC:
+
+| Service | What for | What it sends |
+|---|---|---|
+| Steam Web API (api.steampowered.com) | Your games, achievements, friends, wishlist, badges | Your API key and the SteamIDs being looked up |
+| Steam store and Steam Community | Store pages, prices, reviews, guides, discussions, public profiles, events | The pages being looked up |
+| Steam's image servers | Game art and icons | Image addresses |
+| Steam Hunters | Hunter stats, unobtainable achievements, median times to 100% | Game IDs and SteamIDs being looked up |
+| SteamGridDB (optional) | Art Steam doesn't have, Discord icons | Your SteamGridDB key and game IDs |
+| YouTube Data API (optional, googleapis.com) | Finding guide videos | Your YouTube API key and the search words (game and achievement names) |
+| YouTube's player (youtube-nocookie.com) | Playing a guide video you click | The video being played |
+| News sites (PC Gamer, Rock Paper Shotgun, Eurogamer and others; Settings › Home) | News on Home | Nothing beyond fetching their public feeds |
+| GitHub | Checking for and downloading updates | Nothing beyond fetching the latest release |
+| Discord (optional, on your PC only) | Your Discord status while you play | The game and progress, sent to the Discord app on your PC, which shows it to others as your status |
+
+Videos and trailers that play inside Popped come from YouTube and Steam, which may set their own cookies. Links to other sites, such as HowLongToBeat, Map Genie and IGN, open in your browser: Popped itself sends them nothing.
+
+## Your Steam data
+
+Popped only looks up Steam data you ask it to show: your own profile, and the friends and profiles you open. Your key is stored only on your PC and is only sent to Steam.
+
+## Questions
+
+Open an issue at [github.com/Dorithors/Popped](https://github.com/Dorithors/Popped/issues).

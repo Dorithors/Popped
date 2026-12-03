@@ -64,7 +64,7 @@ P.fcRate = f => f.how === "unlocks" ? `${f.unlocks_w} unlock${f.unlocks_w === 1 
 P.fcText = f => {
   if (!f) return "";
   if (f.date) return `around ${P.fcWhen(f.date)}, at ${P.fcRate(f)} (from ${f.how === "unlocks" ? "your unlocks in the last 4 weeks" : f.basis})`;
-  if (f.est_left_h == null) return "not enough data yet: no HowLongToBeat time and no recent unlocks";
+  if (f.est_left_h == null) return "not enough data yet: no 100% time and no recent unlocks";
   return `not played lately${f.focus_date ? `; if it were your only game, around ${P.fcWhen(f.focus_date)}` : ""}`;
 };
 /* hours a week needed to finish `hours` by day key `k` */
@@ -130,7 +130,7 @@ P.art = {
   cover: g => uniq([g.assets?.cover, `${CDN}${g.appid}/library_600x900_2x.jpg`, `${CDN}${g.appid}/library_600x900.jpg`, `${AKA}${g.appid}/library_600x900.jpg`, g.assets?.sg_cover]),
   hero: g => uniq([g.assets?.hero, `${CDN}${g.appid}/library_hero.jpg`, `${AKA}${g.appid}/library_hero.jpg`, g.assets?.sg_hero]),
   logo: g => uniq([g.assets?.logo, `${CDN}${g.appid}/logo.png`, `${AKA}${g.appid}/logo.png`, g.assets?.sg_logo]),
-  header: g => uniq([g.assets?.header, g.header, `${CDN}${g.appid}/header.jpg`, `${AKA}${g.appid}/header.jpg`, g.hltb_image]),
+  header: g => uniq([g.assets?.header, g.header, `${CDN}${g.appid}/header.jpg`, `${AKA}${g.appid}/header.jpg`]),
   icon: g => uniq([g.icon, g.assets?.icon, g.assets?.sg_icon]),
 };
 /* Local art cache (artcache.py): when it runs, images come from data/art through 127.0.0.1, which
@@ -293,7 +293,6 @@ P.data = {
   storeReviews: appid => remember(`rev:${appid}`, 10 * MIN, () => api.store_reviews(appid)),
   storeExtras: appid => remember(`ax:${appid}`, 10 * MIN, () => api.store_app_extras(appid, false)),
   storeFriends: appid => remember(`af:${appid}`, 5 * MIN, () => api.store_app_friends(appid)),
-  storeHltb: (appid, name) => api.store_hltb(appid, name),
   read: (url, page = 1, force) => {
     const k = `read:${page}:${url}`;
     if (force) memo.delete(k);
@@ -333,13 +332,14 @@ P.GROUPS = [["tracking", "Tracking"], ["progress", "In progress"], ["new", "Not 
 /* =================================================================== *
  *  Library filtering & sorting (shared by every look)
  * =================================================================== */
+/* HowLongToBeat only as a link: its terms don't allow other apps to read its pages */
+P.hltbUrl = name => `https://howlongtobeat.com/?q=${encodeURIComponent(name || "")}`;
 P.SORTS = {
   left: ["Hours left to 100%", (a, b) => (a.done - b.done) || ((a.est_left_h ?? 1e9) - (b.est_left_h ?? 1e9)) || (a.left - b.left)],
   easiest: ["Easiest remaining", (a, b) => (a.done - b.done) || ((b.rarest_pct ?? -1) - (a.rarest_pct ?? -1))],
   pct: ["% complete", (a, b) => b.pct - a.pct || a.left - b.left],
   remaining: ["Achievements left", (a, b) => (a.done - b.done) || a.left - b.left],
-  c100: ["100% time (HLTB)", (a, b) => (a.c100_h ?? 1e9) - (b.c100_h ?? 1e9)],
-  main: ["Story time (HLTB)", (a, b) => (a.main_h ?? 1e9) - (b.main_h ?? 1e9)],
+  c100: ["Time to 100%", (a, b) => (a.c100_h ?? 1e9) - (b.c100_h ?? 1e9)],
   played: ["Hours played", (a, b) => b.playtime_h - a.playtime_h],
   recent: ["Last played", (a, b) => (b.last_played || 0) - (a.last_played || 0)],
   name: ["Alphabetical", (a, b) => a.name.localeCompare(b.name)],
@@ -428,6 +428,7 @@ P.actions = {
     memo.delete("cal"); for (const k of [...memo.keys()]) if (k.startsWith("game:")) memo.delete(k);
   },
   async setSet(appid, gid, mode) { await api.set_set(appid, gid, mode); P.invalidate(); P.emit("changed"); },
+  async setTime(appid, hours) { await api.set_time(appid, hours); P.invalidate(); P.emit("changed"); },
   async setOnline(appid, mode) { await api.set_online(appid, mode); P.invalidate(); P.emit("changed"); },
   savePlan: P.debounce((appid, order) => api.save_plan(appid, order), 300),
   async setGoal(appid, apis) { const st = await api.set_session_goal(appid, apis); P.emit("session", st); P.toast(apis.length ? `Session goal: ${P.plural(apis.length, "achievement")}` : "Session goal cleared"); },
@@ -698,6 +699,48 @@ P.showWhatsNew = st => {
   if (pg) pg.onclick = () => P.actions.openUrl(lt.url);
   api.update_notes_seen();
 };
+/* Help › About Popped: version, licence, non-affiliation, privacy and third-party notices */
+P.showAbout = () => {
+  const gh = "https://github.com/Dorithors/Popped";
+  const ov = overlay(`<div class="pc-ask pc-about"><h3>Popped ${esc(S.version || "")}</h3>
+    <p>Steam achievement hunting. Free software under the <a href="${gh}/blob/main/LICENSE">GNU General Public License v3.0</a>.</p>
+    <p class="pc-ask-dim">Popped isn't affiliated with or endorsed by Valve. Steam is a trademark of Valve Corporation. Other names are used only to say where data comes from or which style something is inspired by.</p>
+    <p class="pc-ask-dim">Everything Popped stores stays on this PC, and nothing is sent to Popped's developer. <a href="${gh}/blob/main/PRIVACY.md">Privacy</a> lists what goes where.</p>
+    <div class="pc-ask-b"><button class="pc-about-n">Third-party notices</button><button class="pc-about-g">GitHub</button><button class="pc-ask-t pc-about-ok">OK</button></div></div>`, "pc-ask-ov");
+  ov.querySelector(".pc-about-ok").onclick = () => closeOverlay();
+  ov.querySelector(".pc-about-g").onclick = () => P.actions.openUrl(gh);
+  ov.querySelector(".pc-about-n").onclick = () => api.open_notices();
+};
+/* a yes/no question in the app's own dialog style; resolves true on the main button */
+P.confirmAsk = (title, html, yes, no = "Cancel") => new Promise(res => {
+  const ov = overlay(`<div class="pc-ask"><h3>${esc(title)}</h3>${html}
+    <div class="pc-ask-b"><button class="pc-ask-q">${esc(no)}</button><button class="pc-ask-t">${esc(yes)}</button></div></div>`, "pc-ask-ov");
+  ov.querySelector(".pc-ask-t").onclick = () => { closeOverlay(); res(true); };
+  ov.querySelector(".pc-ask-q").onclick = () => { closeOverlay(); res(false); };
+});
+/* restore points (updater.py): made before every update; put one back, or go back a version */
+P.restorePoint = async p => {
+  const when = p.made ? new Date(p.made * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+  if (!await P.confirmAsk("Restore this point?", `<p>Popped closes, puts back your data from ${esc(when)} (Popped ${esc(p.version)}), and opens again.</p>
+      <p class="pc-ask-dim">Changes since then (notes, plans, settings) are replaced. Your current data is saved as a restore point first, so you can undo this.</p>`, "Restore and restart")) return;
+  const r = await api.update_restore(p.file);
+  P.toast(r.ok ? "Restoring. Popped opens again in a moment." : r.message || "Restoring didn't work");
+};
+P.rollback = async st => {
+  if (!await P.confirmAsk(`Go back to Popped ${st.previous}?`, `<p>Popped downloads version ${esc(st.previous)} from GitHub, checks it, installs it and opens again.</p>
+      <p class="pc-ask-dim">Your data stays as it is, unless this update changed how data is saved: then the restore point from before the update goes back too. Your current data is saved as a restore point first. Popped won't offer ${esc(st.current)} again until a newer version is out.</p>`, "Go back")) return;
+  P.toast(`Downloading Popped ${st.previous}…`);
+  const r = await api.update_rollback();
+  if (!r.ok) P.toast(r.message || "Going back didn't work");
+};
+function dataNewer(st) {
+  const d = st.data;
+  if (!d?.newer || sessionStorage.getItem("popped.dataNewer")) return;
+  sessionStorage.setItem("popped.dataNewer", "1");
+  P.confirmAsk("Your data is from a newer Popped", `<p>Your data was last saved by Popped ${esc(d.by || "")}, which stores it in a newer format than this version (${esc(st.current)}) understands. Some things may be missing or not work.</p>
+    <p class="pc-ask-dim">Settings › Updates has restore points from before each update; restoring one made by this version fixes it. Or install the newer version again.</p>`, "Open restore points", "Continue anyway")
+    .then(go => { if (go) P.go("settings/updates"); });
+}
 /* Help › Check for updates, Settings › Updates */
 P.checkForUpdates = async () => {
   P.toast("Checking for updates…");
@@ -713,6 +756,7 @@ async function updWatch() {
   if (!P.IS_APP) return;
   const look = async () => {
     const st = await api.update_status().catch(() => null);
+    if (st) dataNewer(st);
     if (!st?.enabled) return;
     if (st.show_notes) P.showWhatsNew(st);
     updButton(st);
@@ -756,6 +800,15 @@ P.playVideo = (v, list = []) => {
 /* A list of video rows (thumbnail, length, title, channel); clicking one plays it */
 P.videoRows = (items, cls = "pc-vrow") => items.map(x => `<button class="${cls}" data-play="${P.esc(x.id)}"><span class="pc-vthumb"><img src="${P.esc(x.thumb)}" alt="" loading="lazy"><em>${P.esc(x.length || "")}</em></span>
   <span class="pc-vtxt"><b>${P.esc(x.title)}</b><span>${P.esc([x.channel, x.views && x.views + (/view/i.test(x.views) ? "" : " views"), x.age].filter(Boolean).join(" · "))}</span></span></button>`).join("");
+/* What to show when there are no video rows: without the user's own YouTube API key Popped doesn't
+   search YouTube itself (YouTube's terms), so it offers YouTube's search in the browser instead. */
+P.videoEmpty = (r, cls = "pc-vempty", settingsLink = true) => {
+  r = r || {};
+  const yt = r.url ? `<a class="pc-vyt" href="${P.esc(r.url)}">Search on YouTube ↗</a>` : "";
+  const msg = r.need_key ? `To watch guides here, add your own YouTube API key in ${settingsLink ? `<a href="#/settings/data">Settings › Refresh & art</a>` : "Settings › Refresh & art"}.`
+    : r.error ? P.esc(typeof r.error === "string" ? r.error : "Couldn't reach YouTube right now.") : "YouTube found no videos for it.";
+  return `<div class="${cls}">${yt}<span>${msg}</span></div>`;
+};
 P.wireVideoRows = (root, items) => root.querySelectorAll("[data-play]").forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); P.playVideo(items.find(x => x.id === b.dataset.play), items); });
 P.showShortcuts = () => overlay(`<h3>Keyboard shortcuts</h3><dl class="pc-keys">${P.SHORTCUTS.map(([k, d]) => `<dt><kbd>${P.esc(k)}</kbd></dt><dd>${P.esc(d)}</dd>`).join("")}</dl>`, "pc-keys-ov");
 
@@ -838,7 +891,7 @@ async function poll() {
       P.emit("refreshed", st.refresh);
     }
     wasRunning = st.refresh.running;
-    // the library is saved early in a refresh (before store/HLTB lookups): show it right away
+    // the library is saved early in a refresh (before store and Steam Hunters lookups): show it right away
     const libAt = st.refresh.lib_at || 0;
     if (lastLibAt === null) lastLibAt = libAt;          // first poll: just remember where we are
     else if (libAt && libAt !== lastLibAt) {
@@ -1009,14 +1062,14 @@ P.settingsModel = () => {
       { type: "toggle", path: "hide_online_heavy", label: "Mostly online games", sub: "30% or more of the achievements look online or multiplayer (guessed)", value: s.hide_online_heavy },
       { type: "custom", id: "hiddenGames", label: "Games you hid" },
     ] },
-    { id: "difficulty", group: "Hunting", title: "Difficulty & time", lead: "Difficulty comes from the rarest achievement you still need.", rows: [
+    { id: "difficulty", group: "Hunting", title: "Difficulty & time", lead: "Difficulty comes from the rarest achievement you still need. Time to 100% is the median of the players who perfected the game (Steam Hunters), or your own time, which you can set on a game page.", rows: [
       { type: "number", path: "diff.easy", label: "Easy", sub: "That achievement is owned by at least this % of players", value: s.diff.easy, min: 0, max: 100, step: .5 },
       { type: "number", path: "diff.moderate", label: "Moderate", sub: "% of players", value: s.diff.moderate, min: 0, max: 100, step: .5 },
       { type: "number", path: "diff.hard", label: "Hard", sub: "% of players. Anything rarer is Brutal.", value: s.diff.hard, min: 0, max: 100, step: .1 },
       { type: "number", path: "quick_hours", label: "Quick win", sub: "Hours left that count as a quick win", value: s.quick_hours, min: .5, max: 100, step: .5 },
       head("Your pace"),
-      { type: "select", path: "pace.mode", label: "HowLongToBeat times", value: s.pace.mode, options: [["manual", "Use my factor"], ["auto", "Learn from my games"]],
-        sub: pace.learned ? `Learned from ${pace.samples} of your perfect games: ×${pace.learned}` : `Learning needs 3 perfect games with HowLongToBeat times (you have ${pace.samples || 0})` },
+      { type: "select", path: "pace.mode", label: "Times to 100%", value: s.pace.mode, options: [["manual", "Use my factor"], ["auto", "Learn from my games"]],
+        sub: pace.learned ? `Learned from ${pace.samples} of your perfect games: ×${pace.learned}` : `Learning needs 3 perfect games with a Steam Hunters time (you have ${pace.samples || 0})` },
       { type: "range", path: "pace.factor", label: "My factor", sub: "×1.00 = the average player, ×1.25 = you take 25% longer", value: s.pace.factor, min: .5, max: 2, step: .05, fmt: x },
     ] },
     { id: "suggestions", group: "Hunting", title: "Suggestions", lead: "What counts most when Popped suggests a game.", rows: [
@@ -1102,13 +1155,15 @@ P.settingsModel = () => {
       head("Art"),
       { type: "secret", path: "sgdb_key", label: "SteamGridDB API key", sub: `Optional: fills in art Steam doesn't have, and sharp icons for Discord. Free at <a href="https://www.steamgriddb.com/profile/preferences/api">steamgriddb.com › Preferences › API</a>. Stored only on this PC.`, set: s.sgdb_set },
       { type: "buttons", label: "Update art", sub: "Look up icons, covers, heroes and logos for every game again", buttons: [["Update art", () => P.actions.refreshArt()]] },
-      head("HowLongToBeat"),
-      { type: "buttons", label: "Look up all times again", sub: "On the next refresh", buttons: [["Clear saved times", async () => { await api.clear_hltb_cache(); P.toast("HowLongToBeat times cleared"); }]] },
+      head("Video guides"),
+      { type: "secret", path: "yt_key", label: "YouTube API key", sub: `Optional: lists guide videos inside Popped and plays them in YouTube's own player. Without it, Popped opens YouTube's search in your browser. Free from <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">Google Cloud › YouTube Data API v3</a> (enable it, then Credentials › Create API key); 10,000 units a day is about 95 searches. Stored only on this PC.`, set: s.yt_set },
     ] },
     { id: "updates", group: "Data", title: "Updates", lead: S.installed ? "" : "This copy runs from source. Updates are for copies installed with the Popped installer; new versions are on GitHub.", rows: [
       ...(S.installed ? [{ type: "select", label: "When there's a new version", sub: "Popped checks GitHub when it starts and once a day", path: "update_mode", value: s.update_mode || "ask",
         options: [["ask", "Show what's new and ask me first"], ["auto", "Update automatically when I quit Popped"]] }] : []),
       { type: "custom", id: "updateStatus", label: "Version", sub: "Check now to see the newest release and its changes" },
+      head("Restore points"),
+      { type: "custom", id: "restorePoints", label: "Restore points", sub: `Popped saves your data before every update and keeps the last 5. Art and other caches aren't included; they fill up again by themselves.` },
     ] },
     { id: "backup", group: "Data", title: "Backup", lead: "Tracked games, notes, goals, hidden games and settings. API keys are never exported.", rows: [
       { type: "buttons", label: "Export", sub: "Save a backup file", buttons: [["Export…", async () => { const r = await api.export_backup(); P.toast(r.ok ? `Saved to ${r.path}` : r.message || "Export failed"); }]] },
@@ -1122,6 +1177,7 @@ P.settingsApi = {
     if (!v.trim()) return;
     await P.saveNow({ [path]: v.trim() }); P.toast("Key saved");
     if (path === "sgdb_key" && S.has_data) P.actions.refreshArt();
+    if (path === "yt_key") P.invalidate();
   },
   setPopupStyle: async style => { P.setSetting("notify.style", style); },  // no auto-preview: each tier has a Test button
   testPopup: tier => api.preview_notification(S.settings.notify.style, tier),
@@ -1152,6 +1208,8 @@ P.settingsApi = {
   clearAppIcon: async () => { const out = await api.clear_app_icon(); S.icon = out; P.setFavicon(); P.toast("Back to Popped's icon"); return out; },
   updateStatus: () => api.update_status(),
   checkUpdates: () => P.checkForUpdates(),
+  restorePoints: () => api.update_restore_points(),
+  makeRestorePoint: () => api.update_snapshot(),
   makeShortcuts: async () => { const r = await api.make_shortcuts(); P.toast(r.message); if (r.ok) S.icon = await api.app_icon(); return r; },
   /* read a picked file and hand it to Python, which saves it as data/sounds/<style>/<tier>.<ext> */
   setSound: (style, tier, file) => new Promise(res => {
