@@ -153,7 +153,6 @@ Turn each one on or off in **Settings › Alerts**, and press **Send a test noti
 - **Achievement warnings** (online, missable, grind and so on) are guessed from the descriptions, so they're sometimes wrong. Unobtainable achievements come from Steam Hunters.
 - **Wrong HowLongToBeat match:** create `data\overrides.json` with `{"<steam appid>": {"hltb_id": 12345}}` or `{"<appid>": {"hours": 8}}`.
 - **If something breaks:** check `data\error.log`. Running `start.bat --browser` opens Popped in your web browser instead of its own window.
-- **Coming from easy100?** Popped is the same app with a new name. Your `data` folder and settings carry over by themselves.
 
 ## License
 
