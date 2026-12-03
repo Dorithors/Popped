@@ -17,8 +17,4 @@ build/
 dist/
 installed.txt
 
-# local notes for Claude Code
-CLAUDE.md
-.claude/
-
 *.log
