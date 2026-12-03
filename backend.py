@@ -32,7 +32,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.0.0"   # shown by the installer (installer/build.ps1 reads it from here)
+VERSION = "0.1"   # shown by the installer (installer/build.ps1 reads it from here)
 # Installed with the Popped installer (it puts installed.txt next to popped.py): data lives in
 # %APPDATA%\Popped, so updating or uninstalling never touches it. A copy run from its own folder
 # keeps data\ next to it.
