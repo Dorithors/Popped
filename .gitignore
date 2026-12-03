@@ -1,0 +1,24 @@
+# your data: Steam API key, library, notes, art cache (never upload)
+data/
+data-demo/
+accounts/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# kept local for now: the double-click launcher and the installer
+Popped.exe
+Popped.exe.new
+launcher/
+installer/
+build/
+dist/
+installed.txt
+
+# local notes for Claude Code
+CLAUDE.md
+.claude/
+
+*.log

@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Popped notification</title>
+<style>
+/* Console-inspired popups. Original artwork only: no console logos or sounds are included. */
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+#stage{position:fixed;inset:0;pointer-events:none}
+.pop{position:absolute;color:#fff;--d:6s;--s:1}
+.pos-top-left{top:0;left:0;transform-origin:top left}
+.pos-top-center{top:0;left:50%;transform-origin:top center}
+.pos-top-right{top:0;right:0;transform-origin:top right}
+.pos-bottom-left{bottom:0;left:0;transform-origin:bottom left}
+.pos-bottom-center{bottom:0;left:50%;transform-origin:bottom center}
+.pos-bottom-right{bottom:0;right:0;transform-origin:bottom right}
+.scaler{transform:scale(var(--s));transform-origin:inherit}
+.pos-top-center .scaler,.pos-bottom-center .scaler{transform:translateX(-50%) scale(var(--s))}
+.art{background:#333 center/cover no-repeat;flex:none}
+.art.blank{background:linear-gradient(135deg,#4a4a4a,#2a2a2a)}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cup{flex:none;display:inline-block}
+
+/* =============================== PS3 ===============================
+   Solid dark-grey rounded box, framed square icon. Big "You have earned a trophy.",
+   then the tier cup + trophy name underneath. Fades in and out. */
+.ps3 .box{margin:20px;display:flex;align-items:center;gap:13px;width:360px;height:80px;padding:0 16px 0 10px;box-sizing:border-box;
+  border-radius:9px;font-family:Arial,"Helvetica Neue",sans-serif;opacity:0;
+  /* Aero-style glass: see-through smoky grey, glossy top half, soft light edge */
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.20) 0%,rgba(255,255,255,.07) 48%,rgba(255,255,255,0) 52%),
+    linear-gradient(180deg,rgba(70,72,78,.55) 0%,rgba(28,29,33,.62) 100%);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.30),inset 0 1px 0 rgba(255,255,255,.45),inset 0 0 18px rgba(255,255,255,.06),0 2px 10px rgba(0,0,0,.25);
+  backdrop-filter:blur(6px);text-shadow:0 1px 2px rgba(0,0,0,.6);
+  animation:fadeIn .4s ease-out forwards,fadeOut .5s ease-in calc(var(--d) - .5s) forwards}
+.ps3 .art{width:58px;height:58px;box-shadow:0 0 0 2px #d9d9d9}
+.ps3 .l1{font-size:18px;color:#fff;letter-spacing:.005em}
+.ps3 .l2{font-size:14.5px;color:#fff;display:flex;align-items:center;gap:5px;margin-top:4px}
+
+/* =============================== PS4 ===============================
+   Near-black box with a thin light-grey border and square corners.
+   Small line: tier cup + trophy name. Big light-grey line: "You have earned a trophy!".
+   Round glossy badge on the right. Slides in from the left. */
+.ps4 .box{margin:18px;display:flex;align-items:center;width:440px;height:84px;box-sizing:border-box;padding:0 12px 0 14px;gap:16px;
+  background:rgba(4,4,4,.9);box-shadow:0 0 0 2px rgba(150,150,150,.85);font-family:"Segoe UI Light","Segoe UI",sans-serif;
+  animation:ps4In .4s cubic-bezier(.2,.8,.25,1) both,ps4Out .4s cubic-bezier(.6,0,.9,.4) calc(var(--d) - .4s) forwards}
+.pos-top-right.ps4 .box,.pos-bottom-right.ps4 .box{--from:40px}
+.pos-top-left.ps4 .box,.pos-bottom-left.ps4 .box{--from:-40px}
+.ps4 .art{width:58px;height:58px}
+.ps4 .txt{flex:1;min-width:0}
+.ps4 .l1{font-size:14px;color:#a8a8a8;display:flex;align-items:center;gap:7px;font-family:"Segoe UI",sans-serif}
+.ps4 .l2{font-size:22px;color:#d0d0d0;font-weight:300;margin-top:1px;letter-spacing:.01em}
+.ps4 .badge{width:44px;height:44px;border-radius:50%;flex:none;display:grid;place-items:center;
+  background:radial-gradient(circle at 50% 30%,#6a6a6a 0%,#2a2a2a 55%,#111 100%);box-shadow:inset 0 1px 1px rgba(255,255,255,.35),0 1px 2px rgba(0,0,0,.8)}
+
+/* =============================== PS5 ===============================
+   Wide dark rounded bar, slightly lighter at the left edge. Light-weight type:
+   tier cup + achievement name, then "Trophy earned!" in grey. */
+.ps5 .box{margin:20px;display:flex;align-items:center;gap:18px;width:470px;height:80px;padding:0 22px 0 18px;box-sizing:border-box;
+  border-radius:13px;background:linear-gradient(90deg,#3b3b3b 0%,#262626 16%,#1e1e1e 40%,#1c1c1c 100%);
+  font-family:"Segoe UI Light","Segoe UI",system-ui,sans-serif;opacity:0;
+  animation:ps5In .4s cubic-bezier(.2,.8,.2,1) forwards,ps5Out .35s ease-in calc(var(--d) - .35s) forwards}
+.pos-top-left.ps5 .box,.pos-bottom-left.ps5 .box{--dx:-24px}
+.ps5 .art{width:50px;height:50px;border-radius:4px}
+.ps5 .txt{flex:1;min-width:0}
+.ps5 .l1{font-size:19px;font-weight:300;color:#f2f2f2;display:flex;align-items:center;gap:7px}
+.ps5 .l2{font-size:16px;font-weight:300;color:#9c9c9c;margin-top:3px}
+
+/* ============================= Xbox 360 ============================
+   Flat dark pill with a grey outline. Segmented ring with the top-left quarter lit,
+   achievement icon in the silver centre. Pops in, then the pill grows. */
+.x360 .box{display:flex;align-items:center;height:76px;box-sizing:border-box;border-radius:38px;overflow:hidden;margin-bottom:6px;
+  background:#333435;box-shadow:inset 0 0 0 2px #5e5f60,0 0 0 1px rgba(0,0,0,.35);font-family:"Segoe UI",sans-serif;
+  width:76px;transform:scale(0);
+  animation:pop .3s cubic-bezier(.3,1.5,.5,1) forwards,grow360 .45s cubic-bezier(.25,.8,.25,1) .35s forwards,
+            shrink360 .4s ease-in calc(var(--d) - .8s) forwards,unpop .3s ease-in calc(var(--d) - .3s) forwards}
+.x360 .ringwrap{width:76px;height:76px;flex:none;display:grid;place-items:center}
+.ring360{width:62px;height:62px;border-radius:50%;position:relative;display:grid;place-items:center;
+  background:conic-gradient(from -90deg,#71b33c 0 25%,#4a4b4c 0 100%);box-shadow:inset 0 0 0 1px #1a1a1a}
+.ring360::before,.ring360::after{content:"";position:absolute;background:#1c1c1c}
+.ring360::before{width:4px;height:100%;left:calc(50% - 2px)}.ring360::after{height:4px;width:100%;top:calc(50% - 2px)}
+.ring360 .core{width:44px;height:44px;border-radius:50%;position:relative;z-index:1;overflow:hidden;
+  background:radial-gradient(circle at 45% 35%,#f4f4f4,#a9a9a9 55%,#5d5d5d 100%);box-shadow:0 0 0 3px #1c1c1c}
+.ring360 .core .art{position:absolute;inset:4px;border-radius:50%}
+.x360 .txt{padding:0 34px 0 8px;min-width:0;opacity:0;animation:fadeIn .25s ease-out .65s forwards,fadeOut .15s ease-in calc(var(--d) - .85s) forwards}
+.x360 .l1{font-size:21px;font-weight:400;color:#fff;line-height:1.2}
+.x360 .l2{font-size:17px;color:#f2f2f2;line-height:1.25}
+
+/* =========================== Xbox Series ===========================
+   Dark rounded pill. Accent-coloured circle with the achievement art
+   pops first, then the pill extends; rare ones get a shimmering ring. */
+.xseries .box{display:flex;align-items:center;height:68px;box-sizing:border-box;border-radius:34px;position:relative;overflow:hidden;margin-bottom:6px;
+  background:#232323;box-shadow:0 0 0 1px rgba(255,255,255,.06);font-family:"Segoe UI",system-ui,sans-serif;width:68px;
+  animation:open .5s cubic-bezier(.2,.8,.2,1) .45s forwards,close .4s cubic-bezier(.6,0,.8,.3) calc(var(--d) - .75s) forwards}
+.xseries .circ{width:68px;height:68px;flex:none;display:grid;place-items:center;transform:scale(0);animation:tilePop .45s cubic-bezier(.3,1.6,.5,1) forwards,unpop .3s ease-in calc(var(--d) - .3s) forwards}
+.xseries .disc{width:56px;height:56px;border-radius:50%;background:var(--xc);display:grid;place-items:center;position:relative}
+.xseries .disc .art{width:46px;height:46px;border-radius:50%}
+.xseries.tier-rare .disc{background:conic-gradient(#8ad7ff,#7a5cff,#ff7ad9,#8ad7ff);animation:spin 2.4s linear infinite}
+.xseries.tier-rare .disc .art{animation:spin 2.4s linear infinite reverse}
+.xseries.tier-complete .disc{background:conic-gradient(#ffe08a,#e0a030,#ffe08a)}
+.xseries .txt{padding:0 30px 0 10px;min-width:0;opacity:0;animation:fadeIn .25s ease-out .85s forwards,fadeOut .12s linear calc(var(--d) - .8s) forwards}
+.xseries .l1{font-size:13px;color:#c8c8c8;font-weight:400;display:flex;align-items:center;gap:6px}
+.xseries .l2{font-size:16px;font-weight:600;display:flex;align-items:center;gap:7px}
+.gs{font-weight:600;display:inline-flex;align-items:center;gap:3px}
+
+/* ============================== Steam ==============================
+   Inspired by Steam's current (2023+) toast: dark rounded card, bottom right.
+   Big achievement icon, "Achievement unlocked", name, description and a thin
+   progress bar for the game. No outer shadow (it would turn into a black halo
+   on the colour-keyed overlay window). */
+.steam .box{display:flex;gap:14px;align-items:center;width:360px;box-sizing:border-box;padding:12px 14px 12px 12px;margin:0 16px 16px 0;
+  background:#23262d;border:1px solid #353a44;border-radius:6px;font-family:"Motiva Sans","Segoe UI",Arial,sans-serif;
+  animation:stIn .32s cubic-bezier(.2,.9,.3,1) both,stOut .25s ease-in calc(var(--d) - .25s) forwards}
+.pos-top-left .steam .box,.pos-top-right .steam .box,.pos-top-center .steam .box{margin:16px 16px 0 0}
+.steam .art{width:64px;height:64px;border-radius:4px}
+.steam .txt{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.steam .l0{font-size:12px;color:#9aa3ad;display:flex;align-items:center;gap:6px}
+.steam.tier-rare .l0{color:#e8c45c}
+.steam.tier-complete .l0{color:#e8c45c}
+.steam .l1{font-size:15px;font-weight:700;color:#fff}
+.steam .l2{font-size:12.5px;color:#b8bcbf;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.steam .prog{display:flex;align-items:center;gap:8px;margin-top:5px;font-size:11px;color:#8b929a}
+.steam .bar{flex:1;height:4px;background:#3a3f48;border-radius:2px;overflow:hidden}
+.steam .bar i{display:block;height:100%;width:var(--p0);background:#1a9fff;border-radius:2px;animation:stFill .9s ease-out .35s forwards}
+.steam.tier-complete .bar i{background:#e5c14a}
+@keyframes stIn{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+@keyframes stOut{to{opacity:0;transform:translateY(16px)}}
+@keyframes stFill{to{width:var(--p1)}}
+
+/* ============================ Xbox One =============================
+   Accent-coloured circle with a trophy pops in, then a dark bar slides out
+   to the right with the text. Square-cornered bar, round badge. */
+.xone .box{display:flex;align-items:center;height:64px;box-sizing:border-box;position:relative;margin-bottom:46px;width:64px;
+  font-family:"Segoe UI",system-ui,sans-serif;animation:open .45s cubic-bezier(.2,.8,.2,1) .5s forwards,close .35s cubic-bezier(.6,0,.8,.3) calc(var(--d) - .7s) forwards}
+.xone .bg{position:absolute;left:32px;right:0;top:4px;bottom:4px;background:#1b1b1b;border:1px solid #2e2e2e;border-left:0}
+.xone .badge{position:relative;width:64px;height:64px;flex:none;border-radius:50%;background:var(--xc);display:grid;place-items:center;
+  box-shadow:inset 0 0 0 3px var(--xc2);transform:scale(0);animation:tilePop .42s cubic-bezier(.3,1.6,.5,1) forwards,unpop .28s ease-in calc(var(--d) - .3s) forwards}
+.xone .badge svg{width:30px;height:30px}
+.xone.tier-rare .badge{background:conic-gradient(from 0deg,#8ad7ff,#9b7bff,#ff86d0,#8ad7ff)}
+.xone.tier-complete .badge{background:#d9a52b;box-shadow:inset 0 0 0 3px #a87a12}
+.xone .txt{position:relative;padding:0 26px 0 14px;min-width:0;opacity:0;animation:fadeIn .22s ease-out .9s forwards,fadeOut .12s linear calc(var(--d) - .75s) forwards}
+.xone .l1{font-size:13px;color:#cfcfcf;display:flex;align-items:center;gap:6px}
+.xone .l2{font-size:17px;color:#fff}
+
+@keyframes fadeIn{to{opacity:1}}
+@keyframes fadeOut{from{opacity:1}to{opacity:0}}
+@keyframes ps4In{from{transform:translateX(var(--from,-40px));opacity:0}to{transform:none;opacity:1}}
+@keyframes ps4Out{from{transform:none;opacity:1}to{transform:translateX(var(--from,-40px));opacity:0}}
+@keyframes ps5In{from{opacity:0;transform:translateX(var(--dx,28px))}to{opacity:1;transform:none}}
+@keyframes ps5Out{from{opacity:1}to{opacity:0;transform:translateX(var(--dx,28px))}}
+@keyframes ps5Txt{from{transform:translateX(var(--dx,18px))}to{transform:none}}
+@keyframes ring{0%{opacity:1;transform:scale(.2)}70%{opacity:.6}100%{opacity:0;transform:scale(1.25)}}
+@keyframes platSweep{from{background-position:100% 0}to{background-position:0 0}}
+@keyframes pop{to{transform:scale(1)}}
+@keyframes unpop{from{transform:scale(1)}to{transform:scale(0)}}
+@keyframes tilePop{0%{transform:scale(0)}70%{transform:scale(1.08)}100%{transform:scale(1)}}
+@keyframes grow360{to{width:var(--w,400px)}}
+@keyframes shrink360{from{width:var(--w,400px)}to{width:76px}}
+@keyframes open{to{width:var(--w,420px)}}
+@keyframes close{from{width:var(--w,420px)}to{width:var(--w0,64px)}}
+@keyframes sweep{to{left:110%}}
+@keyframes swapA{0%,40%{opacity:1}50%,90%{opacity:0}100%{opacity:1}}
+@keyframes swapB{0%,40%{opacity:0}50%,90%{opacity:1}100%{opacity:0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+</style></head>
+<body><div id="stage"></div>
+<script>
+/* ------------------------------------------------------------------ *
+ *  Glyphs (original drawings)
+ * ------------------------------------------------------------------ */
+const TIER = {
+  bronze:["#e0a26a","#9a5a2a"], silver:["#f0f2f5","#9ea4ad"], gold:["#ffe07a","#c8901e"], platinum:["#e8f2ff","#8fa9cf"],
+};
+let gid = 0;
+function cup(tier, size=16){
+  const [a,b] = TIER[tier] || TIER.bronze, id = "c" + (gid++);
+  return `<svg class="cup" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true">
+    <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>
+    <path fill="url(#${id})" d="M6.5 2.5h11v1.8h3.2v2.4a4.6 4.6 0 0 1-4.1 4.6 5.6 5.6 0 0 1-3.3 3.1v2.4h3.1v2.1H7.6v-2.1h3.1v-2.4a5.6 5.6 0 0 1-3.3-3.1 4.6 4.6 0 0 1-4.1-4.6V4.3h3.2V2.5Zm-1.2 3.6v.6a2.7 2.7 0 0 0 1.9 2.6V6.1H5.3Zm13.4 0h-1.9v3.2a2.7 2.7 0 0 0 1.9-2.6v-.6Z"/>
+    <rect x="6.2" y="19.4" width="11.6" height="2.2" rx=".6" fill="url(#${id})"/></svg>`;
+}
+const trophy = (c="#fff", size=16) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path fill="${c}" d="M7 3h10v2h3v2a4 4 0 0 1-3.6 4 5 5 0 0 1-3.4 3.2V17h3v2H8v-2h3v-2.8A5 5 0 0 1 7.6 11 4 4 0 0 1 4 7V5h3V3Zm-1 4c0 .9.6 1.7 1.4 1.9A6 6 0 0 1 7 7H6Zm11 0a6 6 0 0 1-.4 1.9c.8-.2 1.4-1 1.4-1.9h-1ZM6 20h12v1.5H6z"/></svg>`;
+const diamond = (size=13) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path fill="#bfe8ff" d="M6 3h12l4 6-10 12L2 9z"/><path fill="#fff" opacity=".55" d="M6 3h6L8 9H2z"/></svg>`;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const art = p => `<div class="art ${p.icon ? "" : "blank"}" style="${p.icon ? `background-image:url('${esc(p.icon)}')` : ""}"></div>`;
+
+function shade(hex, f){ // darken (f<0) or lighten (f>0) a #rrggbb colour
+  const n = parseInt((hex || "#107c10").replace("#", ""), 16), r = n >> 16, g = n >> 8 & 255, b = n & 255;
+  const m = v => Math.max(0, Math.min(255, Math.round(f < 0 ? v * (1 + f) : v + (255 - v) * f)));
+  return "#" + [m(r), m(g), m(b)].map(v => v.toString(16).padStart(2, "0")).join("");
+}
+
+/* ------------------------------------------------------------------ *
+ *  Layouts
+ * ------------------------------------------------------------------ */
+function render(p){
+  const t = p.tier, gsTxt = p.gamerscore != null ? `<span class="gs">${trophy("#fff",13)}${p.gamerscore}</span>` : "";
+  switch (p.style){
+    case "ps3": return `<div class="box">${art(p)}<div class="txt" style="min-width:0">
+        <div class="l1 ell">You have earned a trophy.</div>
+        <div class="l2">${cup(t,17)}<span class="ell">${esc(p.name)}</span></div></div></div>`;
+    case "ps4": return `<div class="box">${art(p)}<div class="txt">
+        <div class="l1">${cup(t,16)}<span class="ell">${esc(p.name)}</span></div>
+        <div class="l2 ell">You have earned a trophy!</div></div><div class="badge">${trophy("#e6e6e6",20)}</div></div>`;
+    case "ps5": return `<div class="box">${art(p)}<div class="txt">
+        <div class="l1">${cup(t,18)}<span class="ell">${esc(p.name)}</span></div>
+        <div class="l2 ell">Trophy earned!</div></div></div>`;
+    case "x360": return `<div class="box"><div class="ringwrap"><div class="ring360"><div class="core">${art(p)}</div></div></div>
+        <div class="txt"><div class="l1 ell">${p.completion ? "Game completed" : "Achievement unlocked"}</div>
+        <div class="l2 ell">${p.completion ? esc(p.game) : (p.gamerscore != null ? `${p.gamerscore}G - ` : "") + esc(p.name)}</div></div></div>`;
+    case "steam": {
+      const pr = p.progress || {}, tot = pr.total || 0, now = pr.unlocked || 0;
+      const head = p.completion ? "Game completed" : t === "rare" ? `Rare achievement unlocked${p.pct != null ? ` · ${p.pct}% of players` : ""}` : "Achievement unlocked";
+      const pct = n => tot ? Math.round(n / tot * 100) + "%" : "0%";
+      return `<div class="box" style="--p0:${pct(p.completion ? now : Math.max(0, now - 1))};--p1:${pct(now)}">${art(p)}<div class="txt">
+        <div class="l0">${head}</div>
+        <div class="l1 ell">${esc(p.completion ? p.game : p.name)}</div>
+        <div class="l2">${esc(p.completion ? "All achievements unlocked" : p.desc || p.game)}</div>
+        ${tot ? `<div class="prog"><div class="bar"><i></i></div><span>${now}/${tot}</span></div>` : ""}</div></div>`;
+    }
+    case "xone": {
+      const head = p.completion ? "Game completed" : t === "rare" ? `${diamond()} Rare achievement unlocked` : "Achievement unlocked";
+      return `<div class="box"><div class="bg"></div><div class="badge">${trophy("#fff", 30)}</div><div class="txt">
+        <div class="l1 ell">${head}</div>
+        <div class="l2 ell">${p.completion ? esc(p.game) : (p.gamerscore != null ? `${p.gamerscore}G - ` : "") + esc(p.name)}</div></div></div>`;
+    }
+    case "xseries": {
+      const head = p.completion ? "Game completed" : t === "rare" ? `${diamond()} Rare achievement unlocked` : "Achievement unlocked";
+      return `<div class="box"><div class="circ"><div class="disc">${art(p)}</div></div><div class="txt">
+        <div class="l1 ell">${head}${t === "rare" && p.pct != null ? ` · ${p.pct}% of players` : ""}</div>
+        <div class="l2"><span class="ell">${p.completion ? esc(p.game) : esc(p.name)}</span>${!p.completion && gsTxt ? `<span style="opacity:.75;font-weight:400">${gsTxt}</span>` : ""}</div></div></div>`;
+    }
+  }
+  return esc(p.name);
+}
+
+/* Width the pill should open to: lay it out wide once (animations off), measure the
+   text lines, then let the animations run from the start. Transforms don't affect this. */
+function fitWidth(el, p){
+  const box = el.querySelector(".box"), txt = el.querySelector(".txt");
+  if (!box || !txt || !["x360", "xseries", "xone"].includes(p.style)) return;
+  const lead = {x360: 76, xseries: 68, xone: 64}[p.style];
+  const parts = [box, txt, ...box.querySelectorAll("*")];
+  parts.forEach(n => n.style.animation = "none");
+  box.style.width = "900px"; txt.style.opacity = "1";
+  const cs = getComputedStyle(txt);
+  const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+  const widest = Math.max(...[...txt.querySelectorAll(".l1, .l2")].map(l => {
+    let w = 0; [...l.children].forEach(c => w += c.scrollWidth);
+    const gap = parseFloat(getComputedStyle(l).columnGap) || 0;
+    return Math.max(l.scrollWidth, l.children.length ? w + gap * (l.children.length - 1) : 0);
+  }));
+  const w = Math.min(600, Math.max(260, Math.ceil(lead + pad + widest + 4)));
+  box.style.width = ""; txt.style.opacity = "";
+  void box.offsetWidth;
+  parts.forEach(n => n.style.animation = "");
+  box.style.setProperty("--w", w + "px");
+  box.style.setProperty("--w0", lead + "px");
+}
+
+/* ------------------------------------------------------------------ *
+ *  Sounds: original synthesized chimes per style + tier.
+ *  Your own file in data/sounds/<style>/<tier>.mp3 (or data/sounds/<tier>.mp3) wins.
+ * ------------------------------------------------------------------ */
+let AC;
+function ctx(){ AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === "suspended") AC.resume(); return AC; }
+function tone(ac, out, freq, t, dur, {type = "sine", gain = .25, attack = .006} = {}){
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(.0008, t + dur);
+  o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + .05);
+}
+function bell(ac, out, f, t, dur, gain = .22){ tone(ac, out, f, t, dur, {gain}); tone(ac, out, f * 2.0, t, dur * .55, {gain: gain * .22}); tone(ac, out, f * 3.01, t, dur * .3, {gain: gain * .08}); }
+const N = m => 440 * 2 ** ((m - 69) / 12);
+const SEQ = {
+  ps:   { bronze: [[79, 0, .9]], silver: [[79, 0, .6], [86, .1, 1]], gold: [[76, 0, .5], [83, .09, .6], [88, .18, 1.2]],
+          platinum: [[72, 0, .5], [79, .1, .5], [84, .2, .6], [88, .32, .8], [91, .46, 1.6], [96, .6, 1.8]] },
+  xbox: { normal: [[74, 0, .16, "square"], [81, .075, .5, "triangle"]], rare: [[74, 0, .14, "square"], [81, .07, .2, "triangle"], [86, .14, .3, "triangle"], [93, .24, 1.1]],
+          complete: [[69, 0, .2, "triangle"], [74, .11, .2, "triangle"], [78, .22, .2, "triangle"], [81, .33, .3, "triangle"], [86, .47, 1.4]] },
+  steam: { normal: [[76, 0, .5], [83, .07, .8]], rare: [[76, 0, .4], [83, .07, .5], [88, .15, 1.1]],
+           complete: [[72, 0, .4], [76, .08, .4], [79, .16, .4], [84, .26, 1.3]] },
+};
+const SHIFT = {ps3: -5, ps4: 0, ps5: 2, x360: -3, xseries: 2, xone: 0, steam: 0};
+function synth(style, tier, volume){
+  const ac = ctx(), out = ac.createGain(), fb = ac.createGain(), dl = ac.createDelay();
+  out.gain.value = Math.max(0, Math.min(1, volume)) * .8; dl.delayTime.value = .12; fb.gain.value = .2;
+  out.connect(ac.destination); out.connect(dl); dl.connect(fb); fb.connect(dl); dl.connect(ac.destination);
+  const fam = style.startsWith("ps") ? "ps" : style === "steam" ? "steam" : "xbox";
+  const seq = SEQ[fam][tier] || SEQ[fam][fam === "ps" ? "bronze" : "normal"];
+  const t0 = ac.currentTime + .02, sh = SHIFT[style] || 0;
+  seq.forEach(([m, at, dur, type]) => fam === "ps" ? bell(ac, out, N(m + sh), t0 + at, dur)
+    : fam === "steam" ? (tone(ac, out, N(m + sh), t0 + at, dur, {gain: .16}), tone(ac, out, N(m + sh + 12), t0 + at, dur * .4, {gain: .03}))
+    : tone(ac, out, N(m + sh), t0 + at, dur, {type: type || "sine", gain: type === "square" ? .07 : .18}));
+}
+function playSound(p){
+  if (!p.volume) return;
+  if (p.sound){
+    const a = new Audio(p.sound.startsWith("data:") ? p.sound : "../" + p.sound); a.volume = Math.max(0, Math.min(1, p.volume));
+    a.play().catch(() => synth(p.style, p.tier, p.volume));
+  } else { try { synth(p.style, p.tier, p.volume); } catch (e) {} }
+}
+
+/* ------------------------------------------------------------------ *
+ *  Show one popup, then tell the host it's finished
+ * ------------------------------------------------------------------ */
+function finished(){
+  if (window.pywebview?.api?.done) window.pywebview.api.done();
+  else if (window.parent !== window) window.parent.postMessage({type: "popped-done"}, "*");
+}
+window.showNotification = function(p){
+  const stage = document.getElementById("stage");
+  stage.innerHTML = "";
+  const d = Math.max(3, p.duration || 6);
+  const el = document.createElement("div");
+  el.className = `pop ${p.style} tier-${p.tier} pos-${p.position}`;
+  el.style.setProperty("--d", d + "s");
+  el.style.setProperty("--s", p.scale || 1);
+  const xc = p.xbox_color || "#107c10";
+  el.style.setProperty("--xc", xc); el.style.setProperty("--xc2", shade(xc, -.28));
+  el.innerHTML = `<div class="scaler">${render(p)}</div>`;
+  stage.appendChild(el);
+  fitWidth(el, p);
+  // Sound lands with the visual moment: when the Xbox bars open, straight away for PlayStation
+  setTimeout(() => playSound(p), {x360: 330, xseries: 420, xone: 380, steam: 120}[p.style] ?? 80);
+  setTimeout(() => { el.remove(); finished(); }, d * 1000 + 150);
+};
+window.addEventListener("message", e => { if (e.data?.type === "popped-show") window.showNotification(e.data.payload); });
+</script></body></html>

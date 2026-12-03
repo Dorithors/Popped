@@ -1,0 +1,1123 @@
+/* Popped: shared core for every look.
+ *
+ * A look is a full layout (its own navigation, pages and styling). Looks live in
+ * ui/looks/<id>/look.js + look.css and register themselves with Popped.registerLook({...}).
+ * Everything that isn't layout lives here: talking to Python, app state, art with
+ * fallbacks, routing, actions, polling, the settings model and menu sounds.
+ */
+"use strict";
+(function () {
+const P = window.Popped = {};
+
+/* =================================================================== *
+ *  Bridge to Python
+ * =================================================================== */
+// Browser mode (Popped's own server) always serves the UI under /ui/. The app window is
+// pywebview: file:// on older versions, or pywebview's own http server (root = ui/) on 5+/6.
+P.IS_APP = !(location.protocol.startsWith("http") && location.pathname.startsWith("/ui/"));
+// pywebview creates `window.pywebview.api = {}` before the Python methods are attached.
+const bridgeUp = () => typeof window.pywebview?.api?.bootstrap === "function";
+const ready = new Promise(res => {
+  if (!P.IS_APP || bridgeUp()) return res();
+  window.addEventListener("pywebviewready", () => res(), { once: true });
+  const t = setInterval(() => { if (bridgeUp()) { clearInterval(t); res(); } }, 50);
+});
+P.api = new Proxy({}, {
+  get: (_, name) => async (...args) => {
+    await ready;
+    if (P.IS_APP) return window.pywebview.api[name](...args);
+    // the custom header makes other websites' requests need a CORS check, which Popped never grants
+    const r = await fetch("/api/" + name, { method: "POST", body: JSON.stringify(args), headers: { "Content-Type": "application/json", "X-Popped": "1" } });
+    const body = await r.json();
+    if (!r.ok) throw new Error(`api.${name}: ${body?.error || r.status}`);   // same as the app window (a rejected call)
+    return body;
+  }
+});
+const api = P.api;
+
+/* =================================================================== *
+ *  Helpers
+ * =================================================================== */
+P.$ = (s, el = document) => el.querySelector(s);
+P.$$ = (s, el = document) => [...el.querySelectorAll(s)];
+P.esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+P.nf = new Intl.NumberFormat();
+P.fmtH = h => h == null ? "–" : h === 0 ? "0h" : h < 1 ? Math.max(1, Math.round(h * 60)) + "m" : (h < 10 ? h.toFixed(1) : Math.round(h)) + "h";
+P.hrs = h => h == null ? "–" : `${h < 10 ? (+h).toFixed(1) : P.nf.format(Math.round(h))} hrs`;
+P.ago = t => {
+  if (!t) return "never"; const s = Date.now() / 1000 - t;
+  if (s < 3600) return Math.max(1, Math.round(s / 60)) + "m ago"; if (s < 86400) return Math.round(s / 3600) + "h ago";
+  if (s < 86400 * 30) return Math.round(s / 86400) + "d ago";
+  return P.fmtDate(t);
+};
+/* Calendar days (local time) and the 100% forecast in words */
+P.dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+P.keyDate = k => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
+P.daysUntil = k => Math.round((P.keyDate(k) - P.keyDate(P.dayKey(new Date()))) / 86400000);
+P.fcWhen = t => {
+  if (!t) return "";
+  if (t - Date.now() / 1000 > 10 * 365 * 86400) return "in more than 10 years";
+  const d = new Date(t * 1000), same = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString(undefined, same ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+};
+P.fcRate = f => f.how === "unlocks" ? `${f.unlocks_w} unlock${f.unlocks_w === 1 ? "" : "s"} a week` : `${f.rate_h < 1 ? Math.round(f.rate_h * 60) + " min" : (+f.rate_h).toFixed(1) + " h"} a week`;
+P.fcText = f => {
+  if (!f) return "";
+  if (f.date) return `around ${P.fcWhen(f.date)}, at ${P.fcRate(f)} (from ${f.how === "unlocks" ? "your unlocks in the last 4 weeks" : f.basis})`;
+  if (f.est_left_h == null) return "not enough data yet: no HowLongToBeat time and no recent unlocks";
+  return `not played lately${f.focus_date ? `; if it were your only game, around ${P.fcWhen(f.focus_date)}` : ""}`;
+};
+/* hours a week needed to finish `hours` by day key `k` */
+P.needPerWeek = (hours, k) => { const d = Math.max(1, P.daysUntil(k)); return hours / (d / 7); };
+P.fmtDate = t => t ? new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
+P.debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+P.clock = sec => { sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  return `${h ? h + ":" : ""}${String(m).padStart(h ? 2 : 1, "0")}:${String(s).padStart(2, "0")}`; };
+P.plural = (n, w, ws = w + "s") => `${P.nf.format(n)} ${n === 1 ? w : ws}`;
+
+/* a friend's status line: "In-game: Hades", "Online", "Last online 3h ago" */
+P.presence = f => !f ? "" : f.state === "ingame" ? `In-game${f.game?.name ? ": " + f.game.name : ""}` : f.state === "offline"
+  ? (f.lastlogoff ? `Last online ${P.ago(f.lastlogoff)}` : "Offline") : f.state === "busy" ? "Busy" : f.state === "away" ? "Away" : "Online";
+
+/* labels (no emoji: looks add their own glyphs) */
+P.DIFF = { easy: "Easy", moderate: "Moderate", hard: "Hard", brutal: "Brutal", unknown: "Unknown", done: "Perfect" };
+P.diffHint = d => {
+  const t = P.state.settings.diff || { easy: 20, moderate: 5, hard: 1 };
+  return { easy: `Hardest remaining achievement: ${t.easy}%+ of players have it`, moderate: `Hardest remaining: ${t.moderate}–${t.easy}% of players`,
+    hard: `Hardest remaining: ${t.hard}–${t.moderate}% of players`, brutal: `Hardest remaining: under ${t.hard}% of players`,
+    unknown: "No global unlock data", done: "All achievements unlocked" }[d] || "";
+};
+P.autoPlan = g => {
+  const rank = a => a.unobtainable ? 4 : (a.flags || []).includes("missable") ? 0 : (a.flags || []).includes("grind") ? 3 : (a.flags || []).includes("online") ? 2 : 1;
+  return g.achievements.filter(a => !a.skip).sort((a, b) => rank(a) - rank(b) || (b.pct ?? -1) - (a.pct ?? -1)).map(a => a.api);
+};   // a.skip: "online" / "set" (an achievement set you skip) / "archived" (retired by the developer)
+/* a set's name without the game's own name in front: "Call of Duty: Black Ops 7 - Zombies" -> "Black Ops 7 - Zombies" */
+P.setName = (name, game) => {
+  const clean = x => String(x || "").replace(/[®™]/g, "").trim();
+  let n = clean(name), gn = clean(game);
+  if (gn && n.toLowerCase().startsWith(gn.toLowerCase()) && n.length > gn.length + 2) n = n.slice(gn.length).replace(/^[\s:–-]+/, "");
+  return n || "Base game";
+};
+P.SKIP_WHY = { online: "Online (skipped)", set: "In a set you skip", archived: "Archived by the developer" };
+/* the game's plan order: the saved one, with any achievements it doesn't know yet added in auto order */
+P.planOrder = g => {
+  const auto = P.autoPlan(g), saved = (g.plan || []).filter(a => auto.includes(a));
+  return saved.length ? [...saved, ...auto.filter(a => !saved.includes(a))] : auto;
+};
+
+/* rarity words for a global unlock %, using the difficulty thresholds from Settings */
+P.rarity = pct => {
+  if (pct == null) return "Unknown rarity";
+  const t = S.settings.diff || { easy: 20, moderate: 5, hard: 1 };
+  return pct >= t.easy ? "Common" : pct >= t.moderate ? "Uncommon" : pct >= t.hard ? "Rare" : "Ultra rare";
+};
+P.FLAGS = { missable: "Missable", online: "Online", grind: "Grind", difficulty: "Skill", seasonal: "Seasonal" };
+P.FLAG_HINT = { missable: "Missable or challenge achievements left (guessed from descriptions)", online: "Online/multiplayer achievements left (guessed)",
+  grind: "Grindy achievements left (guessed)", difficulty: "Difficulty-mode achievements left (guessed)",
+  seasonal: "Might only unlock during a seasonal or limited-time event (guessed from descriptions)" };
+P.CTRL = { full: "Full controller support", partial: "Partial controller support", none: "No controller support", unknown: "Controller support unknown" };
+P.DECK = { verified: "Deck Verified", playable: "Deck Playable", unsupported: "Deck Unsupported", unknown: "Deck unknown" };
+
+/* =================================================================== *
+ *  Art: covers, heroes, logos with fallbacks
+ * =================================================================== */
+const CDN = "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/";
+const AKA = "https://cdn.akamai.steamstatic.com/steam/apps/";
+const uniq = a => a.filter(Boolean).filter((v, i, x) => x.indexOf(v) === i);
+/* Steam first (exact paths from the asset lookup, then the usual CDN paths), then
+   SteamGridDB (sg_*, only when the user added a SteamGridDB key), then the look's fallback. */
+P.art = {
+  cover: g => uniq([g.assets?.cover, `${CDN}${g.appid}/library_600x900_2x.jpg`, `${CDN}${g.appid}/library_600x900.jpg`, `${AKA}${g.appid}/library_600x900.jpg`, g.assets?.sg_cover]),
+  hero: g => uniq([g.assets?.hero, `${CDN}${g.appid}/library_hero.jpg`, `${AKA}${g.appid}/library_hero.jpg`, g.assets?.sg_hero]),
+  logo: g => uniq([g.assets?.logo, `${CDN}${g.appid}/logo.png`, `${AKA}${g.appid}/logo.png`, g.assets?.sg_logo]),
+  header: g => uniq([g.assets?.header, g.header, `${CDN}${g.appid}/header.jpg`, `${AKA}${g.appid}/header.jpg`, g.hltb_image]),
+  icon: g => uniq([g.icon, g.assets?.icon, g.assets?.sg_icon]),
+};
+/* Local art cache (artcache.py): when it runs, images come from data/art through 127.0.0.1, which
+   already walked the URL list above server-side; a 404 there means "no such art" -> fallback. */
+P.artBase = "";
+P.artSrc = (g, kind) => {
+  if (!P.artBase) return P.art[kind](g);
+  // an exact URL the item brought along (store rows, new releases: newer games keep their art under
+  // hashed paths only Steam's store data knows) goes first, through the URL cache; then the game's art
+  const own = kind === "header" ? (g.assets?.header || g.header) : kind === "icon" ? (g.icon || g.assets?.icon) : g.assets?.[kind];
+  return uniq([own && P.cached(own), `${P.artBase}/art/${g.appid}/${kind}?v=${S.settings.art_v || 0}`]);
+};
+/* any other Steam image (achievement icons, avatars) through the cache */
+P.cached = url => (P.artBase && /^https:\/\/([^/]+\.)?(steamstatic\.com|steampowered\.com|steamgriddb\.com|steamusercontent\.com)\//.test(url || ""))
+  ? `${P.artBase}/img?u=${encodeURIComponent(url)}` : (url || "");
+/* <img> that walks a list of URLs; when all fail it calls the named fallback:
+ *   "built"  -> cover built from the header (blurred copy behind, header in the middle, name below)
+ *   "header" -> the wide header image
+ *   "text"   -> the game's name as text (for logos)
+ *   "hide"   -> remove the image */
+P.img = (g, kind, { cls = "", fallback = "hide", alt = "" } = {}) => {
+  const src = P.artSrc(g, kind);
+  return `<img class="${cls}" alt="${P.esc(alt)}" loading="lazy" decoding="async" src="${P.esc(src[0])}"
+    data-fb="${P.esc(JSON.stringify(src.slice(1)))}" data-final="${fallback}" data-appid="${g.appid}"
+    data-name="${P.esc(g.name)}" data-hdr="${P.esc(JSON.stringify(P.artSrc(g, "header")))}" onerror="Popped._imgFail(this)">`;
+};
+P.builtCover = (g, hdr) => {
+  const src = hdr || P.artSrc(g, "header");
+  return `<div class="pc-built"><div class="pc-built-bg" style="background-image:url('${P.esc(src[0] || "")}')"></div>
+    <img class="pc-built-hdr" alt="" src="${P.esc(src[0] || "")}" data-fb="${P.esc(JSON.stringify(src.slice(1)))}" data-final="hide" onerror="Popped._imgFail(this)">
+    <div class="pc-built-name">${P.esc(g.name)}</div></div>`;
+};
+P._imgFail = img => {
+  const fb = JSON.parse(img.dataset.fb || "[]");
+  if (fb.length) { img.dataset.fb = JSON.stringify(fb.slice(1)); img.src = fb[0]; return; }
+  const g = { appid: +img.dataset.appid, name: img.dataset.name || "" };
+  const fin = img.dataset.final, hdr = JSON.parse(img.dataset.hdr || "[]");
+  if (fin === "built") img.outerHTML = P.builtCover(g, hdr);
+  else if (fin === "header" && hdr.length) { img.dataset.final = "hide"; img.dataset.fb = JSON.stringify(hdr.slice(1)); img.src = hdr[0]; img.classList.add("is-header"); }
+  else if (fin === "text") img.outerHTML = `<div class="pc-logo-text">${P.esc(g.name)}</div>`;
+  else if (fin === "letter") img.outerHTML = `<span class="pc-letter ${img.className}">${P.esc((g.name || "?").trim()[0] || "?")}</span>`;
+  else img.remove();
+};
+
+/* =================================================================== *
+ *  State & data
+ * =================================================================== */
+P.state = { settings: {}, player: null, refreshed_at: null, has_data: false, pace: { factor: 1 }, lib: null, home: null };
+const S = P.state;
+/* The app window has no Windows title bar ("custom"): each look draws its own with P.win buttons.
+   Remembered so the startup snapshot draws the right frame before Python answers. */
+try { document.documentElement.dataset.frame = P.IS_APP ? localStorage.getItem("popped.frame") || "custom" : "browser"; } catch (e) { /* ignore */ }
+P.win = what => api.win(what);
+/* the app icon in use (Popped's own or yours) as the browser tab's icon */
+P.appIconUrl = () => P.artBase && S.icon?.preview ? `${P.artBase}/appicon.png?v=${S.icon.v}` : "";
+P.setFavicon = () => {
+  const u = P.appIconUrl(); if (!u) return;
+  let l = document.querySelector("link[rel=icon]");
+  if (!l) { l = document.createElement("link"); l.rel = "icon"; document.head.appendChild(l); }
+  l.href = u;
+};
+/* Window buttons any page can use (looks draw their own title bars; the look gallery uses P.winBar) */
+P.WIN_ICONS = {
+  min: `<svg viewBox="0 0 10 10"><path d="M1 5.5h8" stroke="currentColor" stroke-width="1"/></svg>`,
+  max: `<svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1"/></svg>`,
+  restore: `<svg viewBox="0 0 10 10"><path d="M3.5 1.5h5v5M1.5 3.5h5v5h-5z" fill="none" stroke="currentColor" stroke-width="1"/></svg>`,
+  close: `<svg viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" stroke="currentColor" stroke-width="1.1"/></svg>`,
+};
+P.winButtons = () => `<button data-w="min" title="Minimize">${P.WIN_ICONS.min}</button><button data-w="max" title="Maximize">${P.WIN_ICONS.max}</button><button data-w="close" title="Close">${P.WIN_ICONS.close}</button>`;
+P.winBar = () => `<div class="pc-winbar"><div class="pc-winbtns">${P.winButtons()}</div></div>`;
+/* wire [data-w] buttons inside root; the maximize button follows the window's state */
+P.wireWin = root => {
+  const setMax = m => P.$$("[data-w=max]", root).forEach(b => { b.innerHTML = m ? P.WIN_ICONS.restore : P.WIN_ICONS.max; b.title = m ? "Restore" : "Maximize"; });
+  P.$$("[data-w]", root).forEach(b => b.onclick = async () => { const m = await P.win(b.dataset.w); if (b.dataset.w === "max") setMax(!m); });
+  if (P.IS_APP && S.frame !== "native") P.win("state").then(setMax).catch(() => {});
+  return setMax;
+};
+/* maximized or not: every maximize button and html.win-max (hides the top-edge resize strip) */
+if (P.IS_APP) {
+  let t = 0;
+  const syncMax = async () => {
+    if (document.documentElement.dataset.frame !== "custom") return;
+    const m = !!(await P.win("state").catch(() => false));
+    document.documentElement.classList.toggle("win-max", m);
+    P.$$("[data-w=max]").forEach(b => { b.innerHTML = m ? P.WIN_ICONS.restore : P.WIN_ICONS.max; b.title = m ? "Restore" : "Maximize"; });
+  };
+  window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(syncMax, 150); });
+}
+async function loadBootstrap() {
+  const b = await api.bootstrap();
+  S.frame = P.IS_APP ? b.frame || "native" : "browser";
+  S.icon = b.icon || null;
+  document.documentElement.dataset.frame = S.frame;
+  try { if (P.IS_APP) localStorage.setItem("popped.frame", S.frame); } catch (e) { /* ignore */ }
+  Object.assign(S, { settings: b.settings, player: b.player, refreshed_at: b.refreshed_at, has_data: b.has_data, pace: b.pace });
+  P.artBase = b.art_base || "";
+  P.setFavicon();
+  try { localStorage.setItem("popped.startPage", S.settings.start_page || "home"); } catch (e) { /* ignore */ }
+  return b;
+}
+/* Short-lived memo for per-page data, so hovering a link (P.preload) or going back to a page
+   doesn't wait on Python again. Cleared by P.invalidate (tracking, hiding, refreshes...). */
+const memo = new Map();
+const remember = (key, ttl, fn) => {
+  const hit = memo.get(key);
+  if (hit && Date.now() - hit.t < ttl) return hit.p;
+  const p = fn().catch(e => { memo.delete(key); throw e; });
+  memo.set(key, { t: Date.now(), p });
+  return p;
+};
+const MIN = 60000;
+P.data = {
+  lib: async (force) => {
+    if (!force && S.lib) return S.lib;
+    S.lib = await api.library();
+    // Steam collections: appid sets for filters and shelves
+    P.collSets = Object.fromEntries((S.lib.collections || []).filter(c => !c.dynamic).map(c => [c.id, new Set(c.appids)]));
+    return S.lib;
+  },
+  screenshots: appid => remember(`shots:${appid || ""}`, MIN, () => api.screenshots(appid || null)),
+  sessions: appid => remember(`sess:${appid || ""}`, MIN / 2, () => api.play_sessions(appid || null)),
+  home: async (force) => (!force && S.home) || (S.home = await api.home()),
+  game: appid => remember(`game:${appid}`, 2 * MIN, () => api.game(appid)),
+  gameExtras: (appid, force) => {
+    if (force) memo.delete(`gx:${appid}`);
+    return remember(`gx:${appid}`, 10 * MIN, () => api.game_extras(appid, !!force));
+  },
+  stats: () => api.stats(),
+  friends: () => api.friends(),
+  friendsFor: appid => remember(`fr:${appid}`, 5 * MIN, () => api.friends_for_game(appid)),
+  friendsList: force => { if (force) memo.delete("flist"); return remember("flist", MIN, () => api.friends_list(!!force)); },
+  friendProfile: (sid, force) => { if (force) memo.delete(`fp:${sid}`); return remember(`fp:${sid}`, 3 * MIN, () => api.friend_profile(sid)); },
+  friendsActivity: () => remember("fact", MIN, () => api.friends_activity()),
+  playerProfile: (q, force) => { if (force) memo.delete(`pp:${q}`); return remember(`pp:${q}`, 10 * MIN, () => api.player_profile(q)); },
+  shUser: sid => remember(`shu:${sid}`, 30 * MIN, () => api.steamhunters_user(sid)),
+  community: (sid, force) => { if (force) memo.delete(`cp:${sid}`); return remember(`cp:${sid}`, 10 * MIN, () => api.community_profile(sid, !!force)); },
+  recentActivity: sid => remember(`ra:${sid || "me"}`, 5 * MIN, () => api.recent_activity(sid || null)),
+  accounts: () => api.accounts(),
+  meOverview: () => remember("me", 5 * MIN, () => api.me_overview()),
+  meBadges: force => { if (force) memo.delete("mebd"); return remember("mebd", 10 * MIN, () => api.me_badges(!!force)); },
+  meHistory: (q, appid, month, offset) => api.me_history(q || "", appid || null, month || "", offset || 0),
+  meYear: year => remember(`my:${year || ""}`, 5 * MIN, () => api.me_year(year || null)),
+  achSearch: (appid, name) => remember(`as:${appid}:${name}`, 10 * MIN, () => api.ach_search(appid, name, false)),
+  challenges: force => { if (force) memo.delete("chal"); return remember("chal", 5 * MIN, () => api.challenges(!!force)); },
+  calendar: force => { if (force) memo.delete("cal"); return remember("cal", MIN, () => api.calendar()); },
+  calendarEvents: () => remember("calev", 30 * MIN, () => api.calendar_events()),
+  videos: (appid, ach) => remember(`yt:${appid}:${ach || ""}`, 30 * MIN, () => api.videos(appid, ach || "", false)),
+  wishlist: () => api.wishlist(),
+  releases: force => api.releases(!!force),
+  homeFeed: force => api.home_feed(!!force),
+  newsGroups: () => api.news_groups(),
+  storeFront: force => api.store_front(!!force),
+  storeHunt: force => api.store_hunt(!!force),
+  storeSearch: q => api.store_search(q),
+  storeApp: (appid, force) => {
+    if (force) memo.delete(`app:${appid}`);
+    return remember(`app:${appid}`, 10 * MIN, () => api.store_app(appid, !!force));
+  },
+  storeReviews: appid => remember(`rev:${appid}`, 10 * MIN, () => api.store_reviews(appid)),
+  storeExtras: appid => remember(`ax:${appid}`, 10 * MIN, () => api.store_app_extras(appid, false)),
+  storeFriends: appid => remember(`af:${appid}`, 5 * MIN, () => api.store_app_friends(appid)),
+  storeHltb: (appid, name) => api.store_hltb(appid, name),
+  read: (url, page = 1, force) => {
+    const k = `read:${page}:${url}`;
+    if (force) memo.delete(k);
+    return remember(k, 10 * MIN, () => api.read_community(url, page, !!force));
+  },
+};
+
+/* Preload on hover: resting the mouse on a link to a game or store page starts loading its data
+   (and its big art), so the page is usually ready by the time you click. */
+P.preload = hash => {
+  const r = /^#\/read\/(\d+)\/(.+)$/.exec(hash || "");
+  if (r) { P.data.read(decodeURIComponent(r[2]), +r[1]).catch(() => {}); return; }
+  const f = /^#\/friend\/(\d+)/.exec(hash || "");
+  if (f) { P.data.friendProfile(f[1]).catch(() => {}); return; }
+  const m = /^#\/(game|app)\/(\d+)/.exec(hash || "");
+  if (!m) return;
+  const id = +m[2];
+  if (m[1] === "game") {
+    P.data.game(id).then(g => { if (g) { new Image().src = P.artSrc(g, "hero")[0]; P.data.gameExtras(id); } }).catch(() => {});
+  } else {
+    P.data.storeApp(id).then(a => { if (a?.header) new Image().src = P.cached(a.header); P.data.storeExtras(id).catch(() => {}); }).catch(() => {});
+  }
+};
+let hoverT = null, hoverHref = "";
+document.addEventListener("mouseover", e => {
+  const a = e.target.closest?.('a[href^="#/game/"], a[href^="#/app/"], a[href^="#/read/"], a[href^="#/friend/"]');
+  const href = a?.getAttribute("href") || "";
+  if (href === hoverHref) return;
+  hoverHref = href; clearTimeout(hoverT);
+  if (href) hoverT = setTimeout(() => P.preload(href), 90);
+});
+
+/* game status groups (used by lists and filters) */
+P.status = g => g.done ? "perfect" : g.tracked ? "tracking" : g.unlocked ? "progress" : "new";
+P.GROUPS = [["tracking", "Tracking"], ["progress", "In progress"], ["new", "Not started"], ["perfect", "Perfect"]];
+
+/* =================================================================== *
+ *  Library filtering & sorting (shared by every look)
+ * =================================================================== */
+P.SORTS = {
+  left: ["Hours left to 100%", (a, b) => (a.done - b.done) || ((a.est_left_h ?? 1e9) - (b.est_left_h ?? 1e9)) || (a.left - b.left)],
+  easiest: ["Easiest remaining", (a, b) => (a.done - b.done) || ((b.rarest_pct ?? -1) - (a.rarest_pct ?? -1))],
+  pct: ["% complete", (a, b) => b.pct - a.pct || a.left - b.left],
+  remaining: ["Achievements left", (a, b) => (a.done - b.done) || a.left - b.left],
+  c100: ["100% time (HLTB)", (a, b) => (a.c100_h ?? 1e9) - (b.c100_h ?? 1e9)],
+  main: ["Story time (HLTB)", (a, b) => (a.main_h ?? 1e9) - (b.main_h ?? 1e9)],
+  played: ["Hours played", (a, b) => b.playtime_h - a.playtime_h],
+  recent: ["Last played", (a, b) => (b.last_played || 0) - (a.last_played || 0)],
+  name: ["Alphabetical", (a, b) => a.name.localeCompare(b.name)],
+  size: ["Size on disk", (a, b) => (b.size || 0) - (a.size || 0)],
+};
+P.TIME_BUCKETS = [["t2", "Under 2 hours", h => h != null && h < 2], ["t5", "2–5 hours", h => h != null && h >= 2 && h < 5],
+  ["t10", "5–10 hours", h => h != null && h >= 5 && h < 10], ["t25", "10–25 hours", h => h != null && h >= 10 && h < 25],
+  ["t25p", "25+ hours", h => h != null && h >= 25], ["tnone", "No estimate", h => h == null]];
+P.PLAY_BUCKETS = [["unplayed", "Never played", g => g.playtime_h === 0], ["lt2", "Under 2 hours", g => g.playtime_h > 0 && g.playtime_h < 2],
+  ["2to10", "2–10 hours", g => g.playtime_h >= 2 && g.playtime_h < 10], ["10to50", "10–50 hours", g => g.playtime_h >= 10 && g.playtime_h < 50],
+  ["50p", "50+ hours", g => g.playtime_h >= 50]];
+P.freshFilters = () => ({ q: "", status: new Set(), diff: new Set(), time: new Set(), genres: new Set(), play: new Set(), ctrl: new Set(),
+  deck: new Set(), inst: new Set(), coll: new Set(), noOnline: false, noAch: false, sort: S.settings.default_sort || "left" });
+P.filterGames = (games, F) => {
+  const q = (F.q || "").trim().toLowerCase();
+  const tb = Object.fromEntries(P.TIME_BUCKETS.map(([k, , fn]) => [k, fn]));
+  const pb = Object.fromEntries(P.PLAY_BUCKETS.map(([k, , fn]) => [k, fn]));
+  return games.filter(g =>
+    (!F.status.size || F.status.has(P.status(g)) || (F.status.has("tracking") && g.tracked)) &&
+    (!F.diff.size || F.diff.has(g.diff)) &&
+    (!F.time.size || [...F.time].some(k => tb[k](g.done ? 0 : g.est_left_h))) &&
+    (!F.genres.size || g.genres.some(x => F.genres.has(x))) &&
+    (!F.play.size || [...F.play].some(k => pb[k](g))) &&
+    (!F.ctrl.size || F.ctrl.has(g.controller)) &&
+    (!F.deck.size || F.deck.has(g.deck)) &&
+    (!F.inst?.size || F.inst.has(g.installed ? "yes" : "no")) &&
+    (!F.coll?.size || [...F.coll].some(id => P.collSets?.[id]?.has(g.appid))) &&
+    (!F.noOnline || !(g.flags_left || {}).online) &&
+    (!q || g.name.toLowerCase().includes(q))
+  ).sort((P.SORTS[F.sort] || P.SORTS.left)[1]);
+};
+P.filterCount = F => F.status.size + F.diff.size + F.time.size + F.genres.size + F.play.size + F.ctrl.size + F.deck.size + (F.inst?.size || 0) + (F.coll?.size || 0) + (F.noOnline ? 1 : 0) + (F.noAch ? 1 : 0);
+P.mins = m => m == null ? "–" : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`;
+/* "12.4 GB" */
+P.bytes = n => !n ? "" : n >= 1e12 ? (n / 1e12).toFixed(2) + " TB" : n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : n >= 1e6 ? Math.round(n / 1e6) + " MB" : Math.round(n / 1e3) + " KB";
+
+/* =================================================================== *
+ *  Shelves (rows of games a look can show; users add their own)
+ * =================================================================== */
+const quickH = () => +S.settings.quick_hours || 5;
+P.SHELVES = {
+  recent: { title: "Recent games", games: (L, H) => H.recent || [] },
+  closest: { title: "Closest to 100%", games: L => L.games.filter(g => !g.done && g.unlocked).sort((a, b) => (b.tracked - a.tracked) || b.pct - a.pct || a.left - b.left) },
+  quick: { title: "Quick wins", games: L => L.games.filter(g => !g.done && g.est_left_h != null && g.est_left_h <= quickH() && ["easy", "moderate"].includes(g.diff)).sort(P.SORTS.left[1]) },
+  suggested: { title: "Suggested for you", games: (L, H) => H.suggestions || [] },
+  tracking: { title: "Tracking", games: L => L.games.filter(g => g.tracked) },
+  easiest: { title: "Easiest remaining", games: L => L.games.filter(g => !g.done && g.rarest_pct != null).sort(P.SORTS.easiest[1]) },
+  unplayed: { title: "Never played", games: L => L.games.filter(g => g.playtime_h === 0).sort(P.SORTS.c100[1]) },
+  perfect: { title: "Perfect games", games: L => L.games.filter(g => g.done).sort((a, b) => b.completed_at - a.completed_at) },
+  deck: { title: "Deck Verified", games: L => L.games.filter(g => g.deck === "verified" && !g.done).sort(P.SORTS.left[1]) },
+  collection: { title: s => s.name, games: (L, H, s) => [...L.games, ...(L.noach || [])].filter(g => P.collSets?.[s.id]?.has(g.appid))
+    .sort((a, b) => (b.last_played || 0) - (a.last_played || 0)) },
+  genre: { title: s => s.genre, games: (L, H, s) => L.games.filter(g => g.genres.includes(s.genre) && !g.done).sort(P.SORTS.left[1]) },
+};
+P.shelfTitle = s => { const d = P.SHELVES[s.type]; return !d ? s.type : typeof d.title === "function" ? d.title(s) : d.title; };
+P.shelfGames = (s, L, H) => (P.SHELVES[s.type]?.games(L, H, s) || []);
+
+/* =================================================================== *
+ *  Actions
+ * =================================================================== */
+P.on = (ev, fn) => (P._ev[ev] = P._ev[ev] || []).push(fn);
+P._ev = {};
+P.emit = (ev, ...a) => (P._ev[ev] || []).forEach(fn => { try { fn(...a); } catch (e) { console.error(e); } });
+
+P.toast = msg => {
+  let box = P.$("#toasts"); if (!box) { box = document.createElement("div"); box.id = "toasts"; document.body.appendChild(box); }
+  const el = document.createElement("div"); el.className = "toast"; el.textContent = msg;
+  box.appendChild(el); setTimeout(() => el.remove(), 3400);
+};
+P.actions = {
+  install(appid, name) { api.open_url(`steam://install/${appid}`); P.toast(`Steam asks where to install ${name || "the game"}`); },
+  uninstall(appid) { api.open_url(`steam://uninstall/${appid}`); },
+  async play(appid, name) { await api.launch(appid); P.toast(`Launching ${name || "game"}…`); P.emit("session", (await api.status()).session); },
+  async track(appid, on) { await api.set_tracked(appid, on); P.invalidate(); P.toast(on ? "Tracking this game" : "Stopped tracking"); P.emit("changed"); },
+  async hide(appid, on) { await api.set_hidden(appid, on); P.invalidate(); if (on) P.toast("Hidden. Unhide it in Settings › Library."); P.emit("changed"); },
+  saveNote: P.debounce((appid, text, working) => api.save_note(appid, text, working), 400),
+  saveAchNote: P.debounce((appid, ach, text) => api.save_ach_note(appid, ach, text), 400),
+  async saveDeadline(d) {
+    const r = await api.save_deadline(d);
+    if (!r.ok) { P.toast(r.message || "Couldn't save that deadline."); return null; }
+    memo.delete("cal"); for (const k of [...memo.keys()]) if (k.startsWith("game:")) memo.delete(k);
+    P.toast("Deadline saved"); return r.deadline;
+  },
+  async removeDeadline(id) {
+    await api.remove_deadline(id);
+    memo.delete("cal"); for (const k of [...memo.keys()]) if (k.startsWith("game:")) memo.delete(k);
+  },
+  async setSet(appid, gid, mode) { await api.set_set(appid, gid, mode); P.invalidate(); P.emit("changed"); },
+  async setOnline(appid, mode) { await api.set_online(appid, mode); P.invalidate(); P.emit("changed"); },
+  savePlan: P.debounce((appid, order) => api.save_plan(appid, order), 300),
+  async setGoal(appid, apis) { const st = await api.set_session_goal(appid, apis); P.emit("session", st); P.toast(apis.length ? `Session goal: ${P.plural(apis.length, "achievement")}` : "Session goal cleared"); },
+  async pin(appid, ach, on) { await api.set_pin(appid, ach, on); S.home = null; P.toast(on ? "Pinned to Home" : "Unpinned"); },
+  async clearDonePins() { const r = await api.clear_done_pins(); S.home = null; return r; },
+  async addGoal(goal) { await api.add_goal(goal); S.home = null; P.toast("Goal added"); },
+  async removeGoal(id) { await api.remove_goal(id); S.home = null; },
+  async refresh(full = false) {
+    const r = await api.refresh(full);
+    if (!r.ok) P.toast(r.message || "Couldn't start refresh"); else { wasRunning = true; P.toast("Refreshing from Steam…"); }
+  },
+  async refreshArt() {
+    const r = await api.refresh_art();
+    if (!r.ok) P.toast(r.message || "Couldn't start"); else { wasRunning = true; P.toast("Updating art…"); }
+  },
+  async endSession() { P.emit("session", await api.end_session()); },
+  async clearSession() { await api.clear_session(); P.emit("session", null); },
+  openUrl: url => api.open_url(url),
+};
+/* settings: patch is merged into state immediately and saved (debounced) */
+const pending = {};
+const deepSet = (obj, path, v) => { const ks = path.split("."); let o = obj; ks.slice(0, -1).forEach(k => o = o[k] = o[k] || {}); o[ks.at(-1)] = v; };
+const flush = P.debounce(async () => {
+  const patch = JSON.parse(JSON.stringify(pending)); Object.keys(pending).forEach(k => delete pending[k]);
+  const res = await api.save_settings(patch);
+  await loadBootstrap(); P.invalidate();
+  P.toast(res.identity_changed ? "Saved. Refresh to load this profile." : "Saved");
+  P.emit("settings");
+}, 450);
+P.setSetting = (path, v) => { deepSet(pending, path, v); deepSet(S.settings, path, v); flush(); };
+P.saveNow = async patch => { await api.save_settings(patch); await loadBootstrap(); P.invalidate(); P.emit("settings"); };
+
+/* =================================================================== *
+ *  Looks
+ * =================================================================== */
+P.LOOKS = [
+  { id: "shelf", name: "Shelf", inspired: "Steam library", popup: "steam", ready: true,
+    blurb: "Game list on the left, shelves of tall covers, game pages with big hero art." },
+  { id: "couch", name: "Couch", inspired: "Steam Big Picture / Deck", popup: "steam", ready: false, blurb: "Large tiles made for the couch and a controller." },
+  { id: "spotlight", name: "Spotlight", inspired: "PS5 home", popup: "ps5", ready: false, blurb: "A row of square tiles; the selected game fills the screen." },
+  { id: "dashboard", name: "Dashboard", inspired: "Xbox Series home", popup: "xseries", ready: false, blurb: "Big hero up top, rows of tiles below." },
+  { id: "crossbar", name: "Crossbar", inspired: "PS3 XMB", popup: "ps3", ready: false, blurb: "Categories across, items down, a wave that changes with the month." },
+  { id: "tiles", name: "Tiles", inspired: "Xbox One (2015)", popup: "xone", ready: false, blurb: "Guide column on the left, hero and recent tiles." },
+  { id: "channels", name: "Channels", inspired: "Xbox 360 NXE", popup: "x360", ready: false, blurb: "Stacked channels of tilted tiles." },
+  { id: "blades", name: "Blades", inspired: "Xbox 360 Blades", popup: "x360", ready: false, blurb: "Coloured blades you slide between." },
+];
+P.POPUPS = [
+  ["steam", "Steam", "Dark toast, bottom right"], ["ps5", "PS5", "Rounded bar, top right"], ["ps4", "PS4", "Black box, top left"],
+  ["ps3", "PS3", "Glass box, top right"], ["xseries", "Xbox Series", "Pill with spinning disc, bottom"],
+  ["xone", "Xbox One", "Circle that opens into a bar, bottom"], ["x360", "Xbox 360", "Grey pill with ring, bottom"]];
+P.popupTiers = style => style.startsWith("ps") ? [["bronze", "Bronze"], ["silver", "Silver"], ["gold", "Gold"], ["platinum", "Platinum"]]
+  : [["normal", "Normal"], ["rare", "Rare"], ["complete", "Completed"]];
+P.lookById = id => P.LOOKS.find(l => l.id === id);
+/* choose a look: also switches the popup style to the look's own (users can change it after) */
+P.setLook = async id => {
+  const L = P.lookById(id); if (!L || !L.ready) return;
+  await api.save_settings({ look: id, notify: { style: L.popup } });
+  location.hash = "";
+  location.reload();
+};
+let LOOK = null;
+P.registerLook = look => { LOOK = look; };
+function loadLook(id) {
+  return new Promise((res, rej) => {
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = `looks/${id}/look.css`; document.head.appendChild(css);
+    const js = document.createElement("script"); js.src = `looks/${id}/look.js`; js.onload = res; js.onerror = rej; document.body.appendChild(js);
+  });
+}
+
+/* =================================================================== *
+ *  Router: #/home, #/library, #/wishlist, #/stats, #/friends,
+ *          #/settings/<section>, #/game/<appid>, #/connect
+ * =================================================================== */
+P.route = { name: "home", arg: "" };
+P.go = path => { const h = "#/" + path; if (location.hash === h) onRoute(); else location.hash = h; };
+function parse() {
+  const [name, ...rest] = (location.hash.replace(/^#\/?/, "") || "home").split("/");
+  return { name: name || "home", arg: decodeURIComponent(rest.join("/")) };
+}
+/* Instant Back/Forward: pages you leave are kept (their DOM and scroll position) for a few minutes,
+   and Back/Forward puts them straight back instead of rebuilding them. A look opts in with
+   save() / restore(). A normal click always builds the page fresh. */
+const pageCache = new Map();   // hash -> { saved, t }
+const PAGE_TTL = 10 * MIN, PAGE_MAX = 8;
+const trail = []; let trailAt = -1;
+function navKind(hash) {
+  if (trailAt > 0 && trail[trailAt - 1] === hash) { trailAt--; return "back"; }
+  if (trailAt < trail.length - 1 && trail[trailAt + 1] === hash) { trailAt++; return "forward"; }
+  if (trail[trailAt] === hash) return "same";
+  trail.splice(trailAt + 1); trail.push(hash); trailAt = trail.length - 1;
+  return "new";
+}
+let shownHash = null;
+async function onRoute() {
+  const hash = location.hash || "#/home";
+  const kind = navKind(hash);
+  if (shownHash && shownHash !== hash && P.route.name === "home") P.saveSnapshot();
+  if (shownHash && shownHash !== hash && LOOK?.save) {
+    try { pageCache.set(shownHash, { saved: LOOK.save(), t: Date.now() }); } catch (e) { console.error(e); }
+    while (pageCache.size > PAGE_MAX) pageCache.delete(pageCache.keys().next().value);
+  }
+  shownHash = hash;
+  P.route = parse();
+  if (!S.settings.key_set && !S.has_data && !["settings", "connect"].includes(P.route.name)) P.route = { name: "connect", arg: "" };
+  const kept = pageCache.get(hash);
+  pageCache.delete(hash);
+  P.nav = { back: trailAt > 0, forward: trailAt < trail.length - 1 };
+  P.emit("nav", P.nav);
+  if (!["connect"].includes(P.route.name)) try { localStorage.setItem("popped.lastPage", hash); } catch (e) { /* ignore */ }
+  try {
+    if (kept && (kind === "back" || kind === "forward") && Date.now() - kept.t < PAGE_TTL && LOOK.restore) await LOOK.restore(P.route, kept.saved);
+    else await LOOK.render(P.route);
+  } catch (e) { console.error(e); P.toast("Something went wrong drawing this page"); }
+}
+P.nav = { back: false, forward: false };
+P.back = () => { if (P.nav.back) history.back(); };
+P.forward = () => { if (P.nav.forward) history.forward(); };
+window.addEventListener("hashchange", onRoute);
+P.rerender = () => { shownHash = null; return onRoute(); };   // redraw the current page fresh (no cache)
+
+P.invalidate = () => { S.lib = null; S.home = null; memo.clear(); pageCache.clear(); };
+
+/* Links that Popped can show itself: Steam guides and discussion threads (in-app reader) and store
+   pages (in-app store page). steam:// links (Buy, Wishlist, Install...) are never mapped: those
+   always go to the Steam app. */
+P.readHref = (url, page = 1) => {
+  const u = String(url || "");
+  return /^https?:\/\/steamcommunity\.com\/(sharedfiles\/filedetails\/?\?(.*&)?id=\d+|app\/\d+\/discussions\/\d+\/\d+)/.test(u)
+    ? `#/read/${page}/${encodeURIComponent(u.replace(/^http:/, "https:"))}` : null;
+};
+P.inAppHref = url => {
+  const u = String(url || "");
+  const store = /^https?:\/\/store\.steampowered\.com\/app\/(\d+)/.exec(u);
+  return store ? `#/app/${store[1]}` : P.readHref(u);
+};
+/* links → in-app page when possible, otherwise the system browser / Steam */
+document.addEventListener("click", e => {
+  const a = e.target.closest("a[href]");
+  const href = a?.getAttribute("href") || "";
+  if (!a || !/^(https?|steam):/.test(href)) return;
+  e.preventDefault();
+  const inApp = !e.ctrlKey && !e.shiftKey && P.inAppHref(href);
+  if (inApp) location.hash = inApp; else api.open_url(a.href);
+});
+
+/* =================================================================== *
+ *  Navigation input: mouse side buttons, Alt+arrows, keyboard shortcuts
+ * =================================================================== */
+const typing = e => e.target.closest?.("input, textarea, select, [contenteditable]");
+document.addEventListener("mouseup", e => {
+  if (window.POPPED_NO_BOOT) return;
+  if (e.button === 3) { e.preventDefault(); P.back(); }
+  if (e.button === 4) { e.preventDefault(); P.forward(); }
+});
+P.TABS = ["home", "store", "library", "wishlist", "stats", "friends"];
+P.SHORTCUTS = [["Ctrl+K", "Search everything"], ["/", "Search this page (or everything)"], ["1 – 6", "Home, Store, Library, Wishlist, Stats, Friends"],
+  ["Alt+← / Alt+→", "Back / Forward (mouse side buttons too)"], ["F5", "Refresh from Steam"], ["Esc", "Close a menu or panel"], ["?", "This list"]];
+document.addEventListener("keydown", e => {
+  if (window.POPPED_NO_BOOT) return;   // the companion has its own keys
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); P.openSearch(); return; }
+  if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); P.back(); return; }
+  if (e.altKey && e.key === "ArrowRight") { e.preventDefault(); P.forward(); return; }
+  if (e.key === "F5") { e.preventDefault(); if (S.has_data) P.actions.refresh(false); return; }
+  if (e.key === "Escape" && document.querySelector(".pc-vid")) { e.preventDefault(); P.closeVideo(); return; }
+  if (e.key === "Escape" && document.querySelector(".pc-overlay")) { e.preventDefault(); closeOverlay(); return; }
+  if (typing(e) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector(".pc-overlay")) return;
+  if (/^[1-6]$/.test(e.key)) { e.preventDefault(); P.go(P.TABS[+e.key - 1]); return; }
+  if (e.key === "/") {
+    e.preventDefault();
+    const own = LOOK?.pageSearch?.();       // the look's search box for this page, if it has one
+    if (own) { own.focus(); own.select?.(); } else P.openSearch();
+    return;
+  }
+  if (e.key === "?") { e.preventDefault(); P.showShortcuts(); }
+});
+
+/* overlays (search, shortcuts): shared logic; each look styles .pc-overlay / .pc-search */
+function closeOverlay() { document.querySelector(".pc-overlay")?.remove(); }
+function overlay(inner, cls = "") {
+  closeOverlay();
+  const el = document.createElement("div");
+  el.className = `pc-overlay ${cls}`;
+  el.innerHTML = `<div class="pc-ov-box" role="dialog">${inner}</div>`;
+  el.addEventListener("mousedown", e => { if (e.target === el) closeOverlay(); });
+  document.body.appendChild(el);
+  return el;
+}
+P.closeOverlay = closeOverlay;
+P.askClose = () => {
+  const ov = overlay(`<div class="pc-ask"><h3>Keep Popped running?</h3>
+    <p>Popped can stay in the notification area (the tray, next to the clock), so popups, alerts and play tracking keep working while the window is closed. Click its icon to open it again.</p>
+    <p class="pc-ask-dim">Popped remembers your choice. You can change it any time in Settings › Look &amp; window.</p>
+    <div class="pc-ask-b"><button class="pc-ask-q">Quit Popped</button><button class="pc-ask-t">Keep running in the tray</button></div></div>`, "pc-ask-ov");
+  ov.querySelector(".pc-ask-t").onclick = () => { closeOverlay(); S.settings.close_action = "tray"; api.close_choice("tray", true); };
+  ov.querySelector(".pc-ask-q").onclick = () => { closeOverlay(); S.settings.close_action = "quit"; api.close_choice("quit", true); };
+};
+P.overlay = overlay;
+
+/* Achievement progress from Steam's stats (e.g. 342 / 500) */
+const progNum = n => Number.isInteger(n) ? n.toLocaleString("en-US") : n.toLocaleString("en-US", { maximumFractionDigits: 1 });
+P.progText = p => p ? `${progNum(p.cur)} / ${progNum(p.max)}` : "";
+P.progPct = p => p && p.max ? Math.max(0, Math.min(100, p.cur / p.max * 100)) : 0;
+
+/* Video guides: YouTube's own embedded player (youtube-nocookie.com), on a layer above everything,
+   so it can open from the achievement drawer without closing it. Esc or the backdrop closes it. */
+const YT_OK = /^[A-Za-z0-9_-]{11}$/;
+P.ytEmbed = id => YT_OK.test(id || "") ? `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1" title="YouTube video player"
+  allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>` : "";
+P.ytWatch = id => `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`;
+P.closeVideo = () => document.querySelector(".pc-vid")?.remove();
+window.addEventListener("hashchange", () => P.closeVideo());   // Back / Forward while a video plays
+P.playVideo = (v, list = []) => {
+  if (!v || !YT_OK.test(v.id || "")) return;
+  P.closeVideo();
+  const others = list.filter(x => x.id !== v.id).slice(0, 8);
+  const el = document.createElement("div");
+  el.className = "pc-vid";
+  el.innerHTML = `<div class="pc-vid-box" role="dialog">
+    <div class="pc-vid-main"><div class="pc-vid-frame">${P.ytEmbed(v.id)}</div>
+      <div class="pc-vid-bar"><div><b>${P.esc(v.title || "")}</b><span>${P.esc([v.channel, v.views && v.views + (/view/i.test(v.views) ? "" : " views"), v.age].filter(Boolean).join(" · "))}</span></div>
+        <a class="pc-vid-yt" href="${P.esc(P.ytWatch(v.id))}">Open on YouTube</a><button class="pc-vid-x" title="Close (Esc)">✕</button></div></div>
+    ${others.length ? `<div class="pc-vid-list">${others.map(x => `<button data-v="${P.esc(x.id)}"><img src="${P.esc(x.thumb)}" alt="" loading="lazy"><em>${P.esc(x.length || "")}</em>
+      <div><b>${P.esc(x.title)}</b><span>${P.esc(x.channel || "")}</span></div></button>`).join("")}</div>` : ""}</div>`;
+  el.addEventListener("mousedown", e => { if (e.target === el) P.closeVideo(); });
+  el.querySelector(".pc-vid-x").onclick = P.closeVideo;
+  el.querySelectorAll("[data-v]").forEach(b => b.onclick = () => P.playVideo(list.find(x => x.id === b.dataset.v), list));
+  document.body.appendChild(el);
+};
+/* A list of video rows (thumbnail, length, title, channel); clicking one plays it */
+P.videoRows = (items, cls = "pc-vrow") => items.map(x => `<button class="${cls}" data-play="${P.esc(x.id)}"><span class="pc-vthumb"><img src="${P.esc(x.thumb)}" alt="" loading="lazy"><em>${P.esc(x.length || "")}</em></span>
+  <span class="pc-vtxt"><b>${P.esc(x.title)}</b><span>${P.esc([x.channel, x.views && x.views + (/view/i.test(x.views) ? "" : " views"), x.age].filter(Boolean).join(" · "))}</span></span></button>`).join("");
+P.wireVideoRows = (root, items) => root.querySelectorAll("[data-play]").forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); P.playVideo(items.find(x => x.id === b.dataset.play), items); });
+P.showShortcuts = () => overlay(`<h3>Keyboard shortcuts</h3><dl class="pc-keys">${P.SHORTCUTS.map(([k, d]) => `<dt><kbd>${P.esc(k)}</kbd></dt><dd>${P.esc(d)}</dd>`).join("")}</dl>`, "pc-keys-ov");
+
+/* Global search (Ctrl+K): your games, friends, pages and settings instantly, the store as you type */
+const PAGE_LINKS = [["challenges", "Friend challenges"], ["calendar", "Calendar & deadlines"], ["settings/companion", "In-game companion"], ["next", "What should I hunt next?"], ["me", "Your profile"], ["me/sessions", "Play sessions"], ["me/screenshots", "Screenshots"], ["me/history", "Achievement history"], ["me/year", "Year in review"], ["me/badges", "Badges"], ["home", "Home"], ["store", "Store"], ["library", "Library"], ["wishlist", "Wishlist"], ["stats", "Stats"], ["friends", "Friends"], ["settings", "Settings"]];
+P.openSearch = async () => {
+  const el = overlay(`<div class="pc-search"><input class="pc-search-q" placeholder="Search your games, friends, the store and settings" spellcheck="false" autocomplete="off">
+    <div class="pc-search-r"></div><div class="pc-search-f"><span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div></div>`, "pc-search-ov");
+  const q = el.querySelector(".pc-search-q"), box = el.querySelector(".pc-search-r");
+  q.focus();
+  const [lib, fr] = await Promise.all([S.has_data ? P.data.lib().catch(() => null) : null, P.data.friendsList().catch(() => null)]);
+  const settings = P.settingsModel().flatMap(sec => [{ t: sec.title, h: `#/settings/${sec.id}`, sub: "Settings" },
+    ...sec.rows.filter(r => r.label && r.type !== "head").map(r => ({ t: r.label, h: `#/settings/${sec.id}`, sub: `Settings › ${sec.title}` }))]);
+  let items = [], sel = 0, storeItems = [], storeQ = "";
+  const norm = x => (x || "").toLowerCase();
+  const score = (name, term) => { const n = norm(name); const i = n.indexOf(term); return i < 0 ? -1 : (i === 0 ? 3 : n[i - 1] === " " ? 2 : 1); };
+  const pick = (list, term, n) => list.map(x => [score(x.t, term), x]).filter(([sc]) => sc >= 0).sort((a, b) => b[0] - a[0]).slice(0, n).map(([, x]) => x);
+  const draw = () => {
+    const term = norm(q.value.trim());
+    const groups = [];
+    if (!term) {
+      const recent = (lib?.games || []).filter(g => g.last_played).sort((a, b) => b.last_played - a.last_played).slice(0, 6);
+      groups.push(["Recently played", recent.map(g => ({ t: g.name, h: `#/game/${g.appid}`, sub: `${g.unlocked}/${g.total_ach} achievements`, g }))]);
+      groups.push(["Go to", PAGE_LINKS.map(([k, l]) => ({ t: l, h: `#/${k}`, sub: "Page" }))]);
+    } else {
+      groups.push(["Your games", pick((lib?.games || []).map(g => ({ t: g.name, h: `#/game/${g.appid}`, sub: `${g.unlocked}/${g.total_ach} achievements · ${P.DIFF[g.diff] || ""}`, g })), term, 7)]);
+      groups.push(["Friends", pick((fr?.friends || []).map(f => ({ t: f.name, h: `#/friend/${f.steamid}`, sub: P.presence(f), img: f.avatar })), term, 4)]);
+      groups.push(["Pages", pick(PAGE_LINKS.map(([k, l]) => ({ t: l, h: `#/${k}`, sub: "Page" })), term, 3)]);
+      groups.push(["Settings", pick(settings, term, 4)]);
+      groups.push([storeQ === term ? "Store" : "Store (searching…)", storeItems.map(x => ({ t: x.name, h: `#/app/${x.appid}`, sub: x.price || "Store", img: x.tiny }))]);
+      const raw = q.value.trim();
+      groups.push(["", [{ t: `Search the store for “${raw}”`, h: `#/store/search/${encodeURIComponent(raw)}`, sub: "Store search" },
+        ...(/steamcommunity\.com\/(id|profiles)\/|^7656\d{13}$/.test(raw)
+          ? [{ t: `Look up Steam profile “${raw}”`, h: `#/player/${encodeURIComponent(raw)}`, sub: "Any public profile" }] : [])]]);
+    }
+    items = groups.flatMap(([, l]) => l);
+    sel = Math.min(sel, Math.max(0, items.length - 1));
+    let i = 0;
+    box.innerHTML = groups.filter(([, l]) => l.length).map(([title, l]) => `${title ? `<div class="pc-search-h">${P.esc(title)}</div>` : ""}${l.map(x => {
+      const k = i++;
+      const ico = x.g ? P.img(x.g, "icon", { cls: "pc-search-ico", fallback: "letter" }) : x.img ? `<img class="pc-search-ico" src="${P.esc(P.cached(x.img))}" alt="">` : `<span class="pc-search-ico"></span>`;
+      return `<a class="pc-search-i ${k === sel ? "on" : ""}" data-k="${k}" href="${P.esc(x.h)}">${ico}<b>${P.esc(x.t)}</b><span>${P.esc(x.sub || "")}</span></a>`;
+    }).join("")}`).join("") || `<div class="pc-search-none">Nothing found.</div>`;
+    box.querySelectorAll("[data-k]").forEach(a => {
+      a.onmousemove = () => { if (sel !== +a.dataset.k) { sel = +a.dataset.k; mark(); } };
+      a.onclick = () => closeOverlay();
+    });
+  };
+  const mark = () => box.querySelectorAll("[data-k]").forEach(a => a.classList.toggle("on", +a.dataset.k === sel));
+  const askStore = P.debounce(async term => {
+    if (!term || term.length < 2) return;
+    const r = await P.data.storeSearch(term).catch(() => null);
+    if (norm(q.value.trim()) !== term) return;
+    storeItems = (r?.items || []).slice(0, 5); storeQ = term; draw();
+  }, 220);
+  q.oninput = () => { sel = 0; storeItems = []; storeQ = ""; draw(); askStore(norm(q.value.trim())); };
+  q.onkeydown = e => {
+    if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(items.length - 1, sel + 1); mark(); box.querySelector(".on")?.scrollIntoView({ block: "nearest" }); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); mark(); box.querySelector(".on")?.scrollIntoView({ block: "nearest" }); }
+    else if (e.key === "Enter") { e.preventDefault(); const it = items[sel]; if (it) { closeOverlay(); location.hash = it.h; } }
+  };
+  draw();
+};
+
+/* =================================================================== *
+ *  Polling: refresh progress, live session, browser-mode popups
+ * =================================================================== */
+let wasRunning = false, lastLibAt = null, lastDownloading = new Set(), prevDl = [];
+async function poll() {
+  try {
+    const st = await api.status();
+    P.emit("status", st);
+    const active = new Set((st.downloads || []).filter(d => d.state === "downloading").map(d => d.appid));
+    for (const id of lastDownloading) if (!active.has(id) && !(st.downloads || []).some(d => d.appid === id && d.state !== "update"))
+      P.toast(`${(prevDl.find(d => d.appid === id) || {}).name || "A download"} is ready to play`);
+    lastDownloading = active; prevDl = st.downloads || [];
+    if (wasRunning && !st.refresh.running) {
+      await loadBootstrap(); P.invalidate();
+      if (!st.refresh.error) { P.toast("Library updated"); onRoute(); }
+      P.emit("refreshed", st.refresh);
+    }
+    wasRunning = st.refresh.running;
+    // the library is saved early in a refresh (before store/HLTB lookups): show it right away
+    const libAt = st.refresh.lib_at || 0;
+    if (lastLibAt === null) lastLibAt = libAt;          // first poll: just remember where we are
+    else if (libAt && libAt !== lastLibAt) {
+      // only the first save matters (an empty app gets its library); later saves (genres, times) show
+      // when the refresh ends, so pages keep using the data they already have and open instantly
+      lastLibAt = libAt;
+      if (!S.has_data) { await loadBootstrap(); P.invalidate(); P.emit("refreshed", st.refresh); onRoute(); }
+    }
+    P.emit("session", st.session);
+    if (!P.IS_APP) (await api._notifications()).forEach(showOverlayInPage);
+  } catch (e) { /* backend restarting */ }
+  setTimeout(poll, wasRunning ? 900 : 2500);
+}
+/* browser mode: show popups in an iframe over the page */
+let frameQ = [], frameBusy = false;
+function showOverlayInPage(p) { frameQ.push(p); pumpFrame(); }
+function pumpFrame() {
+  if (frameBusy || !frameQ.length) return;
+  let f = P.$("#overlayFrame");
+  if (!f) { f = document.createElement("iframe"); f.id = "overlayFrame"; f.src = "overlay.html"; f.setAttribute("allowtransparency", "true"); document.body.appendChild(f); f.onload = () => { f.dataset.ready = 1; pumpFrame(); }; return; }
+  if (!f.dataset.ready) return;
+  frameBusy = true; f.contentWindow.postMessage({ type: "popped-show", payload: frameQ.shift() }, "*");
+}
+window.addEventListener("message", e => { if (e.data?.type === "popped-done") { frameBusy = false; pumpFrame(); } });
+
+/* =================================================================== *
+ *  Trailer player: Steam trailers are static, segmented MPEG-DASH (separate
+ *  H.264 video and AAC audio, numbered ~3 s chunks). This plays them with the
+ *  browser's own Media Source Extensions; no third-party player is bundled.
+ *  P.playDash(videoEl, mpdUrl) -> stop()
+ * =================================================================== */
+P.playDash = (video, mpdUrl, { maxHeight = 1080, ahead = 24 } = {}) => {
+  let stopped = false, ms = null, url = null;
+  const stop = () => {
+    stopped = true;
+    try { video.pause(); video.removeAttribute("src"); video.load(); } catch (e) { /* gone */ }
+    if (url) URL.revokeObjectURL(url);
+  };
+  if (!window.MediaSource || !mpdUrl) return stop;
+  const secs = iso => { const m = /PT(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?/.exec(iso || "") || [];
+    return (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0); };
+  (async () => {
+    const xml = new DOMParser().parseFromString(await (await fetch(mpdUrl)).text(), "application/xml");
+    const mpd = xml.querySelector("MPD"), duration = secs(mpd.getAttribute("mediaPresentationDuration"));
+    const base = mpdUrl.split("?")[0].replace(/[^/]*$/, "");
+    const pick = type => {
+      const set = [...xml.querySelectorAll("AdaptationSet")].find(a => a.getAttribute("contentType") === type
+        || (a.querySelector("Representation")?.getAttribute("mimeType") || "").startsWith(type));
+      if (!set) return null;
+      const reps = [...set.querySelectorAll("Representation")].filter(r => MediaSource.isTypeSupported(`${r.getAttribute("mimeType")}; codecs="${r.getAttribute("codecs")}"`));
+      const ok = reps.filter(r => type !== "video" || +r.getAttribute("height") <= maxHeight);
+      const rep = (ok.length ? ok : reps).sort((a, b) => +b.getAttribute("bandwidth") - +a.getAttribute("bandwidth"))[0];
+      if (!rep) return null;
+      const tpl = rep.querySelector("SegmentTemplate") || set.querySelector("SegmentTemplate");
+      const fill = s => s.replace(/\$RepresentationID\$/g, rep.getAttribute("id"))
+        .replace(/\$Number(?:%0(\d+)d)?\$/g, (_, w) => "{n" + (w || 0) + "}");
+      const ts = +tpl.getAttribute("timescale") || 1, segDur = +tpl.getAttribute("duration") / ts;
+      return { mime: `${rep.getAttribute("mimeType")}; codecs="${rep.getAttribute("codecs")}"`, init: base + fill(tpl.getAttribute("initialization")),
+        media: base + fill(tpl.getAttribute("media")), start: +(tpl.getAttribute("startNumber") || 1), segDur, count: Math.ceil(duration / segDur - 1e-6) };
+    };
+    const tracks = [pick("video"), pick("audio")].filter(Boolean);
+    if (!tracks.length || stopped) return;
+    ms = new MediaSource();
+    url = URL.createObjectURL(ms); video.src = url;
+    await new Promise(r => ms.addEventListener("sourceopen", r, { once: true }));
+    if (stopped) return;
+    ms.duration = duration;
+    const segUrl = (t, i) => t.media.replace(/\{n(\d+)\}/, (_, w) => String(t.start + i).padStart(+w, "0"));
+    const append = (sb, buf) => new Promise((res, rej) => { sb.addEventListener("updateend", res, { once: true }); sb.addEventListener("error", rej, { once: true }); sb.appendBuffer(buf); });
+    const runs = tracks.map(async t => {
+      const sb = ms.addSourceBuffer(t.mime);
+      await append(sb, await (await fetch(t.init)).arrayBuffer());
+      t.next = 0;
+      video.addEventListener("seeking", () => { t.next = Math.max(0, Math.min(t.count - 1, Math.floor(video.currentTime / t.segDur))); t.wake?.(); });
+      while (!stopped) {
+        if (t.next >= t.count) {
+          if (tracks.every(x => x.next >= x.count) && ms.readyState === "open" && ![...ms.sourceBuffers].some(b => b.updating)) {
+            try { ms.endOfStream(); } catch (e) { /* already ended */ }
+          }
+          await new Promise(r => { t.wake = r; }); continue;   // done; a seek back may wake it
+        }
+        const have = [...Array(sb.buffered.length).keys()].some(k => sb.buffered.start(k) <= t.next * t.segDur + .1 && sb.buffered.end(k) >= (t.next + 1) * t.segDur - .1);
+        if (have) { t.next++; continue; }
+        if (t.next * t.segDur - video.currentTime > ahead) { await new Promise(r => { t.wake = r; setTimeout(r, 1000); }); continue; }
+        const buf = await (await fetch(segUrl(t, t.next))).arrayBuffer();
+        if (stopped) return;
+        await append(sb, buf);
+        t.next++;
+      }
+    });
+    video.addEventListener("timeupdate", () => tracks.forEach(t => t.wake?.()));
+    await Promise.all(runs.map(p => p.catch(() => {})));
+  })().catch(e => console.warn("trailer:", e));
+  return stop;
+};
+
+/* =================================================================== *
+ *  Menu sounds (off by default; each look supplies its own palette)
+ *  palette: { select: [[freqHz, startS, durS, type, gain], ...], move: [...], back: [...] }
+ * =================================================================== */
+let ac = null;
+P.sound = name => {
+  if (!S.settings.nav_sounds || !LOOK?.sounds?.[name]) return;
+  try {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const t0 = ac.currentTime + 0.005;
+    LOOK.sounds[name].forEach(([f, at, dur, type = "sine", gain = 0.06]) => {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = type; o.frequency.value = f; o.connect(g); g.connect(ac.destination);
+      g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(gain, t0 + at + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
+      o.start(t0 + at); o.stop(t0 + at + dur + 0.02);
+    });
+  } catch (e) { /* no audio */ }
+};
+document.addEventListener("click", e => { if (e.target.closest("button, a, [data-snd], [data-appid]")) P.sound("select"); }, true);
+
+/* =================================================================== *
+ *  Settings model. Each look draws these with its own controls.
+ *  Row types: text, secret, select, toggle, number, range, buttons, custom
+ * =================================================================== */
+/* Settings, grouped like a client's settings: General, Hunting, While you play, Friends & alerts, Data.
+   Each section can split its rows with { type: "head" } subheadings. Old section ids still open
+   (P.SETTINGS_ALIAS). Each look draws this its own way. */
+P.SETTINGS_ALIAS = { accounts: "account", hide: "library", pace: "difficulty", tray: "look" };
+P.settingsModel = () => {
+  const s = S.settings, n = s.notify || {}, pace = S.pace || {}, al = s.alerts || {}, dc = s.discord || {}, cp = s.companion || {};
+  const pct = v => Math.round(v * 100) + "%", x = v => "×" + (+v).toFixed(2), raw = v => (+v).toFixed(1);
+  const head = label => ({ type: "head", label });
+  return [
+    /* ---------------- General ---------------- */
+    { id: "account", group: "General", title: "Steam account", rows: [
+      { type: "text", path: "user", label: "Steam profile", sub: "Your profile link, custom URL name or SteamID64", value: s.user, placeholder: "steamcommunity.com/id/yourname" },
+      { type: "secret", path: "key", label: "Steam Web API key", sub: `Free at <a href="https://steamcommunity.com/dev/apikey">steamcommunity.com/dev/apikey</a>. Stored only on this PC.`, set: s.key_set },
+      { type: "select", path: "store_region", label: "Store region", sub: "For prices in the store and on your wishlist", value: s.store_region,
+        options: [["nl", "Netherlands (€)"], ["de", "Germany (€)"], ["be", "Belgium (€)"], ["fr", "France (€)"], ["gb", "United Kingdom (£)"], ["us", "United States ($)"], ["ca", "Canada ($)"], ["au", "Australia ($)"], ["pl", "Poland (zł)"], ["se", "Sweden (kr)"]] },
+      head("Other accounts"),
+      { type: "custom", id: "accountList", label: "Accounts on this PC", sub: "Each keeps its own library, notes and settings. Switching restarts Popped." },
+      { type: "custom", id: "accountAdd", label: "Add an account", sub: "Profile link, custom URL name or SteamID64. Their game details must be public. Your API key is reused." },
+    ] },
+    { id: "look", group: "General", title: "Look & window", rows: [
+      { type: "custom", id: "lookPicker", label: "Look", sub: "Each look is a complete layout. Switching reloads the window." },
+      { type: "toggle", path: "nav_sounds", label: "Menu sounds", sub: "Clicks and chimes in the look's own style", value: !!s.nav_sounds },
+      ...(P.IS_APP ? [{ type: "toggle", path: "native_titlebar", label: "Use the Windows title bar", sub: "Instead of the look's own. Takes effect the next time Popped starts.", value: !!s.native_titlebar }] : []),
+      { type: "custom", id: "appIcon", label: "App icon", sub: "Window, taskbar, tray, notifications and shortcuts. Use your own .ico or .png (square, up to 2 MB); it's only used on this PC." },
+      ...(P.IS_APP ? [{ type: "custom", id: "shortcuts", label: "Shortcuts", sub: "Popped on your desktop and in the Start menu" }] : []),
+      head("Starting and closing"),
+      { type: "select", path: "start_page", label: "When Popped opens", value: s.start_page || "home",
+        options: [["home", "Show Home"], ["last", "Show the page I was last on"]] },
+      { type: "select", path: "close_action", label: "When you close the window", sub: "In the tray, popups, alerts and play tracking keep working",
+        value: s.close_action || "ask", options: [["ask", "Ask me"], ["tray", "Keep running in the tray"], ["quit", "Quit Popped"]] },
+      { type: "custom", id: "startup", label: "Start with Windows", sub: "Hidden in the tray, so popups and alerts work right away" },
+    ] },
+    { id: "home", group: "General", title: "Home", rows: [
+      { type: "select", path: "home_feed", label: "Feed", sub: "Game news, or patch notes for games you played in the last 30 days and games you track", value: s.home_feed || "news",
+        options: [["news", "News"], ["changelogs", "Patch notes"]] },
+      { type: "custom", id: "newsSources", label: "News sources", sub: "Only headlines, a short excerpt and a link are shown" },
+    ] },
+
+    /* ---------------- Hunting ---------------- */
+    { id: "library", group: "Hunting", title: "Library", rows: [
+      { type: "select", path: "default_sort", label: "Sort games by", value: s.default_sort, options: Object.entries(P.SORTS).map(([k, [l]]) => [k, l]) },
+      { type: "toggle", path: "hide_spoilers", label: "Hide spoilers", sub: "Blur hidden achievements until you hover them or press Reveal", value: s.hide_spoilers !== false },
+      head("Online achievements"),
+      { type: "toggle", path: "skip_online", label: "Skip online achievements", sub: "Online and multiplayer achievements (guessed) leave your hunt plan, checklist and difficulty. Change it per game on its page. Online-only games always count them.", value: !!s.skip_online },
+      head("Hide games"),
+      { type: "number", path: "hide_min_ach", label: "Fewer achievements than", sub: "0 shows every game", value: s.hide_min_ach, min: 0, max: 500, step: 1 },
+      { type: "toggle", path: "hide_online_heavy", label: "Mostly online games", sub: "30% or more of the achievements look online or multiplayer (guessed)", value: s.hide_online_heavy },
+      { type: "custom", id: "hiddenGames", label: "Games you hid" },
+    ] },
+    { id: "difficulty", group: "Hunting", title: "Difficulty & time", lead: "Difficulty comes from the rarest achievement you still need.", rows: [
+      { type: "number", path: "diff.easy", label: "Easy", sub: "That achievement is owned by at least this % of players", value: s.diff.easy, min: 0, max: 100, step: .5 },
+      { type: "number", path: "diff.moderate", label: "Moderate", sub: "% of players", value: s.diff.moderate, min: 0, max: 100, step: .5 },
+      { type: "number", path: "diff.hard", label: "Hard", sub: "% of players. Anything rarer is Brutal.", value: s.diff.hard, min: 0, max: 100, step: .1 },
+      { type: "number", path: "quick_hours", label: "Quick win", sub: "Hours left that count as a quick win", value: s.quick_hours, min: .5, max: 100, step: .5 },
+      head("Your pace"),
+      { type: "select", path: "pace.mode", label: "HowLongToBeat times", value: s.pace.mode, options: [["manual", "Use my factor"], ["auto", "Learn from my games"]],
+        sub: pace.learned ? `Learned from ${pace.samples} of your perfect games: ×${pace.learned}` : `Learning needs 3 perfect games with HowLongToBeat times (you have ${pace.samples || 0})` },
+      { type: "range", path: "pace.factor", label: "My factor", sub: "×1.00 = the average player, ×1.25 = you take 25% longer", value: s.pace.factor, min: .5, max: 2, step: .05, fmt: x },
+    ] },
+    { id: "suggestions", group: "Hunting", title: "Suggestions", lead: "What counts most when Popped suggests a game.", rows: [
+      { type: "range", path: "weights.genre", label: "Similar genres", value: s.weights.genre, min: 0, max: 2, step: .1, fmt: raw },
+      { type: "range", path: "weights.quick", label: "Quick to 100%", value: s.weights.quick, min: 0, max: 2, step: .1, fmt: raw },
+      { type: "range", path: "weights.backlog", label: "Unplayed backlog", value: s.weights.backlog, min: 0, max: 2, step: .1, fmt: raw },
+      { type: "range", path: "weights.dev", label: "Same developer or series", value: s.weights.dev, min: 0, max: 2, step: .1, fmt: raw },
+    ] },
+
+    /* ---------------- While you play ---------------- */
+    { id: "popups", group: "While you play", title: "Achievement popups", lead: "Turn off Steam's own popup (Steam › Settings › Notifications) so you don't get two. Popups show over borderless and windowed games.", rows: [
+      { type: "toggle", path: "notify.enabled", label: "Show popups", value: n.enabled },
+      head("Style"),
+      { type: "custom", id: "popupStyle", label: "Popup style", sub: "Your look picks one by default" },
+      { type: "custom", id: "xboxColor", label: "Xbox accent colour", sub: "Xbox One circle and Xbox Series disc" },
+      { type: "toggle", path: "notify.gamerscore", label: "Show Gamerscore", sub: "Xbox styles. Made up from rarity: 5G common to 100G ultra rare.", value: n.gamerscore },
+      head("Sounds"),
+      { type: "custom", id: "sounds", label: "Sound per tier", sub: "The built-in chime, your own file, or Steam's own sound from your Steam install" },
+      { type: "range", path: "notify.volume", label: "Volume", value: n.volume, min: 0, max: 1, step: .05, fmt: pct },
+      head("Placement"),
+      { type: "select", path: "notify.position", label: "Position", value: n.position, options: [["default", "Style default"], ["top-left", "Top left"], ["top-center", "Top center"], ["top-right", "Top right"], ["bottom-left", "Bottom left"], ["bottom-center", "Bottom center"], ["bottom-right", "Bottom right"]] },
+      { type: "number", path: "notify.monitor", label: "Monitor", sub: "0 = main screen", value: n.monitor, min: 0, max: 8, step: 1 },
+      { type: "range", path: "notify.scale", label: "Size", value: n.scale, min: .6, max: 1.6, step: .05, fmt: x },
+      { type: "number", path: "notify.duration", label: "Show for", sub: "Seconds", value: n.duration, min: 2, max: 20, step: 1 },
+      head("Rarity tiers"),
+      { type: "number", path: "notify.gold_below", label: "PlayStation Gold", sub: "Below this % of players. 100% of a game = Platinum.", value: n.gold_below, min: 0, max: 100, step: .5 },
+      { type: "number", path: "notify.silver_below", label: "PlayStation Silver", sub: "Below this % of players. Everything else is Bronze.", value: n.silver_below, min: 0, max: 100, step: .5 },
+      { type: "number", path: "notify.rare_below", label: "Rare (Xbox and Steam styles)", sub: "Below this % of players", value: n.rare_below, min: 0, max: 100, step: .5 },
+      head("Advanced"),
+      { type: "number", path: "notify.poll_seconds", label: "Backup check", sub: "Seconds between extra checks while a game runs", value: n.poll_seconds, min: 10, max: 300, step: 5 },
+      { type: "custom", id: "notifierStatus", label: "Status" },
+    ] },
+    { id: "companion", group: "While you play", title: "In-game companion", lead: "Map, checklist, guides and notes for the game you're playing. The overlay shows over borderless and windowed games.", rows: [
+      { type: "select", path: "companion.mode", label: "Where it opens", sub: "Auto: a window on your second monitor, or the overlay when you have one monitor",
+        value: cp.mode || "auto", options: [["auto", "Auto"], ["window", "Window on another monitor"], ["overlay", "Overlay over the game"]] },
+      { type: "select", path: "companion.hotkey", label: "Hotkey", sub: "Opens and closes it from anywhere, also in a game", value: cp.hotkey || "Ctrl+Shift+Tab",
+        options: ["Ctrl+Shift+Tab", "Shift+F1", "Ctrl+Alt+P", "Ctrl+Shift+F12", "Alt+`"].map(k => [k, k]) },
+      { type: "toggle", path: "companion.auto_open", label: "Open when a game starts", sub: "Only for games with a hunt plan, a session goal or a chosen map. With one monitor you get a notification instead.",
+        value: cp.auto_open !== false },
+      { type: "buttons", label: "Try it", buttons: [["Open the companion", () => P.settingsApi.openCompanion()]] },
+    ] },
+    { id: "discord", group: "While you play", title: "Discord", lead: "Show the game you're hunting and your progress on your Discord profile. Popped only talks to the Discord app on this PC.", rows: [
+      { type: "toggle", path: "discord.enabled", label: "Discord status", sub: "While a game runs and Popped and Discord are open", value: !!dc.enabled },
+      { type: "text", path: "discord.client_id", label: "Discord application ID", sub: "Create a free application at discord.com/developers/applications, name it Popped (Discord shows that name), and paste its Application ID",
+        value: dc.client_id || "", placeholder: "e.g. 1234567890123456789" },
+      head("What it shows"),
+      { type: "toggle", path: "discord.show_progress", label: "Your progress", sub: "e.g. 41/63 (65%)", value: dc.show_progress !== false },
+      { type: "toggle", path: "discord.show_goal", label: "Your session goal", sub: "e.g. goal 2/3", value: dc.show_goal !== false },
+      { type: "toggle", path: "discord.show_button", label: "\"View on Steam\" button", sub: "Friends can open the game's store page", value: dc.show_button !== false },
+      { type: "buttons", label: "Sharp game icons", sub: s.sgdb_set ? "On: square icons from SteamGridDB" : "Steam's own icons are tiny and look blurry on Discord. A free SteamGridDB key gives sharp square icons.",
+        buttons: [[s.sgdb_set ? "Change key" : "Add a SteamGridDB key", () => P.go("settings/data")]] },
+      head("Check it"),
+      { type: "custom", id: "discordStatus", label: "Status" },
+      { type: "buttons", label: "Try it", sub: "A test status on your profile for 20 seconds", buttons: [["Send a test status", () => P.settingsApi.discordTest()]] },
+    ] },
+
+    /* ---------------- Friends & alerts ---------------- */
+    { id: "friends", group: "Friends & alerts", title: "Friends", rows: [
+      { type: "toggle", path: "friends.enabled", label: "Compare with friends", value: s.friends.enabled },
+      { type: "number", path: "friends.max_friends", label: "Friends to compare", sub: "Most recently online first", value: s.friends.max_friends, min: 1, max: 300, step: 1 },
+      { type: "number", path: "friends.max_shared_games", label: "Shared games per friend", sub: "More is more accurate but slower", value: s.friends.max_shared_games, min: 5, max: 500, step: 5 },
+    ] },
+    { id: "alerts", group: "Friends & alerts", title: "Alerts", lead: "Windows notifications from Popped, also while it runs in the tray.", rows: [
+      { type: "toggle", path: "alerts.sales", label: "Wishlist sales", sub: "A game on your wishlist goes on sale", value: al.sales !== false },
+      { type: "toggle", path: "alerts.friends", label: "Friends", sub: "A friend perfects a game you both own, or overtakes you in one", value: al.friends !== false },
+      { type: "toggle", path: "alerts.challenges", label: "Friend challenges", sub: "Monday: last week's results. Any time: someone wins a race to 100%", value: al.challenges !== false },
+      { type: "toggle", path: "alerts.patches", label: "Updates to tracked games", sub: "Patch notes for a game you track (updates often add achievements)", value: al.patches !== false },
+      { type: "toggle", path: "alerts.events", label: "In-game events", sub: "An event starts in a game you're hunting, or ends while you still have seasonal achievements", value: al.events !== false },
+      { type: "toggle", path: "alerts.deadlines", label: "Deadline reminders", sub: "Before and on the day of a deadline you set", value: al.deadlines !== false },
+      { type: "toggle", path: "alerts.streak", label: "Streak reminder", sub: "In the evening, when your streak would end today", value: al.streak !== false },
+      { type: "select", path: "alerts.streak_time", label: "Remind me at", value: al.streak_time || "20:00",
+        options: ["18:00", "19:00", "20:00", "21:00", "22:00", "23:00"].map(t => [t, t]) },
+      head("Check it"),
+      { type: "buttons", label: "Try it", buttons: [["Send a test notification", () => P.settingsApi.testAlert()]] },
+      { type: "custom", id: "alertHistory", label: "Recent alerts" },
+    ] },
+
+    /* ---------------- Data ---------------- */
+    { id: "data", group: "Data", title: "Refresh & art", rows: [
+      { type: "toggle", path: "auto_refresh", label: "Refresh automatically", sub: "When Popped opens and after you close a game", value: s.auto_refresh },
+      { type: "buttons", label: "Refresh now", sub: `Last synced ${S.refreshed_at ? P.ago(S.refreshed_at) : "never"}. A full refresh downloads everything again.`,
+        buttons: [["Refresh", () => P.actions.refresh(false), "primary"], ["Full refresh", () => P.actions.refresh(true)]] },
+      head("Art"),
+      { type: "secret", path: "sgdb_key", label: "SteamGridDB API key", sub: `Optional: fills in art Steam doesn't have, and sharp icons for Discord. Free at <a href="https://www.steamgriddb.com/profile/preferences/api">steamgriddb.com › Preferences › API</a>. Stored only on this PC.`, set: s.sgdb_set },
+      { type: "buttons", label: "Update art", sub: "Look up icons, covers, heroes and logos for every game again", buttons: [["Update art", () => P.actions.refreshArt()]] },
+      head("HowLongToBeat"),
+      { type: "buttons", label: "Look up all times again", sub: "On the next refresh", buttons: [["Clear saved times", async () => { await api.clear_hltb_cache(); P.toast("HowLongToBeat times cleared"); }]] },
+    ] },
+    { id: "backup", group: "Data", title: "Backup", lead: "Tracked games, notes, goals, hidden games and settings. API keys are never exported.", rows: [
+      { type: "buttons", label: "Export", sub: "Save a backup file", buttons: [["Export…", async () => { const r = await api.export_backup(); P.toast(r.ok ? `Saved to ${r.path}` : r.message || "Export failed"); }]] },
+      { type: "custom", id: "import", label: "Import", sub: "Restore from a backup file" },
+    ] },
+  ];
+};
+/* helpers for the custom settings rows (looks draw them, core does the work) */
+P.settingsApi = {
+  saveSecret: async (path, v) => {
+    if (!v.trim()) return;
+    await P.saveNow({ [path]: v.trim() }); P.toast("Key saved");
+    if (path === "sgdb_key" && S.has_data) P.actions.refreshArt();
+  },
+  setPopupStyle: async style => { P.setSetting("notify.style", style); },  // no auto-preview: each tier has a Test button
+  testPopup: tier => api.preview_notification(S.settings.notify.style, tier),
+  hiddenGames: () => api.hidden_games(),
+  unhide: appid => P.actions.hide(appid, false),
+  notifierStatus: () => api.notifier_status(),
+  setStartup: async on => { const r = await api.set_startup(on); P.toast(r.ok ? (on ? "Popped will start with Windows, in the tray" : "Removed from startup") : r.message); },
+  discordTest: async () => { const r = await api.discord_test(); P.toast(r.message); },
+  testAlert: async () => { const r = await api.test_alert(); if (!r.ok) P.toast(r.message); },
+  alerts: () => api.alerts(),
+  addAccount: profile => api.add_account(profile),
+  openCompanion: async appid => { const r = await api.companion("show", appid || null); if (!r.ok) P.toast(r.message); },
+  saveShowcases: (order, fav) => api.save_showcases(order, fav),
+  switchAccount: id => api.switch_account(id),
+  removeAccount: id => api.remove_account(id),
+  importBackup: async text => { const r = await api.import_backup(text); if (r.ok) { P.toast("Backup restored"); await loadBootstrap(); P.invalidate(); onRoute(); } else P.toast(r.message); },
+  soundStatus: () => api.sound_status(),
+  /* your own app icon: the file goes to Python as base64 (data/custom-icon-<id>.ico) */
+  setAppIcon: file => new Promise(res => {
+    const r = new FileReader();
+    r.onload = async () => {
+      const out = await api.set_app_icon(file.name, String(r.result).split(",")[1] || "");
+      if (out.ok) { S.icon = out; P.setFavicon(); }
+      P.toast(out.ok ? "Icon changed" : out.message); res(out);
+    };
+    r.readAsDataURL(file);
+  }),
+  clearAppIcon: async () => { const out = await api.clear_app_icon(); S.icon = out; P.setFavicon(); P.toast("Back to Popped's icon"); return out; },
+  makeShortcuts: async () => { const r = await api.make_shortcuts(); P.toast(r.message); if (r.ok) S.icon = await api.app_icon(); return r; },
+  /* read a picked file and hand it to Python, which saves it as data/sounds/<style>/<tier>.<ext> */
+  setSound: (style, tier, file) => new Promise(res => {
+    const r = new FileReader();
+    r.onload = async () => {
+      const b64 = String(r.result).split(",")[1] || "";
+      const out = await api.set_sound(style, tier, file.name, b64);
+      P.toast(out.ok ? "Sound saved" : out.message); res(out);
+    };
+    r.readAsDataURL(file);
+  }),
+  clearSound: async (style, tier) => { await api.clear_sound(style, tier); P.toast("Back to the built-in sound"); },
+  useSteamSound: async style => { const r = await api.use_steam_sound(style, null); P.toast(r.ok ? "Using Steam's own achievement sound" : r.message); return r; },
+  soundsHelp: `Put files named bronze, silver, gold, platinum (PlayStation styles) or normal, rare, complete (Xbox and Steam styles) as .mp3, .wav or .ogg in data\\sounds\\&lt;style&gt;\\ (for example data\\sounds\\ps5\\gold.mp3), or in data\\sounds\\ for every style. Popups show over borderless and windowed games, not exclusive fullscreen.`,
+};
+
+/* =================================================================== *
+ *  Boot
+ * =================================================================== */
+/* Startup snapshot: the Home page as you last saw it (its rendered HTML) is kept in the window's
+   storage and shown the moment the look is mounted, while Python's bridge is still connecting.
+   The live Home replaces it a moment later. Art links keep working because the art server prefers
+   a fixed port. Saved when you leave Home, a few seconds after it's drawn, and when the app closes. */
+const SNAP_KEY = "popped.snapshot.v2";
+P.saveSnapshot = () => {
+  try {
+    if (P.route.name !== "home" || !S.has_data || !S.settings.look || !LOOK?.snapshot || bootingFromSnap) return;
+    const html = LOOK.snapshot();
+    if (html) localStorage.setItem(SNAP_KEY, JSON.stringify({ look: S.settings.look, settings: S.settings, player: S.player, html, at: Date.now() }));
+  } catch (e) { /* storage full or unavailable: skip the snapshot */ }
+};
+function readSnapshot() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SNAP_KEY) || "null");
+    return s && s.html && Date.now() - s.at < 30 * 86400 * 1000 ? s : null;
+  } catch (e) { return null; }
+}
+let bootingFromSnap = false;
+window.addEventListener("beforeunload", () => P.saveSnapshot());
+P.on("homeDrawn", () => setTimeout(() => P.saveSnapshot(), 4000));
+(async function boot() {
+  if (window.POPPED_NO_BOOT) return;   // the in-game companion uses the core without a look
+
+  // "When Popped opens: the page I was last on" (Settings › Home). The window starts without a hash.
+  try {
+    const last = localStorage.getItem("popped.lastPage");
+    if (!location.hash && localStorage.getItem("popped.startPage") === "last" && last && last !== "#/home") history.replaceState(null, "", last);
+  } catch (e) { /* ignore */ }
+  const snap = (location.hash || "#/home").startsWith("#/home") ? readSnapshot() : null;
+  const look0 = snap && P.lookById(snap.look);
+  if (look0?.ready) {
+    bootingFromSnap = true;
+    Object.assign(S, { settings: snap.settings, player: snap.player, has_data: true });
+    document.documentElement.dataset.look = look0.id;
+    await loadLook(look0.id);
+    await LOOK.mount(P.$("#app"));
+    if (LOOK.showSnapshot) LOOK.showSnapshot(snap.html);   // last session's Home, instantly
+    await loadBootstrap();                                  // then the live data
+    bootingFromSnap = false;
+    if (S.settings.look !== look0.id) { localStorage.removeItem(SNAP_KEY); location.reload(); return; }
+    await onRoute();
+    poll();
+    return;
+  }
+  await loadBootstrap();
+  const look = P.lookById(S.settings.look);
+  if (!look || !look.ready) { P.showPicker({ firstRun: true }); return; }
+  document.documentElement.dataset.look = look.id;
+  await loadLook(look.id);
+  await LOOK.mount(P.$("#app"));
+  await onRoute();
+  poll();
+})();
+})();

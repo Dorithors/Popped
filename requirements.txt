@@ -1,0 +1,4 @@
+requests>=2.28
+howlongtobeatpy>=1.0.20
+pywebview>=5.0
+orjson>=3.9   # optional: faster loading and saving of big libraries
