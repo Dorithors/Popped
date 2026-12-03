@@ -1,53 +1,119 @@
 # Popped
 
-A Windows app for Steam achievement hunters. It ranks the games you own by how easy they are to 100%, and shows console-style popups when an achievement pops while you play.
+**A Windows app for Steam achievement hunters.** Popped ranks the games you own by how easy they are to 100%, tells you what to hunt next, and shows console-style popups the moment an achievement pops while you play.
 
-- **Looks:** pick how the app looks the first time you open it, and switch any time in Settings. Each look is its own complete layout. **Shelf** (inspired by the Steam library) is ready. Couch, Spotlight, Dashboard, Crossbar, Tiles, Channels and Blades are coming.
-- **Library:** every game you own that has achievements, with % done, difficulty to 100%, the time left to 100%, and HowLongToBeat Story, +Extras and 100% times. Filter by status, difficulty, time left, genre, playtime, controller support and Steam Deck status.
-- **Game pages:** big hero art and logo, achievements sorted easiest first, notes, friends who own the game, and warnings for missable, online and grindy achievements.
-- **Store:** browse the Steam store inside Popped: featured games, special offers, top sellers, new and trending, search, and full game pages with screenshots, reviews and requirements. Every page also shows achievement-hunting info: how hard the 100% is, HowLongToBeat times, Steam Deck status, and what's popular with achievement hunters right now (data from Steam Hunters). **Popped never handles payments or passwords:** Buy, Add to wishlist and anything else involving your account opens the game in the Steam app (or your browser if Steam isn't installed).
-- **Wishlist:** which wishlisted games are quick to 100% and on sale.
-- **Stats:** unlocks per month, an unlock calendar, goals and streaks, completion by genre, your rarest achievements and your perfect games.
-- **Friends:** a leaderboard on the games you share, plus a per-game comparison.
-- **Achievement popups:** Steam, PS3, PS4, PS5, Xbox 360, Xbox One and Xbox Series styles, each with its own sounds for every tier.
+![Popped's Home page: a Continue hunting banner with the next easiest achievements, recent games and news](docs/images/home.jpg)
 
-Everything runs on your PC. Your Steam API key and data stay in the `data` folder.
+<sub>Screenshots use Popped's built-in demo data. Game art comes from Steam.</sub>
 
-## Start
+- **Knows what's quick to finish:** HowLongToBeat times and Steam's global unlock rates for every game you own.
+- **Looks like a Steam client:** library, game pages, store, profiles and friends, built for achievement hunting.
+- **Popups in seven console styles:** Steam, PS3, PS4, PS5, Xbox 360, Xbox One and Xbox Series.
+- **Runs on your PC:** your API key and data never leave it, and nothing involving payments or passwords happens inside Popped.
 
-Popped needs Windows 10 or 11 and Python 3.10 or newer.
+## Contents
 
-1. Install Python from https://www.python.org/downloads/ and tick **"Add python.exe to PATH"**.
-2. Double-click **`start.bat`**. The first run sets itself up, which takes about a minute.
-3. Pick a look, then enter your Steam profile link and your Steam Web API key (https://steamcommunity.com/dev/apikey).
-4. On Steam, set **Profile › Edit Profile › Privacy Settings › Game details** to **Public**.
+- [What it does](#what-it-does)
+- [Getting started](#getting-started)
+- [Achievement popups](#achievement-popups)
+- [Alerts](#alerts)
+- [Privacy and safety](#privacy-and-safety)
+- [Notes and troubleshooting](#notes-and-troubleshooting)
+- [License](#license)
 
-To try it with fake data first, double-click **`start-demo.bat`**. Demo data goes to `data-demo`, and your real data is untouched.
+## What it does
 
-On the first refresh your games and achievements appear after about a minute, and genres, Steam Deck status and art a few seconds later. HowLongToBeat times fill in over the next few minutes (about 10 for a thousand games), starting with the games you're playing. You can use Popped while it runs. After that, Popped refreshes on its own when it opens and after you close a game, and a refresh takes seconds.
+### Home: your hunting hub
+**Continue hunting** picks your best next game and shows its three easiest achievements left. Below that are your recent games, your own shelves, a to-do list of pinned achievements, deadlines coming up, news and patch notes for your games, and new PC releases with achievements.
 
-Game art and achievement icons are saved in `data\art` the first time they're needed, and the art for your whole library downloads in the background after a refresh. Covers then show instantly, even offline. Expect a few hundred MB for a big library. You can delete the folder at any time, and it fills up again.
+### Library
+Every game you own that has achievements, as a grid of tall covers. Hover a cover for its progress, time left and difficulty. Filter by status, difficulty, time left, playtime, genre, controller support, Steam Deck status, installed games or your Steam collections. **What next?** asks a few quick questions and ranks your unfinished games.
 
-**Coming from easy100?** Popped is the same app with a new name. Your `data` folder, settings and "start popups with Windows" entry carry over by themselves.
+![The Library: a grid of game covers with a status-grouped game list on the left](docs/images/library.jpg)
+
+### Game pages
+A Steam-style page for each game:
+- **Play bar:** your progress, time to 100% and difficulty.
+- **Achievements:** listed easiest first, with progress bars for counters like 44/50, and warnings for missable, online, grindy and unobtainable ones. Hidden achievements stay blurred until you reveal them.
+- **Hunt plan:** order your achievements yourself, or let Popped do it (missables first, grind last), then pick a few as a goal for this session.
+- **Alongside:** HowLongToBeat times, a 100% forecast, notes, friends who own the game, your screenshots and play sessions.
+- **Help:** Steam guides and forum threads in a built-in reader, plus video guides.
+- **Achievement sets:** DLC and mode groups from Steam, each of which you can count or skip.
+
+![A game page with hero art, the play bar, achievements easiest first, notes and HowLongToBeat times](docs/images/game.jpg)
+
+### Store
+Browse the Steam store inside Popped: featured games, specials, top sellers, search and full game pages with trailers, reviews and requirements. Every page adds what matters for hunting:
+- how hard the 100% is;
+- the full achievement list, easiest first;
+- whether DLC is needed;
+- HowLongToBeat times;
+- what's popular with achievement hunters right now (data from [Steam Hunters](https://steamhunters.com)).
+
+Buying and wishlisting open the Steam app.
+
+![The Store: a featured carousel and the Popular with achievement hunters list](docs/images/store.jpg)
+
+### Stats, profile and friends
+- **Stats:** unlocks per month, an unlock calendar, completion by genre, goals and streaks, and a 100% forecast for your backlog.
+- **Profile:** a Steam-style profile with badges, showcases, recent activity, your full achievement history, a Year in review and your play sessions.
+- **Friends:** head-to-head comparisons, friend profiles, weekly challenges (most unlocks, rarest unlock) and races to 100%.
+
+![The Stats page: unlocks per month, an unlock calendar, completion by genre and a 100% forecast](docs/images/stats.jpg)
+
+### Achievement popups
+When an achievement unlocks, Popped shows a popup in the style you pick, with its own sound for each tier. The popups sit on top of your game without taking focus.
+
+![Popups in all seven styles: Steam, PS3, PS4, PS5, Xbox 360, Xbox One and Xbox Series](docs/images/popups.jpg)
+
+### And also
+- **In-game companion:** a second-monitor window or an overlay with an interactive map (Map Genie or IGN, or your own pinned image), your checklist, guides and notes. The hotkey is Ctrl+Shift+Tab.
+- **Calendar:** deadlines with reminders, Steam in-game events, and when you'll finish each game at your current pace.
+- **Alerts:** Windows notifications for wishlist sales, friends overtaking you, your streak and patch notes for games you track.
+- **Share cards:** PNG images of a perfect game, your profile or your year.
+- **Discord status:** for example "41/63 (65%) · goal 2/3". You need your own Discord application ID for this.
+- **More:** several Steam accounts, a look-up for any public profile, your own app icon, and a custom title bar like Steam's.
+- **Looks:** **Shelf** (inspired by the Steam library) is ready. More looks inspired by Big Picture, the PS5, the PS3 and the Xbox consoles are planned, each a complete layout of its own.
+
+## Getting started
+
+Popped needs **Windows 10 or 11** and **Python 3.10 or newer**.
+
+1. Install Python from [python.org](https://www.python.org/downloads/) and tick **"Add python.exe to PATH"**.
+2. Download this repository (**Code › Download ZIP**, then unzip it) or clone it.
+3. Double-click **`start.bat`**. The first run sets itself up, which takes about a minute.
+4. Pick a look, then enter your Steam profile link and your [Steam Web API key](https://steamcommunity.com/dev/apikey).
+5. On Steam, set **Profile › Edit Profile › Privacy Settings › Game details** to **Public**.
+
+**Try it first:** double-click **`start-demo.bat`** to explore with fake data. No account or key is needed, and demo data stays in `data-demo`.
+
+**First refresh:**
+- Your games and achievements appear after about a minute.
+- Genres, Steam Deck status and art follow a few seconds later.
+- HowLongToBeat times fill in over the next few minutes (about 10 for a thousand games), starting with the games you're playing.
+- You can use Popped while this runs.
+
+After that, Popped refreshes by itself when it opens and after you close a game, and a refresh takes seconds.
+
+Game art is saved in `data\art` as it's needed, and the rest of your library's art downloads in the background, so covers show instantly, even offline. Expect a few hundred MB for a big library. You can delete the folder at any time; it fills up again.
 
 ## Achievement popups
 
 - In **Steam › Settings › Notifications**, turn off Steam's own achievement notification so you don't get two popups.
 - Each look picks a matching popup style. You can choose another one in **Settings › Achievement popups**, and test every tier there.
-- **PlayStation styles:** Bronze, Silver or Gold depending on how rare the achievement is. Platinum plays when you finish a game.
-- **Xbox and Steam styles:** a normal sound, a rare one (under 10% of players), and a "Game completed" one.
-- Popups only appear over games running in **borderless or windowed** mode, not exclusive fullscreen. They never take focus from your game.
-- To get popups without opening the app, turn on **Start with Windows** (Settings › Look & window). Popped then starts hidden in the notification area (the tray, next to the clock); click its icon to open it.
-- When you close the window, Popped asks once whether to keep running in the tray or quit, and remembers. You can change it in Settings › Look & window.
+- **PlayStation styles:** Bronze, Silver or Gold depending on how rare the achievement is, and Platinum when you finish a game.
+- **Xbox and Steam styles:** a normal popup, a rare one (under 10% of players), and "Game completed".
+- Popups appear over games running in **borderless or windowed** mode, not exclusive fullscreen.
+- To get popups without opening the app, turn on **Start with Windows** (Settings › Look & window). Popped then starts hidden in the tray, next to the clock.
 
 **How unlocks are detected:** Popped sees which game Steam is running and watches the file Steam updates when you unlock something. It then checks the Steam Web API, so a popup usually appears a second or two after the unlock.
 
-**Changing the sounds:** in **Settings › Achievement popups › Sounds**, every tier of the selected style has **Test**, **Choose file…** and **Reset** buttons.
+**Changing the sounds:** in **Settings › Achievement popups › Sounds**, every tier has **Test**, **Choose file…** and **Reset**.
 
-- **Steam style:** press **Use Steam's own achievement sound** to use the real sound that came with Steam on your PC (`steamui\sounds\deck_ui_achievement_toast.wav`). Nothing is downloaded.
-- **PlayStation and Xbox styles:** Sony and Microsoft don't offer their sounds for download, and the Xbox app on Windows keeps its sounds packed inside the app, so there's no official source to fetch them from. Use your own file instead, for example a recording of your own console, for personal use.
+- **Steam style:** press **Use Steam's own achievement sound** to use the sound that came with Steam on your PC. Nothing is downloaded.
+- **PlayStation and Xbox styles:** Sony and Microsoft don't offer their sounds for download, so use your own file, for example a recording of your own console.
 
-The built-in sounds are original chimes, and no console sounds or logos are included. Chosen files are saved here, and you can also put files there by hand:
+The built-in sounds are original chimes. You can also put files in place by hand:
 
 ```
 data\sounds\ps5\gold.mp3        ← one style + tier
@@ -58,18 +124,39 @@ The tier names are `bronze`, `silver`, `gold` and `platinum` for PlayStation sty
 
 ## Alerts
 
-Popped can send Windows notifications for wishlist sales, a friend perfecting or overtaking you on a game you both own, an evening reminder when your unlock streak is about to end, and updates to games you track. Turn each one on or off in **Settings › Alerts**, and press **Send a test notification** to see how they look. Alerts work while Popped runs, in the window or in the tray.
+Popped can send Windows notifications for:
+- wishlist sales;
+- a friend perfecting or overtaking you on a game you both own;
+- an evening reminder when your unlock streak is about to end;
+- updates to games you track;
+- deadlines and in-game events;
+- weekly challenge results.
 
-## Notes
+Turn each one on or off in **Settings › Alerts**, and press **Send a test notification** to see how they look. Alerts work while Popped runs, in the window or in the tray.
 
-- **Difficulty** is based on the rarest achievement you still need: Easy ≥ 20% of players have it, Moderate 5–20%, Hard 1–5%, Brutal under 1%. You can change these thresholds in Settings.
-- **Achievement warnings** (online, skill, missable, grind) are guessed from the achievement descriptions, so they're sometimes wrong.
-- **Cover art** comes from Steam. When a game has no tall cover, Popped builds one from its wide header image.
+## Privacy and safety
+
+- **Your data stays on your PC.** Everything Popped stores lives in the `data` folder next to it. Your Steam Web API key is only sent to Steam, and backups never include it.
+- **No payments, passwords or account changes inside Popped.** Buy, wishlist, install and uninstall hand off to the Steam app (or your browser).
+- **Steam's local files are only read**, never changed: installed games, collections, screenshots and achievement progress.
+- **Third-party pages are shown as they are.** Map Genie and IGN maps load their own pages. Nothing from them is copied or re-hosted.
+
+## Notes and troubleshooting
+
+- **Difficulty** is based on the rarest achievement you still need:
+  - Easy: 20% of players or more have it
+  - Moderate: 5–20%
+  - Hard: 1–5%
+  - Brutal: under 1%
+
+  You can change these thresholds in Settings.
+- **Achievement warnings** (online, missable, grind and so on) are guessed from the descriptions, so they're sometimes wrong. Unobtainable achievements come from Steam Hunters.
 - **Wrong HowLongToBeat match:** create `data\overrides.json` with `{"<steam appid>": {"hltb_id": 12345}}` or `{"<appid>": {"hours": 8}}`.
-- **If something breaks:** check `data\error.log`. Running `start.bat --browser` opens the app in your web browser instead of its own window.
+- **If something breaks:** check `data\error.log`. Running `start.bat --browser` opens Popped in your web browser instead of its own window.
+- **Coming from easy100?** Popped is the same app with a new name. Your `data` folder and settings carry over by themselves.
 
 ## License
 
-Popped is free software under the [GNU General Public License v3.0](LICENSE). You may use, change and share it; versions you share must stay under the same license.
+Popped is free software under the [GNU General Public License v3.0](LICENSE). You may use, change and share it, and versions you share must stay under the same license.
 
-Popped isn't affiliated with or endorsed by Valve, Steam, Sony, Microsoft, HowLongToBeat, Steam Hunters, Map Genie, IGN or SteamGridDB. Their names are used only to say where data comes from or which style a look is inspired by. Popped contains none of their logos, sounds or fonts.
+Popped isn't affiliated with or endorsed by Valve, Steam, Sony, Microsoft, HowLongToBeat, Steam Hunters, Map Genie, IGN or SteamGridDB. Their names are used only to say where data comes from or which style something is inspired by. Popped contains none of their logos, sounds or fonts. Game art in the screenshots belongs to its owners.
