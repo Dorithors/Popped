@@ -17,7 +17,7 @@ import threading
 import time
 import webbrowser
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, date, timedelta
 from pathlib import Path
 
@@ -31,7 +31,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.1.2"   # shown by the installer (installer/build.ps1 reads it from here)
+VERSION = "0.1.3"   # shown by the installer (installer/build.ps1 reads it from here)
 # Installed with the Popped installer (it puts installed.txt next to popped.py): data lives in
 # %APPDATA%\Popped, so updating or uninstalling never touches it. A copy run from its own folder
 # keeps data\ next to it.
@@ -180,14 +180,39 @@ _io_lock = threading.RLock()
 # --------------------------------------------------------------------------- #
 # Small helpers
 # --------------------------------------------------------------------------- #
+def _read(path: Path) -> bytes:
+    """read_bytes, retried: on Windows opening a file at the moment save_json replaces it says "Access is denied"."""
+    for i in range(40):
+        try:
+            with _io_lock:   # never while this process replaces a file (reads at runtime are rare and small)
+                return path.read_bytes()
+        except PermissionError:
+            if i == 39:
+                raise
+            time.sleep(0.025 * (1 + i // 10))
+
+
 def load_json(path: Path, default):
     try:
-        raw = path.read_bytes()
+        raw = _read(path)
         if raw.startswith(b"\xef\xbb\xbf"):   # a BOM from a file edited by hand in Notepad / PowerShell
             raw = raw[3:]
         return orjson.loads(raw) if orjson else json.loads(raw.decode("utf-8"))
     except (FileNotFoundError, ValueError):   # orjson.JSONDecodeError and json.JSONDecodeError are ValueErrors
         return json.loads(json.dumps(default))
+
+
+def _replace(tmp: Path, path: Path) -> None:
+    """os.replace, retried: on Windows it fails with "Access is denied" while another thread (load_json),
+    the search indexer or an antivirus scan has the target open for a moment."""
+    for i in range(40):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            if i == 39:
+                raise
+            time.sleep(0.025 * (1 + i // 10))
 
 
 def save_json(path: Path, data) -> None:
@@ -196,12 +221,12 @@ def save_json(path: Path, data) -> None:
         if orjson:
             try:
                 tmp.write_bytes(orjson.dumps(data, option=orjson.OPT_NON_STR_KEYS))
-                tmp.replace(path)
+                _replace(tmp, path)
                 return
             except TypeError:   # something orjson can't encode: fall back to the standard library
                 pass
         tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-        tmp.replace(path)
+        _replace(tmp, path)
 
 
 def deep_merge(base: dict, over: dict) -> dict:
@@ -210,6 +235,43 @@ def deep_merge(base: dict, over: dict) -> dict:
         if isinstance(v, dict) and isinstance(out.get(k), dict):
             out[k] = deep_merge(out[k], v)
         else:
+            out[k] = v
+    return out
+
+
+OLD_ICON_HOST = "https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/"
+NEW_ICON_HOST = "https://shared.fastly.steamstatic.com/community_assets/images/apps/"
+
+
+def icon_url(url: str) -> str:
+    """Steam's schema still hands out achievement icons on its old image host, which no longer has newer
+    games' icons (404). Steam's current host serves old and new ones alike."""
+    return NEW_ICON_HOST + url[len(OLD_ICON_HOST):] if isinstance(url, str) and url.startswith(OLD_ICON_HOST) else url
+
+
+def _same_kind(base, v) -> bool:
+    if base is None:
+        return True
+    if isinstance(base, bool):
+        return isinstance(v, bool)
+    if isinstance(base, (int, float)):
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+    return isinstance(v, type(base))
+
+
+def typed_merge(base: dict, over) -> dict:
+    """deep_merge for data read from disk or a backup file: a value of the wrong kind (a list where the default
+    is a dict, text where it's a number...) keeps the default, so a damaged or hand-edited file can't break pages.
+    Keys the defaults don't know are kept as they are."""
+    out = json.loads(json.dumps(base))
+    if not isinstance(over, dict):
+        return out
+    for k, v in over.items():
+        if k not in out:
+            out[k] = v
+        elif isinstance(out[k], dict) and isinstance(v, dict):
+            out[k] = typed_merge(out[k], v)
+        elif _same_kind(out[k], v):
             out[k] = v
     return out
 
@@ -293,6 +355,7 @@ def clean_name(name: str) -> str:
 DECK = {0: "unknown", 1: "unsupported", 2: "playable", 3: "verified"}
 
 
+FETCH_STALL = 90   # seconds without any finished game before a refresh gives up on the rest (they keep old data)
 STORE_V = 4  # bump to re-fetch cached store details when their shape changes
 GENRE_TAGS = 8  # top Steam tags kept per game; they act as its genres (filter + suggestions)
 # Descriptive or meta tags that say nothing about what kind of game it is: skipped as genres
@@ -435,14 +498,16 @@ class Backend:
     def __init__(self):
         from notifier import DEFAULT_NOTIFY
         self.data_info = check_data_version()   # before anything is read
-        self.settings = deep_merge(DEFAULT_SETTINGS, load_json(F_SETTINGS, {}))
+        self.settings = typed_merge(DEFAULT_SETTINGS, load_json(F_SETTINGS, {}))
+        self.clean_settings()
         self.settings["notify"] = deep_merge(DEFAULT_NOTIFY, self.settings.get("notify") or {})
         if not self.settings.get("_sort_v2"):   # Library now opens on the most recently played games
             if self.settings.get("default_sort") == "left":
                 self.settings["default_sort"] = "recent"
             self.settings["_sort_v2"] = True
         self.notifier = None
-        self.user = deep_merge(DEFAULT_USER, load_json(F_USER, {}))
+        self.user = typed_merge(DEFAULT_USER, load_json(F_USER, {}))
+        self.clean_user()
         self.lib = load_json(F_LIBRARY, {})
         F_HLTB_OLD.unlink(missing_ok=True)
         self.store = load_json(F_STORE, {})
@@ -479,6 +544,57 @@ class Backend:
 
     def save_user(self):
         save_json(F_USER, self.user)
+
+    def clean_user(self):
+        """Entries of the wrong kind inside your data (a damaged file or hand-edited backup) are dropped."""
+        u = self.user
+
+        def ids(xs):
+            out = []
+            for x in xs:
+                try:
+                    if not isinstance(x, bool) and int(x) > 0:
+                        out.append(int(x))
+                except (TypeError, ValueError):
+                    pass
+            return out
+        u["tracked"], u["hidden"] = ids(u["tracked"]), ids(u["hidden"])
+        u["times"] = {k: v for k, v in u["times"].items()
+                      if str(k).isdigit() and isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v <= 10000}
+        u["plans"] = {k: [a for a in v if isinstance(a, str)] for k, v in u["plans"].items() if str(k).isdigit() and isinstance(v, list)}
+        u["pins"] = [p for p in u["pins"] if isinstance(p, dict) and p.get("api") and str(p.get("appid", "")).isdigit()]
+        for key in ("notes", "ach_notes", "sets", "online", "maps", "pinmaps"):
+            u[key] = {k: v for k, v in u[key].items() if str(k).isdigit()}
+        for key in ("ach_notes", "sets", "maps", "pinmaps"):
+            u[key] = {k: v for k, v in u[key].items() if isinstance(v, dict)}
+        u["online"] = {k: v for k, v in u["online"].items() if v in ("skip", "count")}
+        u["deadlines"] = [d for d in u["deadlines"] if isinstance(d, dict) and isinstance(d.get("date"), str)]
+        if "showcases" in u and not (isinstance(u["showcases"], list) and all(isinstance(x, str) for x in u["showcases"])):
+            u.pop("showcases")
+        if "favorite_game" in u and (isinstance(u["favorite_game"], bool) or not isinstance(u["favorite_game"], (int, type(None)))):
+            u.pop("favorite_game")
+        u["goals"] = [g for g in u["goals"] if isinstance(g, dict)]
+        if not isinstance(u.get("session_goal"), (dict, type(None))):
+            u["session_goal"] = None
+        ch = u["challenges"]
+        ch["circle"] = [x for x in ch["circle"] if isinstance(x, str)] if isinstance(ch.get("circle"), list) else []
+        ch["races"] = [r for r in ch["races"] if isinstance(r, dict)] if isinstance(ch.get("races"), list) else []
+
+    def clean_settings(self):
+        """Difficulty thresholds: numbers from 0 to 100, Easy >= Moderate >= Hard (otherwise the labels break)."""
+        d = self.settings.get("diff") if isinstance(self.settings.get("diff"), dict) else {}
+        vals = []
+        for k, dflt in (("easy", 20.0), ("moderate", 5.0), ("hard", 1.0)):
+            try:
+                v = float(d.get(k, dflt))
+            except (TypeError, ValueError):
+                v = dflt
+            vals.append(min(100.0, max(0.0, v)) if math.isfinite(v) else dflt)
+        e, m, h = vals
+        self.settings["diff"] = {**d, "easy": e, "moderate": min(m, e), "hard": min(h, m, e)}
+        self.settings["shelves"] = [x for x in self.settings["shelves"] if isinstance(x, dict) and isinstance(x.get("type"), str)]
+        self.settings["news_sources"] = [x for x in self.settings["news_sources"] if isinstance(x, str)]
+        self.settings["release_filters"] = [x for x in self.settings["release_filters"] if isinstance(x, str)]
 
     def save_settings(self):
         save_json(F_SETTINGS, self.settings)
@@ -579,15 +695,39 @@ class Backend:
             self._p("Checking achievements", 0, len(todo))
             results, no_ach = [], set(a for a in prev_nostats if a in {b["appid"] for b in basics})
             done = 0
-            with ThreadPoolExecutor(max_workers=12) as pool:
-                for res in pool.map(lambda b: self._fetch_game(key, steamid, b, prev.get(b["appid"])), todo):
-                    done += 1
-                    self._p(done=done, message=res.get("name", "") if res else "")
-                    if res and res.get("total_ach"):
-                        results.append(res)
-                        no_ach.discard(res["appid"])
-                    elif res:
-                        no_ach.add(res["appid"])
+            # Results come in as they finish (one slow game doesn't hold up the progress), and a game
+            # whose requests hang is given up on after STALL seconds without any result: it keeps its
+            # old data and is tried again next time. (A hung Steam request once froze a refresh at
+            # 30/83 for over 5 minutes.)
+            pool = ThreadPoolExecutor(max_workers=12)
+            futs = {pool.submit(self._fetch_game, key, steamid, b, prev.get(b["appid"])): b for b in todo}
+            left = set(futs)
+            try:
+                while left:
+                    finished, left = wait(left, timeout=FETCH_STALL, return_when=FIRST_COMPLETED)
+                    if not finished:   # nothing came back for FETCH_STALL seconds: give up on the rest
+                        for fut in left:
+                            if futs[fut]["appid"] in prev:
+                                results.append(prev[futs[fut]["appid"]])
+                        break
+                    for fut in finished:
+                        done += 1
+                        try:
+                            res = fut.result()
+                        except Exception:  # noqa: BLE001  one game failing must not end the refresh
+                            res = {"_failed": True}
+                        b = futs[fut]
+                        self._p(done=done, message=b.get("name", ""))
+                        if res.get("_failed"):
+                            if b["appid"] in prev:   # Steam didn't answer: keep what we had, retry next refresh
+                                results.append(prev[b["appid"]])
+                        elif res.get("total_ach"):
+                            results.append(res)
+                            no_ach.discard(res["appid"])
+                        else:
+                            no_ach.add(res["appid"])
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
             games = keep + results
 
             # Save the library now, so games and achievements show while the slower parts below
@@ -666,8 +806,13 @@ class Backend:
     def _fetch_game(self, key, steamid, basic, old) -> dict | None:
         data = steam_get("ISteamUserStats/GetPlayerAchievements/v1/",
                          {"key": key, "steamid": steamid, "appid": basic["appid"], "l": "english"})
-        achs = (((data or {}).get("playerstats") or {}).get("achievements")) or []
+        ps = (data or {}).get("playerstats") or {}
+        achs = ps.get("achievements") or []
         if not achs:
+            # "Requested app has no stats" (or a game with stats but no achievements) means there's
+            # nothing to hunt; no answer, or any other error (429, 5xx, private), isn't that
+            if data is None or (not ps.get("success") and "no stats" not in str(ps.get("error", "")).lower()):
+                return {"_failed": True}
             return {**basic, "total_ach": 0}
         # Schema (names/icons) rarely changes: reuse the old one if the count matches
         old_meta = {a["api"]: a for a in (old or {}).get("achievements", [])}
@@ -926,7 +1071,21 @@ class Backend:
             self.friends["friends"] = lst
             save_json(F_FRIENDS, self.friends)
             stored = fresh
-        return self._profile_view(sid, pres, stored)
+        out = self._profile_view(sid, pres, stored)
+        out["level"] = self._steam_level(sid)
+        return out
+
+    def _steam_level(self, sid: str):
+        """A player's Steam level (GetSteamLevel; None for private profiles), cached 6 hours."""
+        cache = self.__dict__.setdefault("_levels", {})
+        hit = cache.get(sid)
+        if hit and time.time() - hit[0] < 6 * 3600:
+            return hit[1]
+        lv = steam_get("IPlayerService/GetSteamLevel/v1/", {"key": self.settings["key"], "steamid": sid})
+        level = ((lv or {}).get("response") or {}).get("player_level")
+        if lv is not None:
+            cache[sid] = (time.time(), level)
+        return level
 
     def _profile_view(self, sid: str, pres: dict, stored: dict) -> dict:
         mine = self._games_by_id
@@ -1012,8 +1171,7 @@ class Backend:
         if not hit or time.time() - hit["at"] > 1800:
             hit = cache[sid] = {"at": time.time(), "details": self._friend_details(sid, pl[0], self._games_by_id)}
         out = self._profile_view(sid, pres, hit["details"])
-        lv = steam_get("IPlayerService/GetSteamLevel/v1/", {"key": self.settings["key"], "steamid": sid})
-        out.update(stranger=True, level=((lv or {}).get("response") or {}).get("player_level"))
+        out.update(stranger=True, level=self._steam_level(sid))
         return out
 
     def _friend_recent(self, sid: str) -> list[dict]:
@@ -1483,30 +1641,37 @@ class Backend:
         by_id = {s["appid"]: s for s in summaries}
         out = []
         for gl in self.user["goals"]:
-            per = gl.get("period", "month")
-            if per == "week":
-                start = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
-            elif per == "year":
-                start = now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
-            else:
-                start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-            ts = start.timestamp()
-            item = {**gl}
-            if gl["type"] == "achievements":
-                item["current"] = sum(1 for t in times if t >= ts)
-                item["label"] = f"Unlock {gl['target']} achievements this {per}"
-            elif gl["type"] == "perfect":
-                item["current"] = sum(1 for s in summaries if s["done"] and s["completed_at"] >= ts)
-                item["label"] = f"Finish {gl['target']} game{'s' if int(gl['target']) != 1 else ''} to 100% this {per}"
-            elif gl["type"] == "game":
-                s = by_id.get(int(gl["appid"]))
-                item["current"] = s["unlocked"] if s else 0
-                item["target"] = s["total_ach"] if s else 1
-                item["label"] = f"100% {s['name'] if s else 'game'}" + (f" by {gl['deadline']}" if gl.get("deadline") else "")
-                item["appid"] = int(gl["appid"])
-            item["pct"] = min(100, round(100 * item["current"] / max(1, int(item["target"]))))
-            out.append(item)
+            try:
+                out.append(self._goal_item(gl, now, times, summaries, by_id))
+            except (KeyError, TypeError, ValueError, AttributeError):   # a damaged goal: skip it, don't break Home and Stats
+                continue
         return out
+
+    @staticmethod
+    def _goal_item(gl, now, times, summaries, by_id) -> dict:
+        per = gl.get("period", "month")
+        if per == "week":
+            start = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+        elif per == "year":
+            start = now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+        else:
+            start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        ts = start.timestamp()
+        item = {**gl}
+        if gl["type"] == "achievements":
+            item["current"] = sum(1 for t in times if t >= ts)
+            item["label"] = f"Unlock {gl['target']} achievements this {per}"
+        elif gl["type"] == "perfect":
+            item["current"] = sum(1 for s in summaries if s["done"] and s["completed_at"] >= ts)
+            item["label"] = f"Finish {gl['target']} game{'s' if int(gl['target']) != 1 else ''} to 100% this {per}"
+        elif gl["type"] == "game":
+            s = by_id.get(int(gl["appid"]))
+            item["current"] = s["unlocked"] if s else 0
+            item["target"] = s["total_ach"] if s else 1
+            item["label"] = f"100% {s['name'] if s else 'game'}" + (f" by {gl['deadline']}" if gl.get("deadline") else "")
+            item["appid"] = int(gl["appid"])
+        item["pct"] = min(100, round(100 * item["current"] / max(1, int(item["target"]))))
+        return item
 
     # ---------------- Live session ----------------
     def launch(self, appid: int):
@@ -1890,7 +2055,10 @@ class Api:
 
     def game(self, appid):
         b = self._b
-        appid = int(appid)
+        try:
+            appid = int(appid)
+        except (TypeError, ValueError):   # a hand-typed address like #/game/abc
+            return None
         g = b._games_by_id.get(appid)
         if not g:
             return None
@@ -1983,6 +2151,16 @@ class Api:
             return {"appid": int(appid), "shots": shots.get(int(appid), [])}
         names = {o["appid"]: o["name"] for o in self._b.lib.get("owned", [])}
         names.update({int(k): v["name"] for k, v in self._b.store.items() if v.get("name") and int(k) not in names})
+        unknown = sorted(a for a in shots if a not in names)[:50]
+        if unknown:   # games you no longer own (playtests, demos, refunds): ask the store, no key needed
+            cc = self._b.settings.get("store_region", "nl")
+            try:
+                import feeds
+                det = feeds.cached(f"shotnames:{','.join(map(str, unknown))}", "game",
+                                   lambda: {"d": {str(k): v.get("name", "") for k, v in feeds._details(unknown, cc).items()}}).get("d") or {}
+                names.update({int(k): v for k, v in det.items() if v})
+            except Exception:  # noqa: BLE001
+                pass
         return {"games": sorted(({"appid": a, "name": names.get(a, f"App {a}"), "n": len(v), "latest": v[0]["t"]} for a, v in shots.items()),
                                 key=lambda g: -g["latest"])}
 
@@ -2188,7 +2366,17 @@ class Api:
         return True
 
     def add_goal(self, goal):
-        goal = dict(goal)
+        if not isinstance(goal, dict) or goal.get("type") not in ("achievements", "perfect", "game"):
+            return False
+        goal = {k: goal[k] for k in ("type", "target", "period", "appid", "deadline") if k in goal}
+        try:
+            goal["target"] = max(1, int(goal.get("target") or 1))
+            if goal["type"] == "game":
+                goal["appid"] = int(goal["appid"])
+        except (KeyError, TypeError, ValueError):
+            return False
+        if goal.get("period") not in (None, "week", "month", "year"):
+            goal["period"] = "month"
         goal["id"] = f"g{int(time.time() * 1000)}"
         self._b.user["goals"].append(goal)
         self._b.save_user()
@@ -2210,7 +2398,8 @@ class Api:
             if new.get(secret) in (None, "", "__keep__"):
                 new.pop(secret, None)
         old_identity = (b.settings["key"], b.settings["user"])
-        b.settings = deep_merge(b.settings, new)
+        b.settings = typed_merge(b.settings, new)
+        b.clean_settings()
         b.save_settings()
         changed = old_identity != (b.settings["key"], b.settings["user"])
         return {"ok": True, "identity_changed": changed, "pace": b.pace_factor()}
@@ -2367,16 +2556,19 @@ class Api:
         b = self._b
         try:
             data = json.loads(text)
-            assert data.get("app") in ("popped", "easy100")  # easy100 = old name
+            assert isinstance(data, dict) and data.get("app") in ("popped", "easy100")  # easy100 = old name
         except Exception:
             return {"ok": False, "message": "That doesn't look like a Popped backup file."}
-        b.user = deep_merge(DEFAULT_USER, data.get("user", {}))
+        b.user = typed_merge(DEFAULT_USER, data.get("user"))
+        b.clean_user()
         b.save_user()
         keep = {k: b.settings.get(k, "") for k in SECRETS}
-        b.settings = deep_merge(DEFAULT_SETTINGS, {k: v for k, v in data.get("settings", {}).items() if k not in SECRETS})
+        sets = data.get("settings") if isinstance(data.get("settings"), dict) else {}
+        b.settings = typed_merge(DEFAULT_SETTINGS, {k: v for k, v in sets.items() if k not in SECRETS})
         b.settings.update(keep)
+        b.clean_settings()
         b.save_settings()
-        if data.get("overrides"):
+        if isinstance(data.get("overrides"), dict):
             save_json(F_OVERRIDES, data["overrides"])
         return {"ok": True}
 
@@ -2620,7 +2812,7 @@ class Api:
 
     def set_circle(self, steamids):
         import challenges
-        self._b.user.setdefault("challenges", {})["circle"] = [str(s) for s in (steamids or []) if str(s).isdigit()][:challenges.CIRCLE_MAX]
+        self._b.user.setdefault("challenges", {})["circle"] = [str(s) for s in (steamids or []) if challenges.is_sid(s)][:challenges.CIRCLE_MAX]
         self._b.save_user()
         return True
 

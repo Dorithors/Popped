@@ -14,6 +14,7 @@ History: data/challenges.json keeps each finished week's top three and race resu
 """
 from __future__ import annotations
 
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -239,8 +240,13 @@ def races(b) -> list[dict]:
     return out
 
 
+def is_sid(s) -> bool:
+    """A SteamID64 (17 digits starting 7656119)."""
+    return isinstance(s, (str, int)) and not isinstance(s, bool) and re.fullmatch(r"7656119\d{10}", str(s)) is not None
+
+
 def new_race(b, appid: int, steamids: list[str]) -> dict:
-    sids = [str(s) for s in steamids if str(s).isdigit()][:CIRCLE_MAX]
+    sids = [str(s) for s in steamids if is_sid(s)][:CIRCLE_MAX]
     if not sids:
         raise ValueError("Pick at least one friend.")
     if int(appid) not in b._games_by_id:

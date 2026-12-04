@@ -144,7 +144,11 @@ P.artSrc = (g, kind) => {
   return uniq([own && P.cached(own), `${P.artBase}/art/${g.appid}/${kind}?v=${S.settings.art_v || 0}`]);
 };
 /* any other Steam image (achievement icons, avatars) through the cache */
-P.cached = url => (P.artBase && /^https:\/\/([^/]+\.)?(steamstatic\.com|steampowered\.com|steamgriddb\.com|steamusercontent\.com)\//.test(url || ""))
+/* Steam's schema still gives achievement icons on its old image host, which lacks newer games' icons (404);
+   Steam's current host has old and new ones alike (backend.icon_url does the same) */
+P.iconUrl = url => typeof url === "string" && url.startsWith("https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/")
+  ? "https://shared.fastly.steamstatic.com/community_assets/images/apps/" + url.slice(66) : url;
+P.cached = url => (url = P.iconUrl(url), P.artBase && /^https:\/\/([^/]+\.)?(steamstatic\.com|steampowered\.com|steamgriddb\.com|steamusercontent\.com|akamaihd\.net)\//.test(url || ""))
   ? `${P.artBase}/img?u=${encodeURIComponent(url)}` : (url || "");
 /* <img> that walks a list of URLs; when all fail it calls the named fallback:
  *   "built"  -> cover built from the header (blurred copy behind, header in the middle, name below)
@@ -302,7 +306,7 @@ P.data = {
    (and its big art), so the page is usually ready by the time you click. */
 P.preload = hash => {
   const r = /^#\/read\/(\d+)\/(.+)$/.exec(hash || "");
-  if (r) { P.data.read(decodeURIComponent(r[2]), +r[1]).catch(() => {}); return; }
+  if (r) { P.data.read(P.decode(r[2]), +r[1]).catch(() => {}); return; }
   const f = /^#\/friend\/(\d+)/.exec(hash || "");
   if (f) { P.data.friendProfile(f[1]).catch(() => {}); return; }
   const m = /^#\/(game|app)\/(\d+)/.exec(hash || "");
@@ -502,9 +506,11 @@ function loadLook(id) {
  * =================================================================== */
 P.route = { name: "home", arg: "" };
 P.go = path => { const h = "#/" + path; if (location.hash === h) onRoute(); else location.hash = h; };
+/* decodeURIComponent that never throws: a hand-typed or truncated address ("%E0%A4%A") stays as it is */
+P.decode = s => { try { return decodeURIComponent(s); } catch { return s; } };
 function parse() {
   const [name, ...rest] = (location.hash.replace(/^#\/?/, "") || "home").split("/");
-  return { name: name || "home", arg: decodeURIComponent(rest.join("/")) };
+  return { name: name || "home", arg: P.decode(rest.join("/")) };
 }
 /* Instant Back/Forward: pages you leave are kept (their DOM and scroll position) for a few minutes,
    and Back/Forward puts them straight back instead of rebuilding them. A look opts in with
@@ -520,6 +526,7 @@ function navKind(hash) {
   return "new";
 }
 let shownHash = null;
+const NO_ACCOUNT = ["settings", "connect", "store", "app", "read"];
 async function onRoute() {
   const hash = location.hash || "#/home";
   const kind = navKind(hash);
@@ -530,7 +537,9 @@ async function onRoute() {
   }
   shownHash = hash;
   P.route = parse();
-  if (!S.settings.key_set && !S.has_data && !["settings", "connect"].includes(P.route.name)) P.route = { name: "connect", arg: "" };
+  // not connected yet: everything needs your Steam account except Settings and the store (store pages and
+  // the guide reader use public Steam data, no key)
+  if (!S.settings.key_set && !S.has_data && !NO_ACCOUNT.includes(P.route.name)) P.route = { name: "connect", arg: "" };
   const kept = pageCache.get(hash);
   pageCache.delete(hash);
   P.nav = { back: trailAt > 0, forward: trailAt < trail.length - 1 };
@@ -813,6 +822,11 @@ P.showShortcuts = () => overlay(`<h3>Keyboard shortcuts</h3><dl class="pc-keys">
 
 /* Global search (Ctrl+K): your games, friends, pages and settings instantly, the store as you type */
 const PAGE_LINKS = [["challenges", "Friend challenges"], ["calendar", "Calendar & deadlines"], ["settings/companion", "In-game companion"], ["next", "What should I hunt next?"], ["me", "Your profile"], ["me/sessions", "Play sessions"], ["me/screenshots", "Screenshots"], ["me/history", "Achievement history"], ["me/year", "Year in review"], ["me/badges", "Badges"], ["home", "Home"], ["store", "Store"], ["library", "Library"], ["wishlist", "Wishlist"], ["stats", "Stats"], ["friends", "Friends"], ["settings", "Settings"]];
+const SEARCH_GLYPH = {
+  find: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>`,
+  set: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 4h12M2 8h12M2 12h12"/><circle cx="5" cy="4" r="1.4" fill="currentColor"/><circle cx="11" cy="8" r="1.4" fill="currentColor"/><circle cx="7" cy="12" r="1.4" fill="currentColor"/></svg>`,
+  page: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3l5 5-5 5"/></svg>`,
+};
 P.openSearch = async () => {
   const el = overlay(`<div class="pc-search"><input class="pc-search-q" placeholder="Search your games, friends, the store and settings" spellcheck="false" autocomplete="off">
     <div class="pc-search-r"></div><div class="pc-search-f"><span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div></div>`, "pc-search-ov");
@@ -848,7 +862,7 @@ P.openSearch = async () => {
     let i = 0;
     box.innerHTML = groups.filter(([, l]) => l.length).map(([title, l]) => `${title ? `<div class="pc-search-h">${P.esc(title)}</div>` : ""}${l.map(x => {
       const k = i++;
-      const ico = x.g ? P.img(x.g, "icon", { cls: "pc-search-ico", fallback: "letter" }) : x.img ? `<img class="pc-search-ico" src="${P.esc(P.cached(x.img))}" alt="">` : `<span class="pc-search-ico"></span>`;
+      const ico = x.g ? P.img(x.g, "icon", { cls: "pc-search-ico", fallback: "letter" }) : x.img ? `<img class="pc-search-ico" src="${P.esc(P.cached(x.img))}" alt="">` : `<span class="pc-search-ico">${SEARCH_GLYPH[/search|profile/i.test(x.sub || "") ? "find" : /^Settings/.test(x.sub || "") ? "set" : "page"]}</span>`;
       return `<a class="pc-search-i ${k === sel ? "on" : ""}" data-k="${k}" href="${P.esc(x.h)}">${ico}<b>${P.esc(x.t)}</b><span>${P.esc(x.sub || "")}</span></a>`;
     }).join("")}`).join("") || `<div class="pc-search-none">Nothing found.</div>`;
     box.querySelectorAll("[data-k]").forEach(a => {
@@ -869,7 +883,8 @@ P.openSearch = async () => {
     else if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); mark(); box.querySelector(".on")?.scrollIntoView({ block: "nearest" }); }
     else if (e.key === "Enter") { e.preventDefault(); const it = items[sel]; if (it) { closeOverlay(); location.hash = it.h; } }
   };
-  draw();
+  // text typed while your games and friends were still loading: search for it now
+  if (q.value.trim()) q.oninput(); else draw();
 };
 
 /* =================================================================== *

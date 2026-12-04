@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import sys
 import mimetypes
 import threading
 import time
@@ -143,6 +144,7 @@ def get_art(b, appid: int, kind: str) -> Path | None:
 
 
 def get_url(url: str) -> Path | None:
+    url = backend.icon_url(url)
     if not _allowed(url):
         return None
     h = hashlib.sha1(url.encode()).hexdigest()
@@ -274,6 +276,12 @@ def serve(b) -> int:
         request_queue_size = 256
         daemon_threads = True
         allow_reuse_address = False   # on Windows, reuse would let a second copy bind a port already in use
+
+        def handle_error(self, request, client_address):
+            # the page dropped an image it no longer needs (you left the page): not worth a traceback
+            if isinstance(sys.exc_info()[1], (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+                return
+            super().handle_error(request, client_address)
 
     ART.mkdir(parents=True, exist_ok=True)
     ver = ART / f".v{CACHE_V}"

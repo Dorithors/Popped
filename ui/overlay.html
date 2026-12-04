@@ -294,8 +294,9 @@ function playSound(p){
   if (!p.volume) return;
   if (p.sound){
     const a = new Audio(p.sound.startsWith("data:") ? p.sound : "../" + p.sound); a.volume = Math.max(0, Math.min(1, p.volume));
-    a.play().catch(() => synth(p.style, p.tier, p.volume));
-  } else { try { synth(p.style, p.tier, p.volume); } catch (e) {} }
+    // window.lastSound says what played (for testing): "file", or the synth fallback and why
+    a.play().then(() => { window.lastSound = "file"; }).catch(e => { window.lastSound = "synth (file failed: " + (e && e.name) + ")"; synth(p.style, p.tier, p.volume); });
+  } else { window.lastSound = "synth"; try { synth(p.style, p.tier, p.volume); } catch (e) {} }
 }
 
 /* ------------------------------------------------------------------ *

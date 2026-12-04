@@ -256,6 +256,29 @@ def start_art(b: backend.Backend):
         artcache.prefetch(b)   # no refresh coming: fill in anything missing now
 
 
+UI_PORT = 42001   # pywebview's own default; the page's localStorage is tied to it, so keep it when it's free
+
+
+def ui_port() -> int:
+    """The port for pywebview's file server. pywebview always uses 42001 and doesn't notice when that's
+    taken: its server dies quietly and the windows load whatever already answers there (another
+    Popped, e.g. a copy from source next to the installed one, or any other pywebview app). So check
+    first, and move to the next free port only when 42001 is busy. A bind test is instant."""
+    import socket
+    for port in range(UI_PORT, UI_PORT + 50):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            s.bind(("127.0.0.1", port))
+            return port
+        except OSError:
+            continue
+        finally:
+            s.close()
+    return 0   # let pywebview pick a random one
+
+
 def fresh_ui_cache():
     """The window keeps an HTTP cache in data/webview. After Popped's UI files change (an update),
     clear it, so the window can't keep running old scripts it still thinks are fresh."""
@@ -427,7 +450,7 @@ def run_window(b: backend.Backend, notifier_only: bool, start_hidden: bool = Fal
             for fn in (lambda: tr.set_icon(ico), lambda: traymod.register_app_id(ico),
                        lambda: appicon.set_window_icons(ico),
                        lambda: main_data and appicon.ensure_launcher(ico, force=True),   # Popped.exe's own icon
-                       lambda: appicon.make_shortcuts(HERE / "popped.py", ico, only_existing=True)):
+                       lambda: main_data and appicon.make_shortcuts(HERE / "popped.py", ico, only_existing=True)):
                 try:
                     fn()
                 except Exception as e:  # noqa: BLE001
@@ -469,7 +492,8 @@ def run_window(b: backend.Backend, notifier_only: bool, start_hidden: bool = Fal
         main.events.closed += lambda: (state["quitting"] or quit_all())
         if b.settings.get("auto_refresh") and b.settings.get("key") and b.settings.get("user"):
             b.start_refresh()
-    webview.start(private_mode=False, storage_path=str(backend.DATA / "webview"), icon=str(icon_file))
+    webview.start(private_mode=False, storage_path=str(backend.DATA / "webview"), icon=str(icon_file),
+                  http_port=ui_port() or None)
 
 
 # --------------------------------------------------------------------------- #

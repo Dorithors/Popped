@@ -21,7 +21,7 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import backend
 
@@ -49,7 +49,7 @@ _cache: dict = {}
 # --------------------------------------------------------------------------- #
 # cache keys from Popped 0.1 holding data from sources Popped no longer reads (old news sources, Map Genie /
 # IGN lookups, YouTube's search page, Steam Hunters): dropped when the cache loads
-OLD_KEYS = ("news:", "game:", "maps:", "yt:", "shach:", "shuser:", "store:hunt", "store:app3:", "store:extras")
+OLD_KEYS = ("news:", "news2:", "game:", "maps:", "yt:", "shach:", "shuser:", "store:hunt", "store:app3:", "store:extras")
 
 
 def _load():
@@ -236,6 +236,15 @@ def tag_names() -> dict[int, str]:
     return _tagnames
 
 
+def _clip(text: str, n: int) -> str:
+    """Cut at a word boundary with an ellipsis (not mid-word)."""
+    text = text.strip()
+    if len(text) <= n:
+        return text
+    cut = text[:n].rsplit(" ", 1)[0].rstrip(" ,.;:-")
+    return cut + "…"
+
+
 def _details(appids: list[int], cc: str) -> dict[int, dict]:
     out, names = {}, tag_names()
     for i in range(0, len(appids), 50):
@@ -265,7 +274,7 @@ def _details(appids: list[int], cc: str) -> dict[int, dict]:
                             "count": rv.get("review_count", 0), "pct": rv.get("percent_positive")} if rv.get("review_count") else None,
                 "tags": tags,
                 "assets": {"header": url("header"), "capsule": url("main_capsule"), "cover": url("library_capsule")},
-                "short": ((it.get("basic_info") or {}).get("short_description") or "")[:220],
+                "short": _clip(html.unescape((it.get("basic_info") or {}).get("short_description") or ""), 220),
             }
     return out
 
@@ -354,6 +363,18 @@ def press_ok(n: dict) -> bool:
     return label in PRESS_OK and not FOREIGN.search(n.get("title", ""))
 
 
+STEAM_HOSTS = ("steamstatic.com", "steampowered.com", "steamusercontent.com", "steamcommunity.com", "akamaihd.net")
+
+
+def steam_own(it: dict) -> bool:
+    """Steam's news feed also carries press articles reposted by press groups (Game Rant, PC Gamer...):
+    keep developer posts (news/app/...) and groups whose art Steam hosts, leave the press reposts out."""
+    if "/news/app/" in it.get("url", ""):
+        return True
+    host = urlparse(it.get("image") or "").hostname or ""
+    return bool(host) and host.endswith(STEAM_HOSTS)
+
+
 def steam_news(appids: list[int], names: dict[int, str], patch_only: bool) -> list[dict]:
     def one(appid):
         params = {"appid": appid, "count": 10 if patch_only else 5, "maxlength": 0 if patch_only else 400}
@@ -402,7 +423,7 @@ def news(b: "backend.Backend", groups: list[str], force: bool = False) -> dict:
         feeds = [(gname, name, url) for gname in groups for name, url in NEWS_GROUPS[gname][1]]
         with ThreadPoolExecutor(max_workers=6) as pool:
             for gname, chunk in pool.map(lambda f: (f[0], parse_feed(f[1], get_bytes(f[2]) or b"")), feeds):
-                items += [{**x, "group": gname} for x in chunk[:12]]
+                items += [{**x, "group": gname} for x in chunk[:12] if gname != "deck" or steam_own(x)]
         if "steam" in groups:
             ids, names = your_games(b, 30, 6)
             items += [{**x, "group": "steam"} for x in steam_news(ids, names, patch_only=False)]
@@ -417,7 +438,7 @@ def news(b: "backend.Backend", groups: list[str], force: bool = False) -> dict:
         if not out:
             raise RuntimeError("No news could be loaded.")
         return {"items": out, "groups": [[g, NEWS_GROUPS[g][0]] for g in groups]}
-    return cached("news2:" + ",".join(sorted(groups)), "news", build, force)   # news2: after the source list changed
+    return cached("news3:" + ",".join(sorted(groups)), "news", build, force)   # news3: Steam's feed without press reposts
 
 
 def changelogs(b: "backend.Backend", force: bool = False) -> dict:

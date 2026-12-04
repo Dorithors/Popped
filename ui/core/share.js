@@ -114,7 +114,7 @@ async function gameCard(g) {
   if (g.done) {
     cup(ctx, 56, y - 4, 56, C.gold);
     text(ctx, "100%", 128, y + 44, { size: 64, weight: 700, color: C.gold });
-    text(ctx, `All ${g.total_ach} achievements`, 56, y + 92, { size: 24, weight: 600, color: C.t1 });
+    text(ctx, g.total_ach === 1 ? "The only achievement" : `All ${g.total_ach} achievements`, 56, y + 92, { size: 24, weight: 600, color: C.t1 });
     text(ctx, [g.completed_at ? `Completed ${fmtDay(g.completed_at)}` : "", g.playtime_h ? `${nf(Math.round(g.playtime_h))} hours played` : ""].filter(Boolean).join("  ·  "), 56, y + 126, { size: 20, color: C.t2, max: 640 });
   } else {
     text(ctx, `${g.unlocked}`, 56, y + 50, { size: 64, weight: 700 });

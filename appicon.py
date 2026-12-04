@@ -318,6 +318,26 @@ def ensure_launcher(ico_path: Path, force=False) -> str:
     return build_launcher(ico_path)
 
 
+def _lnk_points_here(lnk: Path, script: Path) -> bool:
+    """Does this existing shortcut start this copy of Popped (its Popped.exe, or pythonw with its
+    popped.py)? Another copy's shortcut (the installed one, while a copy from source or a demo runs)
+    must be left alone."""
+    import os
+    import subprocess
+    ps = "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:P_LNK); $s.TargetPath; $s.Arguments"
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+                           env={**os.environ, "P_LNK": str(lnk)}, capture_output=True, text=True,
+                           timeout=20, creationflags=0x08000000)
+        target, _, args = r.stdout.strip().partition("\n")
+        t = Path(target.strip()).resolve()
+    except Exception:  # noqa: BLE001
+        return False
+    if t == LAUNCHER.resolve():
+        return True
+    return t.name.lower().startswith("python") and str(script.resolve()).lower() in args.lower()
+
+
 def make_shortcuts(script: Path, ico_path: Path, which=("desktop", "start"), only_existing=False) -> dict:
     """Create (or update) Popped shortcuts on the desktop and in the Start menu. They point at
     Popped.exe, which also stamps them with the app ID "Popped" (one taskbar button when pinned);
@@ -330,7 +350,7 @@ def make_shortcuts(script: Path, ico_path: Path, which=("desktop", "start"), onl
     use_exe = LAUNCHER.exists() and script.parent.resolve() == HERE
     done = {}
     for kind, lnk in shortcut_paths().items():
-        if kind not in which or (only_existing and not lnk.exists()):
+        if kind not in which or (only_existing and not (lnk.exists() and _lnk_points_here(lnk, script))):
             continue
         try:
             if use_exe:

@@ -63,7 +63,7 @@ function cover(g) {
       ${g.done ? `<span class="sh-cov-done" title="Perfect">${I.trophy}</span>` : ""}
       <i class="sh-cov-sheen"></i>
       <div class="sh-cov-hover"><b>${esc(g.name)}</b>${g.total_ach ? `${pctBar(g.pct, g.done ? "gold" : "")}
-        <span>${g.unlocked}/${g.total_ach} · ${Math.floor(g.pct)}%</span><span>${timeLeft(g)}</span>${g.done ? "" : diffTag(g)}` : `<span>No achievements · ${P.hrs(g.playtime_h)} played</span>`}
+        <span>${g.unlocked}/${g.total_ach} · ${Math.floor(g.pct)}%</span>${g.done || g.est_left_h != null ? `<span>${timeLeft(g)}</span>` : ""}${g.done ? "" : diffTag(g)}` : `<span>No achievements · ${P.hrs(g.playtime_h)} played</span>`}
         ${g.installed ? `<span class="sh-cov-inst">${I.download}Installed${g.size ? " · " + P.bytes(g.size) : ""}</span>` : ""}</div></div></a>`;
 }
 /* popover menu anchored to a button. items: [{label, on, checked, sep, header}] or html */
@@ -138,7 +138,7 @@ const TITLE_MENUS = () => ({
   Games: [
     { label: "Game library", on: () => P.go("library") },
     { label: "What should I hunt next?", on: () => P.go("next") },
-    { label: "In-game companion", on: () => P.api.companion("toggle") },
+    { label: "In-game companion", on: async () => { const r = await P.api.companion("toggle"); if (r && !r.ok) P.toast(r.message); } },
     { sep: true },
     { label: "Steam downloads", on: () => P.actions.openUrl("steam://open/downloads") },
   ],
@@ -356,6 +356,8 @@ async function render(route, kept) {
   if (kept) {                       // Back/Forward: put the page back as it was
     main.replaceChildren(...kept.nodes);
     main.scrollTop = kept.scroll;
+    // a video taken out of the page pauses; looping backgrounds (profiles) start again
+    $$("video[autoplay][loop]", main).forEach(v => v.play().catch(() => {}));
   } else {
     main.scrollTop = 0;
     await (PAGES[route.name] || pHome)(main, route.arg);
@@ -406,7 +408,7 @@ function tile(g) {
       ${g.tracked ? `<span class="sh-cov-pin" title="Tracking">${I.star}</span>` : ""}
       ${g.deck === "verified" ? `<span class="sh-tile-deck" title="Steam Deck Verified">${DECK_ICON}</span>` : ""}</div>
     ${g.total_ach ? pctBar(g.pct, g.done ? "gold" : "") : ""}
-    <div class="sh-tile-t"><b>${esc(g.name)}</b>${g.total_ach ? `<span>${g.unlocked}/${g.total_ach} · ${timeLeft(g)}</span>` : ""}</div></a>`;
+    <div class="sh-tile-t"><b>${esc(g.name)}</b>${g.total_ach ? `<span>${g.unlocked}/${g.total_ach}${g.done || g.est_left_h != null ? ` · ${timeLeft(g)}` : ` · ${Math.floor(g.pct)}%`}</span>` : ""}</div></a>`;
 }
 function tileRow(games, grouped) {
   if (!games.length) return `<div class="sh-shelf-empty">Nothing here yet.</div>`;
@@ -437,7 +439,7 @@ async function drawCont(el, cands) {
   el.innerHTML = `<div class="sh-cont-bg">${P.img(g0, "hero", { fallback: "header", cls: "sh-cont-img" })}</div><div class="sh-cont-shade"></div>
     <div class="sh-cont-l"><div class="sh-cont-k">Continue hunting</div>
       <div class="sh-cont-logo">${P.img(g0, "logo", { fallback: "text", alt: g0.name })}</div>
-      <div class="sh-cont-stats"><b>${g0.unlocked}/${g0.total_ach}</b> achievements<span>·</span>${Math.floor(g0.pct)}%<span>·</span>${g0.est_left_h == null ? "no time estimate" : "≈ " + P.hrs(g0.est_left_h) + " left"}<span>·</span>${diffTag(g0)}</div>
+      <div class="sh-cont-stats"><b>${g0.unlocked}/${g0.total_ach}</b> achievements<span>·</span>${Math.floor(g0.pct)}%<span>·</span>${g0.est_left_h == null ? "" : "≈ " + P.hrs(g0.est_left_h) + " left<span>·</span>"}${diffTag(g0)}</div>
       ${pctBar(g0.pct, "wide")}
       <div class="sh-cont-act"><button class="sh-play" id="shContPlay">${I.play}Play</button><a class="sh-btn ghost" href="#/game/${g0.appid}">Game page</a><a class="sh-link" href="#/next">What should I hunt next?</a></div></div>
     <div class="sh-cont-next"><div class="sh-cont-k">Next up <em>easiest first</em></div><div id="shNext" class="sh-dim small">Loading…</div></div>
@@ -474,6 +476,20 @@ async function drawFeed(el, force) {
     const m = $("#shFeedMore", body); if (m) m.onclick = () => { feedShown += 12; draw(); };
   };
   draw();
+  // the right column (Coming up, New on PC, Friends) is often much taller: show more news so no big empty gap is left
+  const right = el.parentElement?.querySelector(".sh-home2-r");
+  if (right && mode === "news") {
+    const fill = () => {
+      if (!el.isConnected) return ro.disconnect();
+      const list = feedFilter !== "all" ? f.items.filter(i => i.group === feedFilter) : f.items;
+      const gap = right.offsetHeight - el.offsetHeight, per = $(".sh-news", el)?.offsetHeight || 120;
+      if (gap > per && feedShown < list.length) { feedShown = Math.min(list.length, feedShown + Math.floor(gap / per)); draw(); }
+    };
+    el._ro?.disconnect();   // the feed's reload button draws it again: one watcher at a time
+    const ro = el._ro = new ResizeObserver(P.debounce(fill, 120));
+    ro.observe(right);
+    setTimeout(fill, 150);   // also once now: a background window doesn't report sizes until it's shown
+  }
 }
 function newsImg(i) {
   if (i.image) return `<img alt="" loading="lazy" src="${esc(i.image)}" onerror="this.remove()">`;
@@ -608,7 +624,8 @@ let LF = null, filtersOpen = false;
 const LIB_GROUPS = L => [
   ["status", "Status", P.GROUPS.map(([k, l]) => [k, l])],
   ["diff", "Difficulty", ["easy", "moderate", "hard", "brutal", "unknown"].map(d => [d, P.DIFF[d]])],
-  ["time", "Time left", P.TIME_BUCKETS.map(([k, l]) => [k, l])],
+  // only when a game has a time to 100% (your own times; there's no outside source any more)
+  ...(L.games.some(g => g.est_left_h != null) || (LF && LF.time.size) ? [["time", "Time left", P.TIME_BUCKETS.map(([k, l]) => [k, l])]] : []),
   ["play", "Play time", P.PLAY_BUCKETS.map(([k, l]) => [k, l])],
   ["ctrl", "Controller", [["full", "Full support"], ["partial", "Partial"], ["none", "None"], ["unknown", "Unknown"]]],
   ["deck", "Steam Deck", [["verified", "Verified"], ["playable", "Playable"], ["unsupported", "Unsupported"], ["unknown", "Unknown"]]],
@@ -635,12 +652,16 @@ async function pLibrary(main) {
   const L = await P.data.lib();
   LF = LF || P.freshFilters();
   const F = LF, groups = LIB_GROUPS(L);
+  // the time sorts only mean something once a game has a time to 100% (your own)
+  const timed = L.games.some(g => g.est_left_h != null || g.c100_h != null);
+  const sorts = Object.entries(P.SORTS).filter(([k]) => timed || !["left", "c100"].includes(k));
+  if (!sorts.some(([k]) => k === F.sort)) F.sort = "recent";
   main.innerHTML = `<div class="sh-page sh-libpage">
     <div class="sh-lib-head"><h2>All games <span class="sh-count" id="shCnt"></span></h2>
       <a class="sh-btn ghost small" href="#/next" title="A few quick choices, then a ranked pick">${I.flag}What next?</a>
       <button class="sh-fbtn sh-ftoggle ${filtersOpen ? "open" : ""}" id="shFOpen">${I.filter}Filters<b id="shFN" hidden></b>${I.down}</button>
       <label class="sh-fsearch">${I.search}<input id="shLQ" placeholder="Search by name" value="${esc(F.q)}"></label>
-      <label class="sh-sortby">Sort by <select class="sh-select" id="shSort">${Object.entries(P.SORTS).map(([k, [l]]) => `<option value="${k}" ${F.sort === k ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
+      <label class="sh-sortby">Sort by <select class="sh-select" id="shSort">${sorts.map(([k, [l]]) => `<option value="${k}" ${F.sort === k ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
     <div class="sh-fpanel" id="shFPanel" ${filtersOpen ? "" : "hidden"}>
       ${groups.map(([k, l, opts]) => `<div class="sh-fgrp ${k === "genres" ? "wide" : ""}"><h4>${l}</h4><div class="sh-fopts">${opts.map(([v, lab, n]) =>
         `<label><input type="checkbox" data-k="${k}" value="${esc(v)}" ${F[k].has(v) ? "checked" : ""}><span>${esc(lab)}</span>${n != null ? `<em>${n}</em>` : ""}</label>`).join("")}</div></div>`).join("")}
@@ -649,7 +670,7 @@ async function pLibrary(main) {
     </div>
     <div class="sh-fchips" id="shFChips"></div>
     <div class="sh-grid" id="shGrid"></div></div>`;
-  const label = (k, v) => (groups.find(g => g[0] === k)[2].find(o => o[0] === v) || [v, v])[1];
+  const label = (k, v) => ((groups.find(g => g[0] === k) || [, , []])[2].find(o => o[0] === v) || [v, v])[1];
   const draw = () => {
     const list = P.filterGames(F.noAch ? [...L.games, ...(L.noach || [])] : L.games, F), n = P.filterCount(F);
     $("#shCnt").textContent = `(${list.length})`;
@@ -1086,7 +1107,7 @@ async function drawFriends(g) {
 /* ------------------------------------------------------------------ *
  *  WISHLIST
  * ------------------------------------------------------------------ */
-let WF = { sale: false, sort: "c100" };
+let WF = { sale: false, sort: "diff" };
 function wishRow(i) {
   const r = i.reviews;
   return `<a class="sh-rel sh-wrow2" href="#/app/${i.appid}" title="${esc(i.name)}">
@@ -1094,7 +1115,7 @@ function wishRow(i) {
     <div class="sh-rel-t"><b>${esc(i.name)}</b>
       <span class="sh-rel-tags">${(i.tags && i.tags.length ? i.tags : i.genres).slice(0, 3).map(esc).join(" · ")}</span>
       <span class="sh-rel-rev ${revClass(r)}">${r ? `${esc(r.label)}${r.score ? ` <em>(${P.nf.format(r.count)})</em>` : ""}` : ""}</span></div>
-    <div class="sh-wfacts"><span title="Achievements">${I.trophy}${i.total_ach}</span><span title="Time to 100% (your own)">${I.grind}${P.fmtH(i.c100_h)}</span>${diffTag(i)}</div>
+    <div class="sh-wfacts"><span title="Achievements">${I.trophy}${i.total_ach}</span>${i.c100_h != null ? `<span title="Time to 100% (your own)">${I.grind}${P.fmtH(i.c100_h)}</span>` : ""}${diffTag(i)}</div>
     <div class="sh-rel-deck">${i.deck === "verified" ? `<span class="sh-deckb v" title="Steam Deck Verified">${DECK_ICON}Verified</span>`
       : i.deck === "playable" ? `<span class="sh-deckb p" title="Steam Deck Playable">${DECK_PLAY}Playable</span>` : ""}</div>
     <div class="sh-price sm">${i.discount ? `<span class="sh-disc">-${i.discount}%</span><div><s>${esc(i.price_initial)}</s><b>${esc(i.price)}</b></div>`
@@ -1104,6 +1125,9 @@ async function pWishlist(main) {
   if (!S.has_data) return pConnect(main);
   let w = await P.data.wishlist();
   const draw = () => {
+    // wishlist games only have a time when you set one yourself, so "Quickest to 100%" only shows when one does
+    const timed = w.items.some(i => i.c100_h != null);
+    if (WF.sort === "c100" && !timed) WF.sort = "diff";
     const srt = { c100: (a, b) => (a.c100_h ?? 1e9) - (b.c100_h ?? 1e9), discount: (a, b) => b.discount - a.discount,
       diff: (a, b) => (b.rarest_pct ?? -1) - (a.rarest_pct ?? -1), name: (a, b) => a.name.localeCompare(b.name),
       reviews: (a, b) => ((b.reviews || {}).pct ?? -1) - ((a.reviews || {}).pct ?? -1) }[WF.sort];
@@ -1115,9 +1139,9 @@ async function pWishlist(main) {
         <div class="sh-chips"><button id="shWSale" class="${WF.sale ? "on" : ""}">${WF.sale ? I.check : ""}On sale only</button></div>
         <button class="sh-ico" id="shWRef" title="${w.running ? "Checking wishlist…" : "Check wishlist and prices again"}" ${w.running ? "disabled" : ""}>${I.refresh}</button>
         <span class="sh-dim small">${w.running ? "Checking wishlist…" : w.refreshed_at ? "Checked " + P.ago(w.refreshed_at) : ""}</span>${w.error ? `<span class="sh-sync-err">${esc(w.error)}</span>` : ""}
-        <label class="sh-sortby">Sort by <select class="sh-select" id="shWSort">${[["c100", "Quickest to 100%"], ["diff", "Easiest achievements"], ["discount", "Biggest discount"], ["reviews", "Best reviewed"], ["name", "Name"]].map(([v, l]) => `<option value="${v}" ${WF.sort === v ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
+        <label class="sh-sortby">Sort by <select class="sh-select" id="shWSort">${[...(timed ? [["c100", "Quickest to 100%"]] : []), ["diff", "Easiest achievements"], ["discount", "Biggest discount"], ["reviews", "Best reviewed"], ["name", "Name"]].map(([v, l]) => `<option value="${v}" ${WF.sort === v ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
       <div class="sh-wish2">${items.length ? group("On sale", sale) + group("Full price", full)
-        : `<div class="sh-empty">${w.refreshed_at ? "No wishlisted games with achievements match." : "Check your wishlist to see which games are quick to 100% and on sale."}</div>`}</div></div>`;
+        : `<div class="sh-empty">${w.refreshed_at ? "No wishlisted games with achievements match." : "Check your wishlist to see which games have easy achievements and which are on sale."}</div>`}</div></div>`;
     $("#shWSale").onclick = () => { WF.sale = !WF.sale; draw(); };
     $("#shWSort").onchange = e => { WF.sort = e.target.value; draw(); };
     $("#shWRef").onclick = async () => { await P.api.refresh_wishlist(); w.running = true; draw(); wait(); };
@@ -1406,9 +1430,18 @@ function storeRow(x, extra = "") {
     <div class="sh-rel-deck">${deckBadge(x)}</div>${priceBox(x)}</a>`;
 }
 let storeTab = "top", featI = 0, featTimer = null;
+/* Special offers fill whole rows only (no single leftover card on a row of its own) */
+function fullRows() {
+  const el = $("#shSpec"); if (!el) return;
+  const items = [...el.children]; items.forEach(x => x.hidden = false);
+  const cols = getComputedStyle(el).gridTemplateColumns.split(" ").filter(Boolean).length || 1;
+  const keep = Math.max(cols, items.length - items.length % cols);
+  items.forEach((x, i) => x.hidden = i >= keep);
+}
+addEventListener("resize", P.debounce(fullRows, 150));
 async function pStore(main, arg) {
   clearInterval(featTimer);
-  if ((arg || "").startsWith("search/")) return pStoreSearch(main, decodeURIComponent(arg.slice(7)));
+  if ((arg || "").startsWith("search/")) return pStoreSearch(main, arg.slice(7));
   if ((arg || "").startsWith("browse/")) { const [, kind, ...v] = arg.split("/"); return pStoreBrowse(main, kind, v.join("/")); }
   main.innerHTML = `<div class="sh-page sh-store">${storeSearchBar()}
     <section class="sh-feat" id="shFeat"><div class="sh-dim small">Loading the store…</div></section>
@@ -1424,6 +1457,7 @@ async function pStore(main, arg) {
   $("#shSpec").innerHTML = (f.specials || []).slice(0, 12).map(x => `<a class="sh-spec" href="#/app/${x.appid}" title="${esc(x.name)}">
       <div class="sh-spec-img">${P.img(x, "header", { alt: x.name, fallback: "built" })}</div>
       <div class="sh-spec-t"><b>${esc(x.name)}</b>${ownTags(x)}</div>${priceBox(x)}</a>`).join("") || `<div class="sh-dim small">No special offers right now.</div>`;
+  fullRows();
   const drawList = () => {
     $$("[data-st2]").forEach(b => b.classList.toggle("on", b.dataset.st2 === storeTab));
     $("#shStoreList").innerHTML = (f[storeTab] || []).map(x => storeRow(x)).join("") || `<div class="sh-dim small">Nothing here.</div>`;
@@ -1443,8 +1477,8 @@ function drawFeat(list) {
         <div class="sh-feat-tags">${tagLinks(x.tags, 4)}</div>
         <div class="sh-feat-m">${revSpan(x.reviews)}${deckBadge(x)}${x.has_ach ? `<span class="sh-rel-ach" title="Has Steam achievements">${I.trophy}</span>` : ""}</div>
         ${priceBox(x, "lg")}</div>
-      <button class="sh-feat-arrow l" id="shFPrev">${I.left}</button><button class="sh-feat-arrow r" id="shFNext">${I.right}</button></div>
-    <div class="sh-feat-dots">${list.map((_, i) => `<button data-fi="${i}" class="${i === featI ? "on" : ""}"></button>`).join("")}</div>`;
+      <button class="sh-feat-arrow l" id="shFPrev" title="Previous" aria-label="Previous">${I.left}</button><button class="sh-feat-arrow r" id="shFNext" title="Next" aria-label="Next">${I.right}</button></div>
+    <div class="sh-feat-dots">${list.map((_, i) => `<button data-fi="${i}" class="${i === featI ? "on" : ""}" aria-label="Featured ${i + 1} of ${list.length}"></button>`).join("")}</div>`;
   const go = i => { featI = (i + list.length) % list.length; drawFeat(list); };
   $("#shFPrev").onclick = () => go(featI - 1); $("#shFNext").onclick = () => go(featI + 1);
   $$("[data-fi]", el).forEach(b => b.onclick = () => go(+b.dataset.fi));
@@ -1632,14 +1666,33 @@ async function pConnect(main) {
     ${S.installed ? `<label>Updates<select class="sh-select" id="cUpd">
       <option value="ask" ${S.settings.update_mode !== "auto" ? "selected" : ""}>Show what's new and ask me first</option>
       <option value="auto" ${S.settings.update_mode === "auto" ? "selected" : ""}>Update automatically when I quit Popped</option></select></label>` : ""}
-    <div class="sh-gr"><button class="sh-play" id="cGo">Connect</button><span class="sh-dim small">The key is stored only on this PC. The first refresh can take a while for big libraries.</span></div></div></div>`;
+    <div class="sh-gr"><button class="sh-play" id="cGo">Connect</button><span class="sh-dim small">The key is stored only on this PC. The first refresh can take a while for big libraries.</span></div>
+    <div class="sh-cmsg" id="cMsg" hidden></div>
+    <p class="sh-dim small sh-connect-store">Just looking around? <a href="#/store">Browse the store</a>: it works without an account.</p></div></div>`;
+  const msg = (text, err) => { const m = $("#cMsg", main); if (m) { m.hidden = !text; m.className = "sh-cmsg" + (err ? " err" : ""); m.textContent = text; } };
+  if (S.settings.user && !S.has_data) {   // a refresh that already failed: say why here, not only in the top bar
+    const st = await P.api.status().catch(() => null);
+    if (st?.refresh?.error && !st.refresh.running) msg(st.refresh.error, true);
+  }
   $("#cGo").onclick = async () => {
     const user = $("#cUser").value.trim(), key = $("#cKey").value.trim();
-    if (!user || (!key && !S.settings.key_set)) { P.toast("Fill in your profile and API key"); return; }
+    if (!user || (!key && !S.settings.key_set)) { msg("Fill in your Steam profile and your API key.", true); return; }
+    if (key && !/^[0-9A-Fa-f]{32}$/.test(key)) { msg("That doesn't look like a Steam Web API key: it's 32 letters and numbers (0–9, A–F).", true); return; }
+    const btn = $("#cGo"); btn.disabled = true;
     const upd = $("#cUpd")?.value;
     await P.saveNow({ user, ...(key ? { key } : {}), ...(upd ? { update_mode: upd } : {}) });
     await P.actions.refresh(true);
-    P.go("home");
+    // stay here until the first stage is past, so a wrong profile or key is explained on this page
+    for (let i = 0; i < 120 && main.isConnected; i++) {
+      const st = (await P.api.status().catch(() => null))?.refresh;
+      if (!st) break;
+      if (st.error && !st.running) { msg(st.error, true); btn.disabled = false; return; }
+      if (st.running && st.stage !== "Starting" && st.stage !== "Finding your profile") break;
+      msg(st.running ? `${st.stage}…` : ""); 
+      if (!st.running) break;
+      await new Promise(r => setTimeout(r, 500));
+    }
+    if (main.isConnected) P.go("home");
   };
 }
 
@@ -1675,7 +1728,13 @@ function wire(r, el) {
   const inp = el.querySelector("input, select");
   if (r.type === "toggle") inp.onchange = () => P.setSetting(r.path, inp.checked);
   else if (r.type === "text" || r.type === "select") inp.onchange = () => P.setSetting(r.path, inp.value);
-  else if (r.type === "number") inp.onchange = () => P.setSetting(r.path, +inp.value);
+  else if (r.type === "number") inp.onchange = () => {   // typed values skip min/max: empty or out of range goes back / is clamped
+    let v = inp.value.trim() === "" ? NaN : +inp.value;
+    if (!isFinite(v)) { inp.value = r.value; return P.toast("Enter a number"); }
+    if (r.min != null && r.min !== "") v = Math.max(+r.min, v);
+    if (r.max != null && r.max !== "") v = Math.min(+r.max, v);
+    inp.value = r.value = v; P.setSetting(r.path, v);
+  };
   else if (r.type === "range") inp.oninput = () => { el.querySelector("output").textContent = r.fmt(+inp.value); P.setSetting(r.path, +inp.value); };
   else if (r.type === "secret") el.querySelector("button").onclick = async () => { await P.settingsApi.saveSecret(r.path, inp.value); inp.value = ""; inp.placeholder = "Saved. Paste a new one to replace it."; };
   else if (r.type === "buttons") $$("[data-b]", el).forEach(b => b.onclick = () => r.buttons[+b.dataset.b][1]());
@@ -1907,8 +1966,13 @@ async function pNext(main) {
   const L = await P.data.lib();
   const genres = L.genres.slice(0, 12).map(([g]) => g);
   const chips = (k, opts) => `<div class="sh-nx-chips">${opts.map(([v, l]) => `<button data-nx="${k}" data-v="${esc(v)}" class="${String(NX[k]) === String(v) ? "on" : ""}">${esc(l)}</button>`).join("")}</div>`;
+  // times to 100% are your own (set on game pages): without any, the time question can't pick anything
+  const timed = L.games.filter(g => !g.done && !g.hidden && g.est_left_h != null).length;
+  if (!timed) NX.time = "";
   main.innerHTML = `<div class="sh-page sh-nextpage"><h1 class="sh-nx-h">What should I hunt next?</h1>
-    <div class="sh-nx-q"><label>How much time do you have?</label>${chips("time", [["", "Doesn't matter"], ["1", "Under an hour"], ["3", "1–3 hours"], ["10", "An evening or two"], ["long", "A long project"]])}</div>
+    <div class="sh-nx-q"><label>How much time do you have?</label>${timed
+      ? chips("time", [["", "Doesn't matter"], ["1", "Under an hour"], ["3", "1–3 hours"], ["10", "An evening or two"], ["long", "A long project"]])
+      : `<div class="sh-dim small">Set your own time to 100% on a few game pages and Popped can pick by the time you have.</div>`}</div>
     <div class="sh-nx-q"><label>What are you in the mood for?</label>${chips("genre", [["", "Anything"], ...genres.map(g => [g, g])])}</div>
     <div class="sh-nx-q"><label>Difficulty</label>${chips("diff", [["", "Any"], ["chill", "Easy or moderate"], ["hard", "A challenge"]])}</div>
     <div class="sh-nx-q"><label>Progress</label>${chips("prog", [["", "Any"], ["started", "Something I started"], ["new", "Something new"]])}</div>
@@ -1933,7 +1997,7 @@ async function pNext(main) {
       sc += { easy: 2, moderate: 1.2, hard: .4, brutal: 0, unknown: .3 }[g.diff] ?? 0;
       sc += g.pct / 40 + (g.tracked ? 1.5 : 0) + (h != null && h < 15 ? 1 : 0);
       if (g.last_played) sc += Math.max(0, 1 - (Date.now() / 1000 - g.last_played) / (86400 * 120));
-      if (h != null) why.push(`≈ ${P.hrs(h)} left`); else why.push("no time estimate");
+      if (h != null) why.push(`≈ ${P.hrs(h)} left`);
       why.push(P.DIFF[g.diff] || "");
       if (g.unlocked) why.push(`${Math.floor(g.pct)}% done`); else why.push("not started");
       if (g.tracked) why.push("tracked");
@@ -1944,7 +2008,7 @@ async function pNext(main) {
     $("#shNxList").innerHTML = scored.slice(0, 8).map(({ g, why }, i) => `<a class="sh-nx-r" href="#/game/${g.appid}">
         <em class="sh-nx-n">${i + 1}</em><div class="sh-nx-img">${P.img(g, "header", { alt: g.name, fallback: "built" })}</div>
         <div class="sh-nx-t"><b>${esc(g.name)}</b><span>${why.map(esc).join(" · ")}</span>${pctBar(g.pct)}</div>${diffTag(g)}</a>`).join("")
-      || `<div class="sh-empty">No games fit all of that. Try loosening a choice.</div>`;
+      || `<div class="sh-empty">No games fit all of that. Try loosening a choice.${NX.time ? ` Only ${P.plural(timed, "unfinished game")} ${timed === 1 ? "has" : "have"} a time to 100%: set yours on game pages.` : ""}</div>`;
   };
   $$("[data-nx]", main).forEach(b => b.onclick = () => {
     const k = b.dataset.nx;
@@ -1990,6 +2054,8 @@ function spShell(o) {
 async function spFill(root, sid, { comments = true, side = true } = {}) {
   const c = await P.data.community(sid).catch(() => null);
   if (!c || !root.isConnected) return;
+  const lvEl = $(".sp-lv-row .sh-lvl", root);   // no level from the Web API (private profile): the page shows it
+  if (lvEl && lvEl.textContent === "?" && c.level != null) { lvEl.textContent = c.level; lvEl.style.borderColor = lvlColor(c.level); }
   const bg = $("#spBg", root);
   if (c.bg_video && (c.bg_video.webm || c.bg_video.mp4)) {
     bg.innerHTML = `<video autoplay muted loop playsinline poster="${esc(P.cached(c.bg_video.poster))}">${c.bg_video.webm ? `<source src="${esc(c.bg_video.webm)}" type="video/webm">` : ""}${c.bg_video.mp4 ? `<source src="${esc(c.bg_video.mp4)}" type="video/mp4">` : ""}</video>`;
@@ -2254,7 +2320,7 @@ async function pRead(main, arg) {
   const x = await P.data.read(url, page);
   if (P.route.name !== "read" || P.route.arg !== arg) return;
   const el = $(".sh-read", main);
-  if (x.error && !x.title) { el.innerHTML = `<div class="sh-empty">${esc(x.error)}<br><br><a class="sh-link" href="steam://openurl/${esc(url)}">Open in Steam ${I.ext}</a></div>`; return; }
+  if (x.error && !x.title) { el.innerHTML = `<div class="sh-empty">${esc(x.error)}${/^https:\/\/steamcommunity\.com\//.test(url) ? `<br><br><a class="sh-link" href="steam://openurl/${esc(url)}">Open in Steam ${I.ext}</a>` : ""}</div>`; return; }
   const owned = x.appid && S.lib?.games?.some(g => g.appid === x.appid);
   const game = x.appid ? `<a class="sh-link" href="#/${owned ? "game" : "app"}/${x.appid}">${esc(S.lib?.games?.find(g => g.appid === x.appid)?.name || "Game page")}</a><span>›</span>` : "";
   const openSteam = `<a class="sh-btn ghost" href="steam://openurl/${esc(x.url)}" title="Rate, comment or favourite in Steam">${I.ext}Open in Steam</a>`;
@@ -2359,7 +2425,7 @@ function drawGameTime(g) {
       <button class="sh-btn small" id="shTimeSave">${g.time_src === "own" ? "Change" : "Use my time"}</button>
       ${g.time_src === "own" ? `<button class="sh-link" id="shTimeClr">Clear my time</button>` : ""}</div>`;
   const save = v => P.actions.setTime(g.appid, v);   // "changed" redraws the page
-  $("#shTimeSave", el).onclick = () => { const v = parseFloat($("#shTimeIn", el).value); if (v > 0) save(v); else P.toast("Enter your hours to 100%"); };
+  $("#shTimeSave", el).onclick = () => { const v = parseFloat($("#shTimeIn", el).value); if (v > 0 && v <= 10000) save(v); else P.toast("Enter your hours to 100% (up to 10,000)"); };
   $("#shTimeIn", el).onkeydown = e => { if (e.key === "Enter") $("#shTimeSave", el).click(); };
   const clr = $("#shTimeClr", el); if (clr) clr.onclick = () => save(null);
 }
@@ -2413,14 +2479,20 @@ async function drawStatsForecast(el) {
     const soon = F.games.filter(x => x.date).slice(0, 8);
     const act = F.games.filter(x => x.est_left_h != null && x.last_played > Date.now() / 1000 - 90 * 86400);
     const actH = act.reduce((t, x) => t + x.est_left_h, 0), actWhen = actH ? Date.now() / 1000 + actH / wh * 7 * 86400 : null;
-    el.innerHTML = `<div class="sh-fc-sum"><div><b>${P.nf.format(Math.round(B.hours))} h</b><span>left in ${P.plural(B.games, "started game")}${B.unknown ? ` (${B.unknown} without a time)` : ""}</span></div>
+    // no game has a time to 100% (you set those yourself on game pages): don't claim "0 h left"
+    const noTimes = !B.hours && B.unknown >= B.games;
+    // the dates use the "what if" hours; say so when that isn't your real pace (e.g. no recent play gives 5 h)
+    const atRate = Math.abs(wh - (F.weekly_h || 0)) > 0.05 ? ` at ${P.nf.format(wh)} h a week` : "";
+    el.innerHTML = `<div class="sh-fc-sum">${noTimes
+        ? `<div><b>–</b><span>${P.plural(B.games, "started game")}, none with a time to 100% yet</span></div>`
+        : `<div><b>${P.nf.format(Math.round(B.hours))} h</b><span>left in ${P.plural(B.games, "started game")}${B.unknown ? ` (${B.unknown} without a time)` : ""}</span></div>`}
         <div><b>${(F.weekly_h || 0).toFixed(1)} h</b><span>a week lately, from ${esc(F.basis)}</span></div>
-        <div><b>${when ? esc(P.fcWhen(when)) : "–"}</b><span>all of them done</span></div></div>
-      ${act.length ? `<div class="sh-fc-act">The ${P.plural(act.length, "game")} you played in the last 90 days (${P.nf.format(Math.round(actH))} h left): done <b>${esc(P.fcWhen(actWhen))}</b></div>` : ""}
-      <div class="sh-fc-what"><label>What if I played <input class="sh-input" type="number" id="shFcH" min="0.5" max="100" step="0.5" value="${wh}"> hours a week</label></div>
+        <div><b>${when ? esc(P.fcWhen(when)) : "–"}</b><span>${noTimes ? "set your own times on game pages to see when they're all done" : `all of them done${atRate}`}</span></div></div>
+      ${act.length ? `<div class="sh-fc-act">The ${P.plural(act.length, "game")} you played in the last 90 days (${P.nf.format(Math.round(actH))} h left): done <b>${esc(P.fcWhen(actWhen))}</b>${atRate}</div>` : ""}
+      ${noTimes ? "" : `<div class="sh-fc-what"><label>What if I played <input class="sh-input" type="number" id="shFcH" min="0.5" max="100" step="0.5" value="${wh}"> hours a week</label></div>`}
       ${soon.length ? `<h4 class="sh-fc-h4">Next to finish</h4>${soon.map(x => `<a class="sh-fc-g" href="#/game/${x.appid}"><i class="sh-ficon" style="${x.icon ? `background-image:url('${esc(P.cached(x.icon))}')` : ""}"></i>
         <span>${esc(x.name)}</span><em>${x.unlocked}/${x.total_ach}</em><b>${esc(P.fcWhen(x.date))}</b></a>`).join("")}` : `<div class="sh-dim small">Play a bit and Popped learns your pace: forecasts use your playtime over the last few weeks.</div>`}`;
-    $("#shFcH", el).onchange = e => { wh = Math.max(0.5, +e.target.value || wh); draw(); };
+    if ($("#shFcH", el)) $("#shFcH", el).onchange = e => { wh = Math.max(0.5, +e.target.value || wh); draw(); };
   };
   draw();
 }
@@ -2473,7 +2545,7 @@ async function pCalendar(main) {
         <span>${d.ach ? esc(d.game) + " · " : ""}${esc(dlWhen(d.date))}${P.daysUntil(d.date) < 0 ? " · missed" : ""}</span></div></button>`).join("")
         || `<div class="sh-dim small">No deadlines yet. Add one here, from a game page (More › Set a deadline) or from an achievement. Double-click a day to add one for that date.</div>`}
       ${C.deadlines.some(d => d.done || d.met) ? `<div class="sh-dim small sh-cal-done">${P.plural(C.deadlines.filter(d => d.done || d.met).length, "deadline")} done</div>` : ""}
-      <h4 class="sh-fc-h4">Forecast</h4><div class="sh-dim small">${B.hours ? `${P.nf.format(Math.round(B.hours))} h left in ${P.plural(B.games, "started game")}; at ${(C.forecast.weekly_h || 0).toFixed(1)} h a week that's ${B.date ? "done " + esc(P.fcWhen(B.date)) : "not done any time soon"}. <a class="sh-link" href="#/stats">Details</a>` : "Nothing started and unfinished."}</div>`;
+      <h4 class="sh-fc-h4">Forecast</h4><div class="sh-dim small">${B.hours ? `${P.nf.format(Math.round(B.hours))} h left in ${P.plural(B.games, "started game")}; at ${(C.forecast.weekly_h || 0).toFixed(1)} h a week that's ${B.date ? "done " + esc(P.fcWhen(B.date)) : "not done any time soon"}. <a class="sh-link" href="#/stats">Details</a>` : B.games ? `${P.plural(B.games, "started game")}, none with a time to 100% yet: set your own on a game page.` : "Nothing started and unfinished."}</div>`;
     $$("[data-dl]", up).forEach(b => b.onclick = () => editDeadline(C.deadlines.find(d => d.id === b.dataset.dl)));
     const ev = $("#shCalEv"); if (!ev || !events.loaded) return;
     const now = Date.now() / 1000, live = events.filter(e => e.end > now);

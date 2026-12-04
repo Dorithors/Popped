@@ -309,6 +309,8 @@ class Notifier:
             pos = STYLE_DEFAULT_POS.get(style, "top-right")
         g = self.b._games_by_id.get(appid) if appid else None
         progress = progress or ({"unlocked": sum(1 for x in g["achievements"] if x["achieved"]), "total": g["total_ach"]} if g else None)
+        from backend import icon_url
+        icon = icon_url(icon)
         return {"style": style, "tier": tier, "game": game, "name": name, "desc": desc, "icon": icon,
                 "progress": progress,
                 "pct": pct, "appid": appid, "position": pos, "scale": float(cfg.get("scale", 1)),

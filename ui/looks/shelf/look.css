@@ -910,7 +910,7 @@ a.sh-tag:hover { background: rgba(102,192,244,.3); color: #fff; }
 [data-look="shelf"] .pc-search-i span { font-size: 12px; color: var(--t3); white-space: nowrap; }
 [data-look="shelf"] .pc-search-i.on { background: #3d4450; }
 [data-look="shelf"] .pc-search-i.on b { color: #fff; }
-[data-look="shelf"] .pc-search-ico { width: 28px; height: 28px; object-fit: cover; display: grid; place-items: center; background: #2a2f37; }
+[data-look="shelf"] .pc-search-ico { width: 28px; height: 28px; object-fit: cover; display: grid; place-items: center; background: #2a2f37; color: #8f98a0; }
 [data-look="shelf"] .pc-search-none { padding: 18px; color: var(--t3); }
 [data-look="shelf"] .pc-search-f { display: flex; gap: 18px; padding: 8px 18px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--t4); }
 [data-look="shelf"] .pc-overlay kbd { display: inline-block; min-width: 18px; padding: 1px 5px; margin-right: 3px; background: #2a2f37; color: var(--t2); font: 11px Consolas, monospace; text-align: center; box-shadow: inset 0 -1px 0 #11151a; }
@@ -1270,8 +1270,10 @@ a.sh-alert-r[href]:hover { background: rgba(255,255,255,.07); }
 @media (max-width: 1260px) { .sh-bar { gap: 18px; padding: 14px 20px; } }
 
 /* ---------- Steam-style profile (you, friends, looked-up profiles) ---------- */
-.sp { position: relative; min-height: 100%; overflow: hidden; }
-.sp-bg { position: absolute; left: 0; right: 0; top: 0; height: 100vh; background: #12161c center top / cover no-repeat; pointer-events: none; }
+/* the background stays put while the page scrolls (sticky inside the scrolling #shMain), so long tabs never run
+   past it; overflow: clip, not hidden, because hidden makes .sp the scroll box and sticky would never stick */
+.sp { position: relative; min-height: 100%; overflow: clip; }
+.sp-bg { position: sticky; top: 0; height: 100vh; margin-bottom: -100vh; background: #12161c center top / cover no-repeat; pointer-events: none; }
 .sp-bg video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .sp-bg::after { content: ""; position: absolute; inset: 0; background: rgba(10, 13, 17, .35); }
 .sp-wrap { position: relative; max-width: 1120px; margin: 0 auto; padding: 28px 28px 48px; }
@@ -1497,3 +1499,26 @@ a.sp-count:hover span { color: #fff; } .sp-count b { color: #fff; font-weight: 3
 .sh-rp span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .sh-rp em { font-style: normal; font-size: 12px; }
 .sh-rp-b { margin-top: 10px; }
+
+/* narrow windows (down to the 1040 px minimum): the top bar's right side must not run off screen
+   (found in the 0.1.3 stress test: "8 updates waiting" + streak + sync ended at 1117 px) */
+@media (max-width: 1280px) {
+  .sh-dl span, .sh-dl .sh-pbar { display: none; }   /* the icon stays; its menu lists the downloads */
+  .sh-tabs a, .sh-me { padding: 0 10px; font-size: 16px; }
+  .sh-tabs a.on::after { left: 10px; right: 10px; }
+  .sh-top-r { gap: 10px; }
+  .sh-session .n, .sh-session span:last-child { display: none; }   /* dot + timer; a click shows the game and unlocks */
+  .sh-me { max-width: 150px; }
+  .sh-sync-run { min-width: 0; width: 150px; }   /* refresh progress: shorter, with ellipses */
+  .sh-sync-run > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sh-me > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+}
+/* a tab strip that is a section header's only item starts at the left (Store: Top sellers / New & trending) */
+.sh-sec > header > .sh-tabs2:only-child { margin-left: 0; }
+.sh-spec[hidden] { display: none; }
+/* Connect page: what happened after pressing Connect (a wrong profile or key is explained here) */
+.sh-connect .sh-cmsg { margin-top: 14px; font-size: 13px; color: var(--t2, #acb2b8); }
+.sh-connect .sh-cmsg.err { color: #ff7b6b; }
+/* Home banner: "Next up" sits on the hero art, which can be bright there */
+.sh-cont-next .sh-cont-k, .sh-cont-next .sh-cont-k em { text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.7); }
+[data-look="shelf"] .sh-connect .sh-connect-store { margin: 18px 0 0; } [data-look="shelf"] .sh-connect .sh-connect-store a { color: var(--blue-2); }

@@ -209,10 +209,12 @@ def community(sid: str, force: bool = False) -> dict:
         if not body:
             raise RuntimeError("Steam didn't return this profile.")
         h = body.decode("utf-8", "replace")
+        lv = re.search(r'persona_level">[\s\S]{0,300}?friendPlayerLevelNum">(\d+)<', h)   # shown even on private profiles
+        level = int(lv.group(1)) if lv else None
         if "profile_private_info" in h and "profile_summary" not in h:
-            return {"private": True}
+            return {"private": True, "level": level}
         safe = feeds.safe_url
-        out: dict = {"private": "profile_private_info" in h}
+        out: dict = {"private": "profile_private_info" in h, "level": level}
         vid = re.search(r'<div class="profile_animated_background">\s*<video[^>]*poster="([^"]+)"[^>]*>([\s\S]*?)</video>', h)
         if vid:
             srcs = dict((t, u) for u, t in re.findall(r'<source src="([^"]+)" type="video/(webm|mp4)"', vid.group(2)))

@@ -103,7 +103,11 @@ function draw() {
 function embedUrl(url) {
   try {
     const u = new URL(url);
-    if (u.protocol !== "https:" || !/^(www\.)?mapgenie\.io$/.test(u.hostname) || !/\/maps\/[^/]+/.test(u.pathname)) return "";
+    if (u.protocol !== "https:") return "";
+    /* mapgenie.io: only /<game>/maps/<map> pages (the older root pages like /gta5 refuse framing);
+       rdr2map.com is Map Genie's own RDR2 site with the same "Embed Map" button */
+    const mg = /^(www\.)?mapgenie\.io$/.test(u.hostname) && /\/maps\/[^/]+/.test(u.pathname);
+    if (!mg && !/^(www\.)?rdr2map\.com$/.test(u.hostname)) return "";
     u.searchParams.set("embed", "light");
     return u.href;
   } catch { return ""; }
@@ -130,12 +134,20 @@ async function drawMap(body) {
     body.innerHTML = `${links}<div class="cp-pinmap" id="cpPinmap"></div>`;
     drawPinMap($("#cpPinmap"), r.pinmap);
   } else {
-    body.innerHTML = `${links}<div class="cp-empty">${saved ? `Your map for ${esc(r.name || "this game")} opens in your browser.` : `Save a Map Genie map and it shows right here. Maps from other sites open in your browser.`}<br><br>
+    body.innerHTML = `${links}<div class="cp-empty">${saved ? `Your map for ${esc(r.name || "this game")} opens in your browser.<br>${notEmbedWhy(saved.url)}` : `Save a Map Genie map and it shows right here. Maps from other sites open in your browser.`}<br><br>
       <button class="cp-btn" id="cpMakeMap">${I.pin}Make your own map</button><p class="cp-dim">Or pick a map image (a screenshot or a map you saved), place pins and link them to achievements.</p></div>`;
     $("#cpMakeMap").onclick = () => pickImage(() => drawMap(body));
   }
   body.querySelectorAll("[data-mv]").forEach(btn => btn.onclick = () => { localStorage.setItem("cp.mapview." + st.appid, btn.dataset.mv); drawMap(body); });
   $("#cpMapEdit").onclick = () => editMapLink(saved, () => drawMap(body));
+}
+
+/* why a saved link can't show here: only Map Genie offers an embed for its maps */
+function notEmbedWhy(url) {
+  let host = "";
+  try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { /* not a URL */ }
+  if (host === "mapgenie.io") return `<span class="cp-dim">To show it here, open one of the game's maps on Map Genie and save that address (it has /maps/ in it).</span>`;
+  return `<span class="cp-dim">Only Map Genie maps can show inside the companion: they offer an embed${host ? `, ${esc(host)} doesn't` : ""}. Use Change link to save a Map Genie map instead.</span>`;
 }
 
 function editMapLink(saved, done) {
@@ -305,7 +317,7 @@ function drawNotes(body) {
 /* links: guides/threads stay in the companion, everything else opens outside */
 window.addEventListener("hashchange", () => {
   const m = /^#\/read\/(\d+)\/(.+)$/.exec(location.hash);
-  if (m) { st.tab = "guides"; st.reader = { url: decodeURIComponent(m[2]), page: +m[1] }; history.replaceState(null, "", "#"); draw(); return; }
+  if (m) { st.tab = "guides"; st.reader = { url: P.decode(m[2]), page: +m[1] }; history.replaceState(null, "", "#"); draw(); return; }
   const app = /^#\/app\/(\d+)/.exec(location.hash);
   if (app) { history.replaceState(null, "", "#"); api.open_url(`https://store.steampowered.com/app/${app[1]}/`); }
 });

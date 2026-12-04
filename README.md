@@ -75,9 +75,10 @@ When an achievement unlocks, Popped shows a popup in the style you pick, with it
 
 ## Getting started
 
-Popped needs **Windows 10 or 11** (64-bit). Everything else is included.
+Popped needs **Windows 10 or 11** (64-bit). Everything else is included, except Microsoft Edge WebView2, which draws Popped's window: Windows 11 and up-to-date Windows 10 already have it, and if yours doesn't, Setup installs it from Microsoft (that step needs an internet connection).
 
-1. Download **`Popped-Setup-<version>.exe`** from the [latest release](https://github.com/Dorithors/Popped/releases/latest) and run it. No admin rights or internet connection are needed to install.
+1. Download **`Popped-Setup-<version>.exe`** from the [latest release](https://github.com/Dorithors/Popped/releases/latest) and run it. No admin rights are needed, and no internet connection unless WebView2 has to be installed.
+   Setup isn't code-signed yet, so Windows may say **"Windows protected your PC"**. Click **More info › Run anyway**. Every release is built from this repository, and its SHA-256 checksum is shown on the release page.
 2. Pick a look, choose how updates should work, then enter your Steam profile link and your [Steam Web API key](https://steamcommunity.com/dev/apikey).
 3. On Steam, set **Profile › Edit Profile › Privacy Settings › Game details** to **Public**.
 

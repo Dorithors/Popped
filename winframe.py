@@ -185,8 +185,46 @@ def command(hwnd: int, what: str) -> None:
     elif what == "close":
         user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
     elif what in ("top", "topleft", "topright"):
-        user32.ReleaseCapture()
-        user32.PostMessageW(hwnd, WM_NCLBUTTONDOWN, {"top": HTTOP, "topleft": HTTOPLEFT, "topright": HTTOPRIGHT}[what], 0)
+        import threading
+        threading.Thread(target=_drag_top, args=(hwnd, what), daemon=True).start()
+
+
+MIN_SIZE = (1040, 700)   # the main window's minimum, in 96-dpi pixels (same as popped.py's min_size)
+
+
+def _drag_top(hwnd: int, what: str) -> None:
+    """Resize from the top edge, following the mouse until the button comes up. Posting
+    WM_NCLBUTTONDOWN / SC_SIZE doesn't work here (checked with real mouse input): the press went to
+    WebView2's own process, so this window's thread never sees the button down and Windows drops
+    the resize at once. GetAsyncKeyState sees the real button, whoever got the click."""
+    import time
+    if not hwnd or user32.IsZoomed(hwnd) or user32.IsIconic(hwnd):
+        return
+    vk = 0x02 if user32.GetSystemMetrics(23) else 0x01   # SM_SWAPBUTTON: the primary button is the right one
+    user32.GetAsyncKeyState.restype = ctypes.c_short
+    try:
+        scale = user32.GetDpiForWindow(wintypes.HWND(hwnd)) / 96 or 1
+    except Exception:  # noqa: BLE001 - very old Windows 10
+        scale = 1
+    min_w, min_h = int(MIN_SIZE[0] * scale), int(MIN_SIZE[1] * scale)
+    r = _RECT(); user32.GetWindowRect(hwnd, ctypes.addressof(r))
+    l0, t0, r0, b0 = r.left, r.top, r.right, r.bottom
+    p0 = wintypes.POINT(); user32.GetCursorPos(ctypes.byref(p0))
+    last = None
+    deadline = time.time() + 120   # never loop forever
+    while user32.GetAsyncKeyState(vk) & 0x8000 and time.time() < deadline:
+        p = wintypes.POINT(); user32.GetCursorPos(ctypes.byref(p))
+        top = min(t0 + p.y - p0.y, b0 - min_h)
+        left, right = l0, r0
+        if what == "topleft":
+            left = min(l0 + p.x - p0.x, r0 - min_w)
+        elif what == "topright":
+            right = max(r0 + p.x - p0.x, l0 + min_w)
+        box = (left, top, right - left, b0 - top)
+        if box != last:
+            user32.SetWindowPos(hwnd, None, *box, SWP_NOZORDER | SWP_NOACTIVATE)
+            last = box
+        time.sleep(0.01)
 
 
 def is_max(hwnd: int) -> bool:
