@@ -18,17 +18,20 @@ First prove what's there on real games and PCs, then build the new features on t
 
 ### 0.2: Proven and reviewed
 Parts that work in demo mode but haven't been tested for real yet:
-- [ ] Popups from a real game: Popped notices the unlock through Steam's files and shows the popup.
-- [ ] Custom popup sounds playing in the overlay.
-- [ ] Popups and the companion placed correctly on several monitors and at high DPI scaling.
-- [ ] Start with Windows (Popped starting hidden in the tray).
-- [ ] File pickers: custom sounds, app icon, map images.
-- [ ] Changing the app icon while Popped is open (window, tray, shortcuts).
-- [ ] Pinning Popped to the taskbar.
-- [ ] Resizing the window from its top edge.
+- [x] Popups from a real game: Popped notices the unlock through Steam's files and shows the popup.
+- [x] Custom popup sounds playing in the overlay.
+- [x] Popups and the companion placed correctly on several monitors and at high DPI scaling.
+- [x] Start with Windows (Popped starting hidden in the tray).
+- [x] File pickers: custom sounds and app icon.
+- [ ] File picker for map images.
+- [x] Changing the app icon while Popped is open (window, tray, shortcuts).
+- [x] Pinning Popped to the taskbar.
+- [x] Resizing the window from its top edge.
 - [ ] Discord status with a real Discord application.
-- [ ] Installing on a PC without WebView2, and the uninstaller's "delete your data?" question.
-- [ ] A real update from one release to the next through the updater.
+- [x] The uninstaller's "delete your data?" question.
+- [x] Setup installs WebView2 itself when it's missing (tested with a test switch).
+- [ ] Installing on a PC that really doesn't have WebView2.
+- [x] A real update from one release to the next through the updater.
 
 Safe updates:
 - [x] A restore point of your data before every update, kept in Settings › Updates.
@@ -136,7 +139,7 @@ RetroAchievements:
 ### 0.9: Sharing it
 - [x] A privacy page, "not affiliated with Valve" notices, and the licences of everything bundled.
 - [x] Follow every site's terms: times to 100% are your own entry, HowLongToBeat and map sites are links that open in your browser, and video search uses your own YouTube API key.
-- [ ] Make the repository public, so others can download releases and the updater can see them.
+- [x] Make the repository public, so others can download releases and the updater can see them.
 - [ ] A winget package (`winget install Popped`).
 - [ ] Optional: sign the installer, so Windows SmartScreen stops warning about it.
 
