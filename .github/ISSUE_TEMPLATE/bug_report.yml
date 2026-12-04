@@ -1,0 +1,141 @@
+name: Bug report
+description: Something in Popped doesn't work the way it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! The more of this you fill in, the faster it can be fixed.
+        **Never paste your Steam, SteamGridDB or YouTube API key** anywhere in this form.
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw. Screenshots or a short video help a lot (drag them into this box).
+      placeholder: The achievement popup had a grey box around it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      placeholder: Only the popup itself, with the game visible around it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be reproduced?
+      description: The steps that lead to it, as exact as you can.
+      placeholder: |
+        1. Start Popped
+        2. Start Terraria from Steam
+        3. Unlock an achievement
+    validations:
+      required: true
+
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often does it happen?
+      options:
+        - Every time
+        - Sometimes
+        - Once so far
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of Popped?
+      options:
+        - Achievement popups
+        - Unlock detection (late, missing or double unlocks)
+        - Play session / top bar
+        - In-game companion
+        - Home
+        - Store
+        - Library or game pages
+        - Wishlist
+        - Stats, profile or calendar
+        - Friends or challenges
+        - Settings
+        - Alerts or tray
+        - Discord status
+        - Installer or updates
+        - Something else
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Popped version
+      description: Shown in Help › About (or Settings › Updates).
+      placeholder: "0.1.1"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run Popped?
+      options:
+        - Installed with Popped-Setup
+        - From source (python popped.py)
+        - Demo mode (--demo)
+        - In a browser (--browser)
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Settings › System › About in Windows, e.g. "Windows 11 24H2".
+      placeholder: Windows 11 24H2
+    validations:
+      required: true
+
+  - type: input
+    id: game
+    attributes:
+      label: Game (if it happened while playing)
+      description: The game's name, plus how it runs. Popups and the companion only show over borderless or windowed games, not exclusive fullscreen.
+      placeholder: "Terraria, borderless fullscreen"
+
+  - type: input
+    id: screens
+    attributes:
+      label: Monitors and scaling
+      description: How many monitors, which one the game was on, and the display scale (Settings › System › Display), for popup or companion issues.
+      placeholder: "2 monitors, game on the main one (2560x1440, 100%)"
+
+  - type: input
+    id: settings
+    attributes:
+      label: Related settings
+      description: Anything relevant, such as the popup style and position, the look, or the companion's display mode.
+      placeholder: "Popup style Steam, bottom right; companion on Auto"
+
+  - type: textarea
+    id: log
+    attributes:
+      label: error.log
+      description: |
+        If Popped showed an error or closed, paste the contents of `error.log` from your data folder (`%APPDATA%\Popped`). Leave empty if there's no such file.
+      render: text
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send it
+      options:
+        - label: I searched the open issues and this hasn't been reported yet.
+          required: true
+        - label: I left out my API keys and anything else private.
+          required: true

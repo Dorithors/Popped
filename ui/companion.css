@@ -39,6 +39,11 @@ a.cp-btn { text-decoration: none; }
 .cp-maplinks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 8px; font-size: 12.5px; }
 .cp-maplinks .cp-btn { text-decoration: none; } .cp-maplinks svg { width: 12px; height: 12px; }
 .cp-pinedit p { margin: 0 0 10px; font-size: 12.5px; }
+.cp-embed { flex: 1; min-height: 240px; width: 100%; border: 0; background: #11151a; }
+.cp-embed + .cp-dim { font-size: 11.5px; margin-top: 4px; }
+.cp-seg { display: inline-flex; background: rgba(255,255,255,.05); }
+.cp-seg button { background: none; border: 0; color: var(--c-t3); font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer; }
+.cp-seg button.on { background: rgba(255,255,255,.12); color: var(--c-t1); }
 .cp-pinmap { flex: 1; min-height: 240px; display: flex; flex-direction: column; gap: 6px; }
 .cp-pintools { display: flex; align-items: center; gap: 10px; }
 .cp-pintools .cp-link { margin-left: auto; }

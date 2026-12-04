@@ -1102,7 +1102,7 @@ P.settingsModel = () => {
         value: cp.mode || "auto", options: [["auto", "Auto"], ["window", "Window on another monitor"], ["overlay", "Overlay over the game"]] },
       { type: "select", path: "companion.hotkey", label: "Hotkey", sub: "Opens and closes it from anywhere, also in a game", value: cp.hotkey || "Ctrl+Shift+Tab",
         options: ["Ctrl+Shift+Tab", "Shift+F1", "Ctrl+Alt+P", "Ctrl+Shift+F12", "Alt+`"].map(k => [k, k]) },
-      { type: "toggle", path: "companion.auto_open", label: "Open when a game starts", sub: "Only for games with a hunt plan, a session goal or a chosen map. With one monitor you get a notification instead.",
+      { type: "toggle", path: "companion.auto_open", label: "Open when a game starts", sub: "For every game with achievements: it opens on your other monitor without taking focus. With one monitor you get a notification with the hotkey instead, so the game isn't covered.",
         value: cp.auto_open !== false },
       { type: "buttons", label: "Try it", buttons: [["Open the companion", () => P.settingsApi.openCompanion()]] },
     ] },

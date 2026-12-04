@@ -65,7 +65,7 @@ When an achievement unlocks, Popped shows a popup in the style you pick, with it
 ![Popups in all seven styles: Steam, PS3, PS4, PS5, Xbox 360, Xbox One and Xbox Series](docs/images/popups.jpg)
 
 ### And also
-- **In-game companion:** a second-monitor window or an overlay with your own pin map (any map image, with pins linked to achievements) and a saved link to your favourite online map, your checklist, guides and notes. The hotkey is Ctrl+Shift+Tab.
+- **In-game companion:** a second-monitor window or an overlay with your own pin map (any map image, with pins linked to achievements) and a saved link to your favourite online map (a Map Genie map shows right inside the companion through Map Genie's own embed; other map sites open in your browser), your checklist, guides and notes. It opens by itself on your other monitor when you start a game. The hotkey is Ctrl+Shift+Tab.
 - **Calendar:** deadlines with reminders, Steam in-game events, and when you'll finish each game at your current pace.
 - **Alerts:** Windows notifications for wishlist sales, friends overtaking you, your streak and patch notes for games you track.
 - **Share cards:** PNG images of a perfect game, your profile or your year.

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Roadmap
+    url: https://github.com/Dorithors/Popped/blob/main/ROADMAP.md
+    about: What's planned for each version.
+  - name: Privacy
+    url: https://github.com/Dorithors/Popped/blob/main/PRIVACY.md
+    about: What Popped stores and what it sends where.

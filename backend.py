@@ -31,7 +31,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.1.1"   # shown by the installer (installer/build.ps1 reads it from here)
+VERSION = "0.1.2"   # shown by the installer (installer/build.ps1 reads it from here)
 # Installed with the Popped installer (it puts installed.txt next to popped.py): data lives in
 # %APPDATA%\Popped, so updating or uninstalling never touches it. A copy run from its own folder
 # keeps data\ next to it.
@@ -639,18 +639,15 @@ class Backend:
                     pass
 
     def game_started(self, appid: int):
-        """A game started: open the companion by itself if you've prepared something for it."""
+        """A game with achievements started: open the companion by itself (Settings › In-game companion)."""
         cfg = self.settings.get("companion") or {}
         fn = self.ui_hooks.get("companion_auto")
-        if not fn or not cfg.get("auto_open", True):
+        if not fn or not cfg.get("auto_open", True) or int(appid) not in self._games_by_id:
             return
-        k = str(int(appid))
-        goal = self.user.get("session_goal") or {}
-        if self.user.get("plans", {}).get(k) or goal.get("appid") == int(appid) or self.user.get("maps", {}).get(k) or self.user.get("pinmaps", {}).get(k):
-            try:
-                fn(int(appid))
-            except Exception:  # noqa: BLE001
-                pass
+        try:
+            fn(int(appid))
+        except Exception:  # noqa: BLE001
+            pass
 
     def game_ended(self, appid: int):
         """A game closed (seen by the popup watcher or the session timer): quick refresh shortly
@@ -1532,9 +1529,10 @@ class Backend:
         s = self.session
         if s and s.get("active") and s["appid"] == appid:
             s["seen_running"] = True
+            s["from_steam"] = s.get("from_steam") or from_steam
             return
         self.session = {"appid": appid, "name": g["name"], "start": time.time(), "events": [],
-                        "active": True, "seen_running": from_steam, "missed": 0,
+                        "active": True, "seen_running": from_steam, "from_steam": from_steam, "missed": 0,
                         "baseline": [a["api"] for a in g["achievements"] if a["achieved"]], "last_check": 0}
         threading.Thread(target=self._session_loop, daemon=True).start()
 
@@ -1573,6 +1571,9 @@ class Backend:
                                         "t": a.get("unlocktime") or int(time.time())})
                     if m:
                         m["achieved"], m["t"] = True, a.get("unlocktime") or int(time.time())
+            if s.get("from_steam") and sys.platform.startswith("win"):
+                continue   # Steam's own RunningAppID ends this session (notifier._track_session); a profile
+                           # that hides game details made the check below end it after ~2 minutes
             ps = steam_get("ISteamUser/GetPlayerSummaries/v2/", {"key": key, "steamids": steamid})
             p = (((ps or {}).get("response") or {}).get("players") or [{}])[0]
             if str(p.get("gameid", "")) == str(s["appid"]):

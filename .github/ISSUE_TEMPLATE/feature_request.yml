@@ -1,0 +1,51 @@
+name: Feature request
+description: An idea for something Popped could do.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [the roadmap](https://github.com/Dorithors/Popped/blob/main/ROADMAP.md) first: it may already be planned.
+        Popped only uses services whose terms allow it, and never handles payments, passwords or account changes.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: What you're trying to do and what gets in the way today.
+      placeholder: I'd like to see which achievements are missable before I start a game.
+    validations:
+      required: true
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Popped help?
+      description: How you imagine it working. Sketches or screenshots of something similar are welcome.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of Popped?
+      options:
+        - Achievement popups
+        - In-game companion
+        - Home
+        - Store
+        - Library or game pages
+        - Wishlist
+        - Stats, profile or calendar
+        - Friends or challenges
+        - Settings
+        - Looks
+        - Something new
+    validations:
+      required: true
+
+  - type: textarea
+    id: other
+    attributes:
+      label: Anything else?
+      description: Other apps or sites that do this well, or data the idea would need.

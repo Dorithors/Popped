@@ -28,7 +28,7 @@ if "--demo" in sys.argv:  # keep demo data away from your real data
     os.environ.setdefault("POPPED_DATA", str(_base / "data-demo"))
 
 import backend  # noqa: E402
-from notifier import Notifier, OVERLAY_W, OVERLAY_H  # noqa: E402
+from notifier import Notifier, OVERLAY_W, OVERLAY_H, running_appid  # noqa: E402
 
 try:
     import win32util as win32  # Windows-only helpers
@@ -94,9 +94,13 @@ class Overlay:
 
             def apply(form):
                 key = ColorTranslator.FromHtml(self.KEY)
-                form.BackColor = key
-                form.TransparencyKey = key
-                form.browser.webview.DefaultBackgroundColor = Color.Transparent
+                if form.BackColor != key:
+                    form.BackColor = key
+                if form.TransparencyKey != key:
+                    form.TransparencyKey = key
+                wv = form.browser.webview
+                if wv.DefaultBackgroundColor != Color.Transparent:
+                    wv.DefaultBackgroundColor = Color.Transparent
                 if win32:
                     win32.dwm_plain(form.Handle.ToInt64())
 
@@ -117,6 +121,9 @@ class Overlay:
             while not self.q.empty():
                 p = _inline_sound(self.q.get())
                 self._done = threading.Event()
+                # Set the see-through colour again every time: something reset it during a long run once,
+                # and popups got a grey box around them (issue #4). Cheap, and harmless when nothing changed.
+                self._make_transparent()
                 # Show (empty = fully see-through) first, then start the popup: if the page starts
                 # animating while WebView2 isn't rendering yet, the first popup never paints.
                 self._show_at(p)
@@ -397,11 +404,22 @@ def run_window(b: backend.Backend, notifier_only: bool, start_hidden: bool = Fal
         comp.start_hotkey()
 
         def companion_auto(appid):
-            if not comp.auto_open(appid):   # one monitor: don't cover the game, say how to open it
-                key = (b.settings.get("companion") or {}).get("hotkey") or "Ctrl+Shift+Tab"
-                g = b._games_by_id.get(appid) or {}
-                tr.notify("Companion ready", f"{g.get('name', 'Your game')}: press {key} for your map, checklist and guides.", "")
+            def later():
+                # Steam reports the game before its window is up: wait, so the companion goes to the
+                # monitor the game is NOT on
+                time.sleep(8)
+                if running_appid() != appid:
+                    return   # closed again already
+                if not comp.auto_open(appid):   # one monitor: don't cover the game, say how to open it
+                    key = (b.settings.get("companion") or {}).get("hotkey") or "Ctrl+Shift+Tab"
+                    g = b._games_by_id.get(appid) or {}
+                    tr.notify("Companion ready", f"{g.get('name', 'Your game')}: press {key} for your map, checklist and guides.", "")
+            threading.Thread(target=later, daemon=True).start()
         b.ui_hooks.update(companion=comp.act, companion_auto=companion_auto)
+        ra = running_appid()
+        if ra:   # Popped started while a game runs: the notifier saw it before any of this was ready
+            b.begin_session(ra, from_steam=True)
+            b.game_started(ra)
         main_data = backend.DATA.resolve() == backend.DEFAULT_DATA.resolve()
         def icon_changed():
             """You picked your own app icon (or went back to Popped's): show it everywhere right away."""

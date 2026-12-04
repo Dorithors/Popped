@@ -26,11 +26,12 @@ Popped only fetches what it needs to show you, directly from your PC:
 | SteamGridDB (optional) | Art Steam doesn't have, Discord icons | Your SteamGridDB key and game IDs |
 | YouTube Data API (optional, googleapis.com) | Finding guide videos | Your YouTube API key and the search words (game and achievement names) |
 | YouTube's player (youtube-nocookie.com) | Playing a guide video you click | The video being played |
+| Map Genie (mapgenie.io, optional) | Showing a Map Genie map you saved, through their embed | The map page being shown |
 | PCGamesN's news feed (Settings › Home) | News on Home | Nothing beyond fetching its public feed |
 | GitHub | Checking for and downloading updates | Nothing beyond fetching the latest release |
 | Discord (optional, on your PC only) | Your Discord status while you play | The game and progress, sent to the Discord app on your PC, which shows it to others as your status |
 
-Videos and trailers that play inside Popped come from YouTube and Steam, which may set their own cookies. Links to other sites, such as HowLongToBeat, Map Genie and IGN, open in your browser: Popped itself sends them nothing.
+Videos and trailers that play inside Popped come from YouTube and Steam, and a Map Genie map you save is shown in the companion through Map Genie's own embed; these sites may set their own cookies. Links to other sites, such as HowLongToBeat and IGN, open in your browser: Popped itself sends them nothing.
 
 ## Your Steam data
 

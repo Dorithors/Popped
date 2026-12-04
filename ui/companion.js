@@ -97,29 +97,49 @@ function draw() {
   ({ map: drawMap, check: drawCheck, guides: drawGuides, notes: drawNotes })[st.tab](body);
 }
 
-/* Map: your own pin map, plus links that open map sites in the browser (Map Genie and IGN don't allow
-   their pages inside other apps), and a map link you saved for this game */
+/* Map Genie's own "Embed Map" button gives every map page an embed address (?embed=light) for use on
+   other sites, so a saved Map Genie map is shown here through that, unchanged (ads and all). Every other
+   map site (IGN included) opens in your browser. */
+function embedUrl(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || !/^(www\.)?mapgenie\.io$/.test(u.hostname) || !/\/maps\/[^/]+/.test(u.pathname)) return "";
+    u.searchParams.set("embed", "light");
+    return u.href;
+  } catch { return ""; }
+}
+
+/* Map: a saved Map Genie map inside the companion, your own pin map, and links to map sites */
 async function drawMap(body) {
   body.innerHTML = `<div class="cp-dim">Loading…</div>`;
   const r = await api.find_maps(st.appid).catch(() => ({ links: [], name: "" }));
   if (!body.isConnected || st.tab !== "map") return;
   const saved = r.chosen?.url ? r.chosen : null;   // older copies saved Map Genie / IGN picks the same way
+  const emb = saved ? embedUrl(saved.url) : "";
+  const view = emb && r.pinmap ? (localStorage.getItem("cp.mapview." + st.appid) || "embed") : emb ? "embed" : "pins";
   const links = `<div class="cp-maplinks">
-      ${saved ? `<a class="cp-btn" href="${esc(saved.url)}" title="${esc(saved.url)}">${esc(saved.title || "Your map")} ${I.ext}</a><button class="cp-link" id="cpMapEdit">Change link</button>`
+      ${emb && r.pinmap ? `<span class="cp-seg"><button data-mv="embed" class="${view === "embed" ? "on" : ""}">${esc(saved.title || "Map")}</button><button data-mv="pins" class="${view === "pins" ? "on" : ""}">Your pins</button></span>` : ""}
+      ${saved ? `<a class="${emb ? "cp-link" : "cp-btn"}" href="${esc(saved.url)}" title="${esc(saved.url)}">${emb ? "Open in your browser" : esc(saved.title || "Your map")} ${I.ext}</a><button class="cp-link" id="cpMapEdit">Change link</button>`
         : `<button class="cp-link" id="cpMapEdit">Save a map link</button>`}
       <span class="cp-dim">Find one:</span>${(r.links || []).map(l => `<a class="cp-link" href="${esc(l.url)}">${esc(l.label)} ${I.ext}</a>`).join("")}</div>`;
-  if (r.pinmap) {
+  if (emb && view === "embed") {
+    body.innerHTML = `${links}<iframe class="cp-embed" src="${esc(emb)}" title="${esc(saved.title || "Map")}" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen"></iframe>
+      <div class="cp-dim small">Map by Map Genie, shown with their embed.${r.pinmap ? "" : ` <button class="cp-link" id="cpMakeMap">Make your own pin map instead</button>`}</div>`;
+    const mk = $("#cpMakeMap"); if (mk) mk.onclick = () => pickImage(() => { localStorage.setItem("cp.mapview." + st.appid, "pins"); drawMap(body); });
+  } else if (r.pinmap) {
     body.innerHTML = `${links}<div class="cp-pinmap" id="cpPinmap"></div>`;
     drawPinMap($("#cpPinmap"), r.pinmap);
   } else {
-    body.innerHTML = `${links}<div class="cp-empty">${saved ? `Your map for ${esc(r.name || "this game")} opens in your browser.` : `Interactive maps from Map Genie and IGN open in your browser. Save the one you use and it's one click away here.`}<br><br>
+    body.innerHTML = `${links}<div class="cp-empty">${saved ? `Your map for ${esc(r.name || "this game")} opens in your browser.` : `Save a Map Genie map and it shows right here. Maps from other sites open in your browser.`}<br><br>
       <button class="cp-btn" id="cpMakeMap">${I.pin}Make your own map</button><p class="cp-dim">Or pick a map image (a screenshot or a map you saved), place pins and link them to achievements.</p></div>`;
     $("#cpMakeMap").onclick = () => pickImage(() => drawMap(body));
   }
+  body.querySelectorAll("[data-mv]").forEach(btn => btn.onclick = () => { localStorage.setItem("cp.mapview." + st.appid, btn.dataset.mv); drawMap(body); });
   $("#cpMapEdit").onclick = () => editMapLink(saved, () => drawMap(body));
 }
+
 function editMapLink(saved, done) {
-  const ov = P.overlay(`<div class="cp-pinedit"><h3>Map link</h3><p class="cp-dim">Paste the address of the map you use. It opens in your browser.</p>
+  const ov = P.overlay(`<div class="cp-pinedit"><h3>Map link</h3><p class="cp-dim">Paste the address of the map you use. A Map Genie map shows right here in the companion; other sites open in your browser.</p>
     <label>Address<input class="cp-input" id="mlU" placeholder="https://…" value="${esc(saved?.url || "")}" spellcheck="false"></label>
     <label>Name<input class="cp-input" id="mlN" placeholder="Map" value="${esc(saved?.title || "")}"></label>
     <div class="cp-acts">${saved ? `<button class="cp-link" id="mlDel">Remove link</button>` : ""}<span></span><button class="cp-btn" id="mlOk">Save</button></div></div>`, "cp-ov");

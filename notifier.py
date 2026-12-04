@@ -2,7 +2,7 @@
 Achievement notifier: detects unlocks while you play and shows a console-style popup.
 
 How detection works (Windows):
-  1. Every 2s, read HKCU\\Software\\Valve\\Steam\\RunningAppID to see which game is running.
+  1. Every 0.5 s, read HKCU\\Software\\Valve\\Steam\\RunningAppID to see which game is running.
   2. Watch Steam\\appcache\\stats\\UserGameStats_<accountid>_<appid>.bin. Steam rewrites it
      the moment an achievement unlocks.
   3. When it changes (or every `poll_seconds` as a backup), ask the Steam Web API which
@@ -129,6 +129,14 @@ class Notifier:
         self._last_raw = {a["apiname"]: a for a in achs}
         return {a["apiname"] for a in achs if a.get("achieved")}
 
+    def _local_unlocked(self, appid: int) -> dict[str, int] | None:
+        """Unlocks from Steam's own stats cache: written the moment you unlock something."""
+        try:
+            import steamlocal
+            return steamlocal.unlocked((self.b.lib.get("player") or {}).get("steamid"), appid)
+        except Exception:  # noqa: BLE001  odd file: fall back to the Web API
+            return None
+
     def _stats_path(self, appid: int) -> Path | None:
         sp = steam_path()
         steamid = (self.b.lib.get("player") or {}).get("steamid")
@@ -142,7 +150,7 @@ class Notifier:
                 self._tick()
             except Exception as e:  # never let the watcher die
                 self.status = f"error: {e}"
-            time.sleep(2)
+            time.sleep(0.5)   # only a timestamp and a registry value are read: cheap enough to check twice a second
 
     def _track_session(self, appid: int):
         """Play session log (sessions.py) and the after-playing refresh: runs even when popups are off."""
@@ -152,7 +160,11 @@ class Notifier:
             try:
                 if prev:
                     sessions.stop(prev)
-                    self.b.game_ended(prev)
+                    live = self.b.session
+                    if live and live.get("active") and live.get("appid") == prev:
+                        self.b.end_session()          # the top-bar timer stops with the game (it calls game_ended)
+                    else:
+                        self.b.game_ended(prev)
                 if appid:
                     sessions.start(appid)
                     if getattr(self.b, "auto_after_play", False):   # main app: live session timer for any game
@@ -178,9 +190,12 @@ class Notifier:
             self.current = appid
             self.baseline, self.stats_file, self.mtime = None, None, 0.0
             if appid:
-                # None = Steam didn't answer yet: retried below, never treated as "nothing unlocked"
-                # (an empty baseline would announce every achievement you already have)
-                self.baseline = self._api_unlocked(appid)
+                local = self._local_unlocked(appid)
+                api = self._api_unlocked(appid)
+                # None = no answer from either yet: the first one becomes the baseline later (an empty
+                # baseline would announce every achievement you already have)
+                have = [x for x in (local, api) if x is not None]
+                self.baseline = set().union(*have) if have else None
                 self.stats_file = self._stats_path(appid)
                 self.mtime = self._mtime()
                 self.last_poll = time.time()
@@ -198,7 +213,19 @@ class Notifier:
             return
         self.mtime = self._mtime()
         self.last_poll = time.time()
-        # Steam's servers can lag the local file by a few seconds: retry briefly after a change
+        if changed and self.baseline is not None:
+            # Steam's local stats cache knows at once; the Web API can lag minutes behind (issue #3)
+            local = self._local_unlocked(appid)
+            new = set(local or {}) - self.baseline
+            if new:
+                self.baseline |= new
+                self._announce(appid, new, times=local)
+                return
+            if local is not None:
+                changed = False   # the file changed for a stat, not an unlock: no need to hurry the Web API
+                if not due:
+                    return
+        # the Web API as a backup (games this PC has no stats file for); it can lag the local file
         for wait in ((0, 2, 4, 8) if changed else (0,)):
             time.sleep(wait)
             got = self._api_unlocked(appid)
@@ -209,7 +236,7 @@ class Notifier:
                 break
             new = got - self.baseline
             if new:
-                self.baseline = got
+                self.baseline |= got
                 self._announce(appid, new)
                 break
 
@@ -219,11 +246,14 @@ class Notifier:
         except OSError:
             return 0.0
 
-    def _announce(self, appid: int, new_apis: set[str]):
+    def _announce(self, appid: int, new_apis: set[str], times: dict | None = None):
         g = self.b._games_by_id.get(appid)
         meta = {a["api"]: a for a in (g or {}).get("achievements", [])}
-        raw = getattr(self, "_last_raw", {})
+        raw = dict(getattr(self, "_last_raw", {}))
         total = len(raw) or (g or {}).get("total_ach", 0)
+        for a, t in (times or {}).items():   # unlock times from the local stats cache
+            if a in new_apis:
+                raw[a] = {**raw.get(a, {}), "unlocktime": t}
         unlocked_now = len(self.baseline)
         items = sorted(new_apis, key=lambda a: raw.get(a, {}).get("unlocktime", 0))
         try:   # feed the live session (and its goal) right away
@@ -243,10 +273,6 @@ class Notifier:
                 icon=m.get("icon", ""), pct=m.get("pct"), completed=bool(completed), appid=appid)
             self.history.insert(0, {**payload, "t": int(time.time())})
             del self.history[50:]
-            s = self.b.session
-            if s and s.get("active") and s["appid"] == appid:
-                s["events"].append({"api": api, "name": payload["name"], "icon": payload["icon"],
-                                    "pct": payload["pct"], "t": int(time.time())})
             self.show(payload)
             done_set = None if completed else self._set_completed(appid, api, meta)
             if done_set:   # Steam's achievement sets: this unlock finished one ("Set complete")

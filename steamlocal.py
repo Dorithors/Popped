@@ -177,20 +177,23 @@ def userdata(steamid) -> Path | None:
     return p if p.is_dir() else None
 
 
-def _cached_file(path: Path, parse):
-    """Parse a file once per change (mtime)."""
+def _cached_file(path: Path, parse, kind: str = ""):
+    """Parse a file once per change (mtime). `kind` tells apart different parsers of the same file
+    (the stats schema is read for progress rules and for achievement bits): without it, whichever
+    read the file first won, and popups lost track of unlocks."""
     try:
         mt = path.stat().st_mtime
     except OSError:
         return None
-    hit = _ud_cache.get(str(path))
+    key = f"{kind}|{path}"
+    hit = _ud_cache.get(key)
     if hit and hit[0] == mt:
         return hit[1]
     try:
         val = parse(path)
     except Exception:  # noqa: BLE001  odd file: treat as missing
         val = None
-    _ud_cache[str(path)] = (mt, val)
+    _ud_cache[key] = (mt, val)
     return val
 
 
@@ -369,7 +372,7 @@ def ach_progress(steamid, appid: int) -> tuple[dict, float]:
     if not root or not str(steamid or "").isdigit():
         return {}, 0.0
     d = root / "appcache" / "stats"
-    rules = _cached_file(d / f"UserGameStatsSchema_{int(appid)}.bin", lambda p: _progress_rules(_kv_file(p)))
+    rules = _cached_file(d / f"UserGameStatsSchema_{int(appid)}.bin", lambda p: _progress_rules(_kv_file(p)), "progress")
     if not rules:
         return {}, 0.0
     sp = d / f"UserGameStats_{int(steamid) - STEAM64}_{int(appid)}.bin"
@@ -391,3 +394,40 @@ def ach_progress(steamid, appid: int) -> tuple[dict, float]:
     except OSError:
         mt = 0.0
     return out, mt
+
+
+def _ach_bits(schema: dict) -> dict:
+    """{stat id: {bit: apiname}} for the achievement bitfields in a parsed schema file."""
+    root = next((v for v in schema.values() if isinstance(v, dict) and "stats" in v), schema)
+    out = {}
+    for sid, st in (root.get("stats") or {}).items():
+        if isinstance(st, dict) and isinstance(st.get("bits"), dict):
+            out[str(sid)] = {str(bit): str(a.get("name")) for bit, a in st["bits"].items() if isinstance(a, dict) and a.get("name")}
+    return out
+
+
+def unlocked(steamid, appid: int) -> dict[str, int] | None:
+    """{apiname: unlock time} from Steam's own stats cache, which Steam writes the moment an
+    achievement unlocks (the Web API can lag minutes behind). None when this PC has no stats for
+    the game. Read-only, like everything here."""
+    root = steam_root()
+    if not root or not str(steamid or "").isdigit():
+        return None
+    d = root / "appcache" / "stats"
+    bits = _cached_file(d / f"UserGameStatsSchema_{int(appid)}.bin", lambda p: _ach_bits(_kv_file(p)), "bits")
+    sp = d / f"UserGameStats_{int(steamid) - STEAM64}_{int(appid)}.bin"
+    if not bits or not sp.exists():
+        return None
+    vals = _cached_file(sp, _kv_file) or {}
+    cache = vals.get("cache") if isinstance(vals.get("cache"), dict) else vals
+    out = {}
+    for sid, names in bits.items():
+        c = cache.get(sid)
+        if not isinstance(c, dict):
+            continue
+        data = int(c.get("data") or 0) & 0xFFFFFFFF
+        times = c.get("AchievementTimes") if isinstance(c.get("AchievementTimes"), dict) else {}
+        for bit, api in names.items():
+            if data >> int(bit) & 1:
+                out[api] = int(times.get(bit) or 0)
+    return out
