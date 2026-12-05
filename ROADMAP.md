@@ -2,6 +2,8 @@
 
 What's planned, in order. There are no dates: each version ships when it's ready.
 
+![Popped's roadmap at a glance](docs/images/roadmap.png)
+
 **1.0 is when Shelf, the first look, is feature-complete.** After 1.0, each new look is its own release.
 
 ## 0.1: first release ✓

@@ -19,6 +19,7 @@
 - [Alerts](#alerts)
 - [Privacy and safety](#privacy-and-safety)
 - [Notes and troubleshooting](#notes-and-troubleshooting)
+- [What's next](#whats-next)
 - [License](#license)
 
 ## What it does
@@ -165,6 +166,12 @@ Turn each one on or off in **Settings › Alerts**, and press **Send a test noti
 - **Achievement warnings** (online, missable, grind and so on) are guessed from the descriptions, so they're sometimes wrong.
 - **No time to 100%:** enter your own on the game page (**Time to 100%** › **Use my time**). HowLongToBeat is linked there if you want to look it up.
 - **If something breaks:** check `error.log` in your data folder (`%APPDATA%\Popped`). Running `Popped.exe --browser` opens Popped in your web browser instead of its own window.
+
+## What's next
+
+![Popped's roadmap: 0.1 is out, 0.2 to 0.9 add polish, languages, customisation, stream tools, backlog tools, rewards, RetroAchievements and winget, 1.0 completes Shelf, then seven more looks](docs/images/roadmap.png)
+
+The full plan is in the [roadmap](ROADMAP.md).
 
 ## License
 
