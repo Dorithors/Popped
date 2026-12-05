@@ -2,7 +2,7 @@
 
 What's planned, in order. There are no dates: each version ships when it's ready.
 
-**1.0 is when Shelf is feature-complete**: the first look is finished, reviewed and proven on real games and real PCs. After 1.0, each new look is its own release.
+**1.0 is when Shelf, the first look, is feature-complete.** After 1.0, each new look is its own release.
 
 ## 0.1: first release ✓
 
@@ -11,40 +11,14 @@ What's planned, in order. There are no dates: each version ships when it's ready
 - Hunt tools: hunt plans, session goals, "What should I hunt next?", missable warnings, online achievements and achievement sets you can count or skip.
 - In-game companion, calendar with deadlines and 100% forecasts, alerts, share cards, Discord status, friend challenges, several accounts.
 - Windows installer with everything included, and automatic or manual updates from GitHub Releases.
+- Safe updates: a restore point of your data before every update, and a way to go back to the previous version.
 
 ## Toward 1.0: finishing Shelf
 
-First prove what's there on real games and PCs, then build the new features on top, then share it publicly.
-
-### 0.2: Proven and reviewed
-Parts that work in demo mode but haven't been tested for real yet:
-- [x] Popups from a real game: Popped notices the unlock through Steam's files and shows the popup.
-- [x] Custom popup sounds playing in the overlay.
-- [x] Popups and the companion placed correctly on several monitors and at high DPI scaling.
-- [x] Start with Windows (Popped starting hidden in the tray).
-- [x] File pickers: custom sounds and app icon.
-- [ ] File picker for map images.
-- [x] Changing the app icon while Popped is open (window, tray, shortcuts).
-- [x] Pinning Popped to the taskbar.
-- [x] Resizing the window from its top edge.
-- [ ] Discord status with a real Discord application.
-- [x] The uninstaller's "delete your data?" question.
-- [x] Setup installs WebView2 itself when it's missing (tested with a test switch).
-- [ ] Installing on a PC that really doesn't have WebView2.
-- [x] A real update from one release to the next through the updater.
-
-Safe updates:
-- [x] A restore point of your data before every update, kept in Settings › Updates.
-- [x] A data format version, so old data is converted and data from a newer version is noticed.
-- [x] Go back to the previous version (with its data, if the format changed).
-
-Tools that help with testing:
+### 0.2: Polish and reporting problems
 - [ ] **Report a problem:** collects `error.log` and system details into one file to attach to a GitHub issue. Nothing is sent by itself.
 - [ ] **Beta channel:** a Settings option to get preview releases early.
-
-Then your review:
-- [ ] Your full review of Shelf, page by page, and everything it turns up.
-- [ ] A last bug sweep: every page at the smallest window size, the console, and the Python checks.
+- [ ] Fixes and polish across Shelf.
 
 ### 0.3: Comfort, languages and your data
 - [ ] **Text size:** make the whole interface bigger or smaller.
@@ -136,12 +110,9 @@ RetroAchievements:
 - [ ] Shown in **their own section** by default, with an option to mix them into Library and Stats.
 - [ ] Popups when you unlock something in an emulator.
 
-### 0.9: Sharing it
-- [x] A privacy page, "not affiliated with Valve" notices, and the licences of everything bundled.
-- [x] Follow every site's terms: times to 100% are your own entry, HowLongToBeat and map sites are links that open in your browser, and video search uses your own YouTube API key.
-- [x] Make the repository public, so others can download releases and the updater can see them.
+### 0.9: Easier to get
 - [ ] A winget package (`winget install Popped`).
-- [ ] Optional: sign the installer, so Windows SmartScreen stops warning about it.
+- [ ] A signed installer, so Windows SmartScreen stops warning about it.
 
 ## 1.0: Shelf feature-complete
 
@@ -150,7 +121,6 @@ Everything above is done. Popped is ready for anyone to use, with one finished l
 ## After 1.0: the other looks
 
 Each look is a complete layout of its own with every feature, not just new colours. Choosing a look also picks its matching popup style.
-- **Interview first:** before each look is built, you'll be asked how it should work.
 - **Gamepad navigation:** every look after Shelf gets it. It's built once into the shared core, together with Couch.
 
 | Version | Look | Inspired by | Popup style |
@@ -164,11 +134,3 @@ Each look is a complete layout of its own with every feature, not just new colou
 | 1.7 | **Blades** | Xbox 360 Blades (2005): coloured horizontal blades | Xbox 360 |
 
 Couch's menu sounds can come from your own Steam install, the same way the Steam popup sound already does.
-
-## Not planned
-
-- **Other platforms:** Popped stays Windows-only. Steam is the focus, with RetroAchievements as the one addition (Xbox, GOG and Epic aren't planned).
-- **Sync through a server or account:** moving between PCs stays a manual backup and restore.
-- **Deal tracking (IsThereAnyDeal):** dropped.
-- **Buying, signing in or changing your account inside Popped:** these always hand off to Steam.
-- **Bundled console logos, sounds or fonts:** Popped uses its own glyphs and chimes, and you can add your own sounds.
