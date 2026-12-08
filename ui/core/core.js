@@ -1,9 +1,8 @@
-/* Popped: shared core for every look.
+/* Popped's core, shared by every look.
  *
- * A look is a full layout (its own navigation, pages and styling). Looks live in
- * ui/looks/<id>/look.js + look.css and register themselves with Popped.registerLook({...}).
- * Everything that isn't layout lives here: talking to Python, app state, art with
- * fallbacks, routing, actions, polling, the settings model and menu sounds.
+ * A look is a full layout with its own navigation, pages and styling. Looks are in
+ * ui/looks/<id>/look.js + look.css and register with Popped.registerLook({...}).
+ * Everything that isn't the layout is here.
  */
 "use strict";
 (function () {
@@ -12,17 +11,16 @@ const P = window.Popped = {};
 /* =================================================================== *
  *  Bridge to Python
  * =================================================================== */
-// Browser mode (Popped's own server) always serves the UI under /ui/. The app window is
-// pywebview: file:// on older versions, or pywebview's own http server (root = ui/) on 5+/6.
-// The web demo (GitHub Pages) has no Python at all: web/demo-api.js answers from a recording
+// Browser mode serves the UI under /ui/. The app window uses pywebview.
+// The web demo has no Python: web/demo-api.js uses the recording.
 P.IS_WEB = !!window.POPPED_WEB;
 P.IS_APP = !P.IS_WEB && !(location.protocol.startsWith("http") && location.pathname.startsWith("/ui/"));
 P.GET_URL = "https://github.com/Dorithors/Popped/releases/latest";
-/* web demo: what a page that needs live Steam data shows instead */
-P.webNote = what => `<div class="pc-webnote"><b>${what} ${/s$/.test(what) ? "are" : "is"} in the Windows app.</b>
-  <span>This web demo is a read-only recording with made-up games. Popped for Windows reads the live Steam store, news and guides.</span>
+/* Web demo: shown instead of pages that need live Steam data. */
+P.webNote = what => `<div class="pc-webnote"><b>${what} ${/s$/.test(what) ? "are" : "is"} only available in the Windows app.</b>
+  <span>This is a demo with some preset games, so you can't change anything here. The Windows app uses the live Steam store, news and guides.</span>
   <a class="pc-webnote-get" href="${P.GET_URL}" target="_blank" rel="noopener">Get Popped for Windows</a></div>`;
-// pywebview creates `window.pywebview.api = {}` before the Python methods are attached.
+// pywebview creates window.pywebview.api before the Python methods are attached.
 const bridgeUp = () => typeof window.pywebview?.api?.bootstrap === "function";
 const ready = new Promise(res => {
   if (!P.IS_APP || bridgeUp()) return res();
@@ -34,10 +32,10 @@ P.api = new Proxy({}, {
     await ready;
     if (P.IS_WEB) return window.POPPED_WEB.call(name, args);
     if (P.IS_APP) return window.pywebview.api[name](...args);
-    // the custom header makes other websites' requests need a CORS check, which Popped never grants
+    // Other websites can't send this header, so they can't call Popped.
     const r = await fetch("/api/" + name, { method: "POST", body: JSON.stringify(args), headers: { "Content-Type": "application/json", "X-Popped": "1" } });
     const body = await r.json();
-    if (!r.ok) throw new Error(`api.${name}: ${body?.error || r.status}`);   // same as the app window (a rejected call)
+    if (!r.ok) throw new Error(`api.${name}: ${body?.error || r.status}`);   // Same as the app window.
     return body;
   }
 });
@@ -58,7 +56,7 @@ P.ago = t => {
   if (s < 86400 * 30) return Math.round(s / 86400) + "d ago";
   return P.fmtDate(t);
 };
-/* Calendar days (local time) and the 100% forecast in words */
+/* Calendar days and the 100% forecast. */
 P.dayKey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 P.keyDate = k => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d); };
 P.daysUntil = k => Math.round((P.keyDate(k) - P.keyDate(P.dayKey(new Date()))) / 86400000);
@@ -75,7 +73,7 @@ P.fcText = f => {
   if (f.est_left_h == null) return "not enough data yet: no 100% time and no recent unlocks";
   return `not played lately${f.focus_date ? `; if it were your only game, around ${P.fcWhen(f.focus_date)}` : ""}`;
 };
-/* hours a week needed to finish `hours` by day key `k` */
+/* Hours a week needed to finish by the date. */
 P.needPerWeek = (hours, k) => { const d = Math.max(1, P.daysUntil(k)); return hours / (d / 7); };
 P.fmtDate = t => t ? new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
 P.debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
@@ -83,57 +81,56 @@ P.clock = sec => { sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec 
   return `${h ? h + ":" : ""}${String(m).padStart(h ? 2 : 1, "0")}:${String(s).padStart(2, "0")}`; };
 P.plural = (n, w, ws = w + "s") => `${P.nf.format(n)} ${n === 1 ? w : ws}`;
 
-/* a friend's status line: "In-game: Hades", "Online", "Last online 3h ago" */
+/* A friend's status. */
 P.presence = f => !f ? "" : f.state === "ingame" ? `In-game${f.game?.name ? ": " + f.game.name : ""}` : f.state === "offline"
   ? (f.lastlogoff ? `Last online ${P.ago(f.lastlogoff)}` : "Offline") : f.state === "busy" ? "Busy" : f.state === "away" ? "Away" : "Online";
 
-/* labels (no emoji: looks add their own glyphs) */
+/* Labels. */
 P.DIFF = { easy: "Easy", moderate: "Moderate", hard: "Hard", brutal: "Brutal", unknown: "Unknown", done: "Perfect" };
 P.diffHint = d => {
   const t = P.state.settings.diff || { easy: 20, moderate: 5, hard: 1 };
-  return { easy: `Hardest remaining achievement: ${t.easy}%+ of players have it`, moderate: `Hardest remaining: ${t.moderate}–${t.easy}% of players`,
-    hard: `Hardest remaining: ${t.hard}–${t.moderate}% of players`, brutal: `Hardest remaining: under ${t.hard}% of players`,
-    unknown: "No global unlock data", done: "All achievements unlocked" }[d] || "";
+  return { easy: `The hardest achievement left is unlocked by ${t.easy}%+ of players`, moderate: `The hardest achievement left is unlocked by ${t.moderate}–${t.easy}% of players`,
+    hard: `The hardest achievement left is unlocked by ${t.hard}–${t.moderate}% of players`, brutal: `The hardest achievement left is unlocked by under ${t.hard}% of players`,
+    unknown: "No unlock data from Steam", done: "All achievements unlocked" }[d] || "";
 };
 P.autoPlan = g => {
   const rank = a => (a.flags || []).includes("missable") ? 0 : (a.flags || []).includes("grind") ? 3 : (a.flags || []).includes("online") ? 2 : 1;
   return g.achievements.filter(a => !a.skip).sort((a, b) => rank(a) - rank(b) || (b.pct ?? -1) - (a.pct ?? -1)).map(a => a.api);
-};   // a.skip: "online" / "set" (an achievement set you skip) / "archived" (retired by the developer)
-/* a set's name without the game's own name in front: "Call of Duty: Black Ops 7 - Zombies" -> "Black Ops 7 - Zombies" */
+};   // a.skip: online, set or archived.
+/* A set's name without the game's name. */
 P.setName = (name, game) => {
   const clean = x => String(x || "").replace(/[®™]/g, "").trim();
   let n = clean(name), gn = clean(game);
   if (gn && n.toLowerCase().startsWith(gn.toLowerCase()) && n.length > gn.length + 2) n = n.slice(gn.length).replace(/^[\s:–-]+/, "");
   return n || "Base game";
 };
-P.SKIP_WHY = { online: "Online (skipped)", set: "In a set you skip", archived: "Archived by the developer" };
-/* the game's plan order: the saved one, with any achievements it doesn't know yet added in auto order */
+P.SKIP_WHY = { online: "Online, skipped", set: "In a set you skipped", archived: "Removed by the developer" };
+/* The game's plan order: the saved one plus any new achievements. */
 P.planOrder = g => {
   const auto = P.autoPlan(g), saved = (g.plan || []).filter(a => auto.includes(a));
   return saved.length ? [...saved, ...auto.filter(a => !saved.includes(a))] : auto;
 };
 
-/* rarity words for a global unlock %, using the difficulty thresholds from Settings */
+/* Rarity words for a global unlock %. */
 P.rarity = pct => {
   if (pct == null) return "Unknown rarity";
   const t = S.settings.diff || { easy: 20, moderate: 5, hard: 1 };
   return pct >= t.easy ? "Common" : pct >= t.moderate ? "Uncommon" : pct >= t.hard ? "Rare" : "Ultra rare";
 };
 P.FLAGS = { missable: "Missable", online: "Online", grind: "Grind", difficulty: "Skill", seasonal: "Seasonal" };
-P.FLAG_HINT = { missable: "Missable or challenge achievements left (guessed from descriptions)", online: "Online/multiplayer achievements left (guessed)",
-  grind: "Grindy achievements left (guessed)", difficulty: "Difficulty-mode achievements left (guessed)",
-  seasonal: "Might only unlock during a seasonal or limited-time event (guessed from descriptions)" };
+P.FLAG_HINT = { missable: "Has missable or challenge achievements left based on the description", online: "Has online or multiplayer achievements left. This is guessed on set parameters.",
+  grind: "Has grindy achievements left. Guessed based on what is inside the description.", difficulty: "Has difficulty achievements left. Guessed based on the description",
+  seasonal: "Might only unlock during an event. Guessed based on the description." };
 P.CTRL = { full: "Full controller support", partial: "Partial controller support", none: "No controller support", unknown: "Controller support unknown" };
 P.DECK = { verified: "Deck Verified", playable: "Deck Playable", unsupported: "Deck Unsupported", unknown: "Deck unknown" };
 
 /* =================================================================== *
- *  Art: covers, heroes, logos with fallbacks
+ *  Art
  * =================================================================== */
 const CDN = "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/";
 const AKA = "https://cdn.akamai.steamstatic.com/steam/apps/";
 const uniq = a => a.filter(Boolean).filter((v, i, x) => x.indexOf(v) === i);
-/* Steam first (exact paths from the asset lookup, then the usual CDN paths), then
-   SteamGridDB (sg_*, only when the user added a SteamGridDB key), then the look's fallback. */
+/* Steam first, then SteamGridDB (only with a key), then the look's fallback. */
 P.art = {
   cover: g => uniq([g.assets?.cover, `${CDN}${g.appid}/library_600x900_2x.jpg`, `${CDN}${g.appid}/library_600x900.jpg`, `${AKA}${g.appid}/library_600x900.jpg`, g.assets?.sg_cover]),
   hero: g => uniq([g.assets?.hero, `${CDN}${g.appid}/library_hero.jpg`, `${AKA}${g.appid}/library_hero.jpg`, g.assets?.sg_hero]),
@@ -141,27 +138,24 @@ P.art = {
   header: g => uniq([g.assets?.header, g.header, `${CDN}${g.appid}/header.jpg`, `${AKA}${g.appid}/header.jpg`]),
   icon: g => uniq([g.icon, g.assets?.icon, g.assets?.sg_icon]),
 };
-/* Local art cache (artcache.py): when it runs, images come from data/art through 127.0.0.1, which
-   already walked the URL list above server-side; a 404 there means "no such art" -> fallback. */
+/* Local art cache: images come from data/art through localhost. A 404 means there's no art. */
 P.artBase = "";
 P.artSrc = (g, kind) => {
   if (!P.artBase) return P.art[kind](g);
-  // an exact URL the item brought along (store rows, new releases: newer games keep their art under
-  // hashed paths only Steam's store data knows) goes first, through the URL cache; then the game's art
+  // An exact URL from the item goes first, then the game's art.
   const own = kind === "header" ? (g.assets?.header || g.header) : kind === "icon" ? (g.icon || g.assets?.icon) : g.assets?.[kind];
   return uniq([own && P.cached(own), `${P.artBase}/art/${g.appid}/${kind}?v=${S.settings.art_v || 0}`]);
 };
-/* any other Steam image (achievement icons, avatars) through the cache */
-/* Steam's schema still gives achievement icons on its old image host, which lacks newer games' icons (404);
-   Steam's current host has old and new ones alike (backend.icon_url does the same) */
+/* Any other Steam image (achievement icons, avatars) through the cache. */
+/* Old achievement icon addresses are moved to Steam's current host. */
 P.iconUrl = url => typeof url === "string" && url.startsWith("https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/")
   ? "https://shared.fastly.steamstatic.com/community_assets/images/apps/" + url.slice(66) : url;
 P.cached = url => (url = P.iconUrl(url), P.artBase && /^https:\/\/([^/]+\.)?(steamstatic\.com|steampowered\.com|steamgriddb\.com|steamusercontent\.com|akamaihd\.net)\//.test(url || ""))
   ? `${P.artBase}/img?u=${encodeURIComponent(url)}` : (url || "");
-/* <img> that walks a list of URLs; when all fail it calls the named fallback:
- *   "built"  -> cover built from the header (blurred copy behind, header in the middle, name below)
+/* <img> that tries a list of URLs. When all fail it uses the fallback:
+ *   "built"  -> cover built from the header
  *   "header" -> the wide header image
- *   "text"   -> the game's name as text (for logos)
+ *   "text"   -> the game's name as text
  *   "hide"   -> remove the image */
 P.img = (g, kind, { cls = "", fallback = "hide", alt = "" } = {}) => {
   const src = P.artSrc(g, kind);
@@ -188,15 +182,15 @@ P._imgFail = img => {
 };
 
 /* =================================================================== *
- *  State & data
+ *  State and data
  * =================================================================== */
 P.state = { settings: {}, player: null, refreshed_at: null, has_data: false, pace: { factor: 1 }, lib: null, home: null };
 const S = P.state;
-/* The app window has no Windows title bar ("custom"): each look draws its own with P.win buttons.
-   Remembered so the startup snapshot draws the right frame before Python answers. */
+/* The app window has no Windows title bar. each look draws its own.
+   Saved so the startup snapshot shows the right frame. */
 try { document.documentElement.dataset.frame = P.IS_APP ? localStorage.getItem("popped.frame") || "custom" : "browser"; } catch (e) { /* ignore */ }
 P.win = what => api.win(what);
-/* the app icon in use (Popped's own or yours) as the browser tab's icon */
+/* The app icon as the browser tab's icon. */
 P.appIconUrl = () => P.artBase && S.icon?.preview ? `${P.artBase}/appicon.png?v=${S.icon.v}` : "";
 P.setFavicon = () => {
   const u = P.appIconUrl(); if (!u) return;
@@ -204,7 +198,7 @@ P.setFavicon = () => {
   if (!l) { l = document.createElement("link"); l.rel = "icon"; document.head.appendChild(l); }
   l.href = u;
 };
-/* Window buttons any page can use (looks draw their own title bars; the look gallery uses P.winBar) */
+/* Window buttons any page can use. */
 P.WIN_ICONS = {
   min: `<svg viewBox="0 0 10 10"><path d="M1 5.5h8" stroke="currentColor" stroke-width="1"/></svg>`,
   max: `<svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" fill="none" stroke="currentColor" stroke-width="1"/></svg>`,
@@ -213,14 +207,14 @@ P.WIN_ICONS = {
 };
 P.winButtons = () => `<button data-w="min" title="Minimize">${P.WIN_ICONS.min}</button><button data-w="max" title="Maximize">${P.WIN_ICONS.max}</button><button data-w="close" title="Close">${P.WIN_ICONS.close}</button>`;
 P.winBar = () => `<div class="pc-winbar"><div class="pc-winbtns">${P.winButtons()}</div></div>`;
-/* wire [data-w] buttons inside root; the maximize button follows the window's state */
+/* Wire up [data-w] buttons. The maximize button follows the window's state. */
 P.wireWin = root => {
   const setMax = m => P.$$("[data-w=max]", root).forEach(b => { b.innerHTML = m ? P.WIN_ICONS.restore : P.WIN_ICONS.max; b.title = m ? "Restore" : "Maximize"; });
   P.$$("[data-w]", root).forEach(b => b.onclick = async () => { const m = await P.win(b.dataset.w); if (b.dataset.w === "max") setMax(!m); });
   if (P.IS_APP && S.frame !== "native") P.win("state").then(setMax).catch(() => {});
   return setMax;
 };
-/* maximized or not: every maximize button and html.win-max (hides the top-edge resize strip) */
+/* Marks every maximize button and html.win-max when maximized. */
 if (P.IS_APP) {
   let t = 0;
   const syncMax = async () => {
@@ -244,8 +238,8 @@ async function loadBootstrap() {
   try { localStorage.setItem("popped.startPage", S.settings.start_page || "home"); } catch (e) { /* ignore */ }
   return b;
 }
-/* Short-lived memo for per-page data, so hovering a link (P.preload) or going back to a page
-   doesn't wait on Python again. Cleared by P.invalidate (tracking, hiding, refreshes...). */
+/* Short-lived memo for page data, so hovering a link or going back is instant.
+   Cleared by P.invalidate. */
 const memo = new Map();
 const remember = (key, ttl, fn) => {
   const hit = memo.get(key);
@@ -259,7 +253,7 @@ P.data = {
   lib: async (force) => {
     if (!force && S.lib) return S.lib;
     S.lib = await api.library();
-    // Steam collections: appid sets for filters and shelves
+    // Steam collections for filters and shelves.
     P.collSets = Object.fromEntries((S.lib.collections || []).filter(c => !c.dynamic).map(c => [c.id, new Set(c.appids)]));
     return S.lib;
   },
@@ -310,8 +304,7 @@ P.data = {
   },
 };
 
-/* Preload on hover: resting the mouse on a link to a game or store page starts loading its data
-   (and its big art), so the page is usually ready by the time you click. */
+/* Preload on hover: resting on a game or store link starts loading its page. */
 P.preload = hash => {
   const r = /^#\/read\/(\d+)\/(.+)$/.exec(hash || "");
   if (r) { P.data.read(P.decode(r[2]), +r[1]).catch(() => {}); return; }
@@ -335,14 +328,13 @@ document.addEventListener("mouseover", e => {
   if (href) hoverT = setTimeout(() => P.preload(href), 90);
 });
 
-/* game status groups (used by lists and filters) */
+/* Game status groups. */
 P.status = g => g.done ? "perfect" : g.tracked ? "tracking" : g.unlocked ? "progress" : "new";
 P.GROUPS = [["tracking", "Tracking"], ["progress", "In progress"], ["new", "Not started"], ["perfect", "Perfect"]];
 
 /* =================================================================== *
- *  Library filtering & sorting (shared by every look)
+ *  Library filtering and sorting
  * =================================================================== */
-/* HowLongToBeat only as a link: its terms don't allow other apps to read its pages */
 P.hltbUrl = name => `https://howlongtobeat.com/?q=${encodeURIComponent(name || "")}`;
 P.SORTS = {
   left: ["Hours left to 100%", (a, b) => (a.done - b.done) || ((a.est_left_h ?? 1e9) - (b.est_left_h ?? 1e9)) || (a.left - b.left)],
@@ -387,7 +379,7 @@ P.mins = m => m == null ? "–" : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m 
 P.bytes = n => !n ? "" : n >= 1e12 ? (n / 1e12).toFixed(2) + " TB" : n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : n >= 1e6 ? Math.round(n / 1e6) + " MB" : Math.round(n / 1e3) + " KB";
 
 /* =================================================================== *
- *  Shelves (rows of games a look can show; users add their own)
+ *  Shelves: rows of games on Home.
  * =================================================================== */
 const quickH = () => +S.settings.quick_hours || 5;
 P.SHELVES = {
@@ -415,23 +407,26 @@ P._ev = {};
 P.emit = (ev, ...a) => (P._ev[ev] || []).forEach(fn => { try { fn(...a); } catch (e) { console.error(e); } });
 
 P.toast = (msg, { web } = {}) => {
-  // web demo: right after "this is read-only", the page's own "Saved" / "Launching…" would be untrue
+  // Web demo: hide the page's "Saved" message after a read-only notice.
   if (P.IS_WEB && !web && Date.now() < (P._webMute || 0)) return;
   let box = P.$("#toasts"); if (!box) { box = document.createElement("div"); box.id = "toasts"; document.body.appendChild(box); }
   const el = document.createElement("div"); el.className = "toast"; el.textContent = msg;
   box.appendChild(el); setTimeout(() => el.remove(), 3400);
 };
 P.actions = {
-  install(appid, name) { api.open_url(`steam://install/${appid}`); P.toast(`Steam asks where to install ${name || "the game"}`); },
+  install(appid, name) { api.open_url(`steam://install/${appid}`); P.toast(`Steam will ask where to install ${name || "the game"}`); },
   uninstall(appid) { api.open_url(`steam://uninstall/${appid}`); },
-  async play(appid, name) { await api.launch(appid); P.toast(`Launching ${name || "game"}…`); P.emit("session", (await api.status()).session); },
-  async track(appid, on) { await api.set_tracked(appid, on); P.invalidate(); P.toast(on ? "Tracking this game" : "Stopped tracking"); P.emit("changed"); },
-  async hide(appid, on) { await api.set_hidden(appid, on); P.invalidate(); if (on) P.toast("Hidden. Unhide it in Settings › Library."); P.emit("changed"); },
+  verify(appid, name) { api.open_url(`steam://validate/${appid}`); P.toast(`Steam will check the files of ${name || "the game"}`); },
+  async browseFiles(appid) { const r = await api.browse_local_files(appid); if (!r.ok) P.toast(r.message); },
+  async setPopups(appid, on, name) { await api.set_popups(appid, on); P.toast(on ? `Popups are on for ${name || "this game"}` : `No popups for ${name || "this game"}`); },
+  async play(appid, name) { await api.launch(appid); P.toast(`Starting ${name || "the game"}…`); P.emit("session", (await api.status()).session); },
+  async track(appid, on, name) { await api.set_tracked(appid, on); P.invalidate(); P.toast(`${on ? "Now tracking" : "Stopped tracking"} ${name || "this game"}`); P.emit("changed"); },
+  async hide(appid, on) { await api.set_hidden(appid, on); P.invalidate(); if (on) P.toast("Game hidden. You can unhide it in Settings › Library."); P.emit("changed"); },
   saveNote: P.debounce((appid, text, working) => api.save_note(appid, text, working), 400),
   saveAchNote: P.debounce((appid, ach, text) => api.save_ach_note(appid, ach, text), 400),
   async saveDeadline(d) {
     const r = await api.save_deadline(d);
-    if (!r.ok) { P.toast(r.message || "Couldn't save that deadline."); return null; }
+    if (!r.ok) { P.toast(r.message || "Something went wrong when saving the deadline."); return null; }
     memo.delete("cal"); for (const k of [...memo.keys()]) if (k.startsWith("game:")) memo.delete(k);
     P.toast("Deadline saved"); return r.deadline;
   },
@@ -450,24 +445,24 @@ P.actions = {
   async removeGoal(id) { await api.remove_goal(id); S.home = null; },
   async refresh(full = false) {
     const r = await api.refresh(full);
-    if (!r.ok) P.toast(r.message || "Couldn't start refresh"); else { wasRunning = true; P.toast("Refreshing from Steam…"); }
+    if (!r.ok) P.toast(r.message || "Something went wrong when refreshing."); else { wasRunning = true; P.toast("Refreshing from Steam…"); }
   },
   async refreshArt() {
     const r = await api.refresh_art();
-    if (!r.ok) P.toast(r.message || "Couldn't start"); else { wasRunning = true; P.toast("Updating art…"); }
+    if (!r.ok) P.toast(r.message || "Something went wrong when updating the art"); else { wasRunning = true; P.toast("Updating art…"); }
   },
   async endSession() { P.emit("session", await api.end_session()); },
   async clearSession() { await api.clear_session(); P.emit("session", null); },
   openUrl: url => api.open_url(url),
 };
-/* settings: patch is merged into state immediately and saved (debounced) */
+/* Settings: changes apply right away and are saved shortly after. */
 const pending = {};
 const deepSet = (obj, path, v) => { const ks = path.split("."); let o = obj; ks.slice(0, -1).forEach(k => o = o[k] = o[k] || {}); o[ks.at(-1)] = v; };
 const flush = P.debounce(async () => {
   const patch = JSON.parse(JSON.stringify(pending)); Object.keys(pending).forEach(k => delete pending[k]);
   const res = await api.save_settings(patch);
   await loadBootstrap(); P.invalidate();
-  P.toast(res.identity_changed ? "Saved. Refresh to load this profile." : "Saved");
+  P.toast(res.identity_changed ? "Saved! Refresh to load this profile." : "Saved");
   P.emit("settings");
 }, 450);
 P.setSetting = (path, v) => { deepSet(pending, path, v); deepSet(S.settings, path, v); flush(); };
@@ -478,12 +473,12 @@ P.saveNow = async patch => { await api.save_settings(patch); await loadBootstrap
  * =================================================================== */
 P.LOOKS = [
   { id: "shelf", name: "Shelf", inspired: "Steam library", popup: "steam", ready: true,
-    blurb: "Game list on the left, shelves of tall covers, game pages with big hero art." },
-  { id: "couch", name: "Couch", inspired: "Steam Big Picture / Deck", popup: "steam", ready: false, blurb: "Large tiles made for the couch and a controller." },
-  { id: "spotlight", name: "Spotlight", inspired: "PS5 home", popup: "ps5", ready: false, blurb: "A row of square tiles; the selected game fills the screen." },
-  { id: "dashboard", name: "Dashboard", inspired: "Xbox Series home", popup: "xseries", ready: false, blurb: "Big hero up top, rows of tiles below." },
-  { id: "crossbar", name: "Crossbar", inspired: "PS3 XMB", popup: "ps3", ready: false, blurb: "Categories across, items down, a wave that changes with the month." },
-  { id: "tiles", name: "Tiles", inspired: "Xbox One (2015)", popup: "xone", ready: false, blurb: "Guide column on the left, hero and recent tiles." },
+    blurb: "Your games are on the left, shelves of covers and big game pages." },
+  { id: "couch", name: "Couch", inspired: "Steam Big Picture / Deck", popup: "steam", ready: false, blurb: "Big tiles made for the couch and a controller." },
+  { id: "spotlight", name: "Spotlight", inspired: "PS5 home", popup: "ps5", ready: false, blurb: "A row of square tiles. The selected game fills the screen." },
+  { id: "dashboard", name: "Dashboard", inspired: "Xbox Series home", popup: "xseries", ready: false, blurb: "Big game art on top, rows of tiles below." },
+  { id: "crossbar", name: "Crossbar", inspired: "PS3 XMB", popup: "ps3", ready: false, blurb: "Categories across, items down and a wave that changes every month." },
+  { id: "tiles", name: "Tiles", inspired: "Xbox One (2015)", popup: "xone", ready: false, blurb: "A guide column on the left, big game art and recent tiles." },
   { id: "channels", name: "Channels", inspired: "Xbox 360 NXE", popup: "x360", ready: false, blurb: "Stacked channels of tilted tiles." },
   { id: "blades", name: "Blades", inspired: "Xbox 360 Blades", popup: "x360", ready: false, blurb: "Coloured blades you slide between." },
 ];
@@ -494,7 +489,7 @@ P.POPUPS = [
 P.popupTiers = style => style.startsWith("ps") ? [["bronze", "Bronze"], ["silver", "Silver"], ["gold", "Gold"], ["platinum", "Platinum"]]
   : [["normal", "Normal"], ["rare", "Rare"], ["complete", "Completed"]];
 P.lookById = id => P.LOOKS.find(l => l.id === id);
-/* choose a look: also switches the popup style to the look's own (users can change it after) */
+/* Choosing a look also switches the popup style to the look's own. */
 P.setLook = async id => {
   const L = P.lookById(id); if (!L || !L.ready) return;
   await api.save_settings({ look: id, notify: { style: L.popup } });
@@ -506,25 +501,23 @@ P.registerLook = look => { LOOK = look; };
 function loadLook(id) {
   return new Promise((res, rej) => {
     const css = document.createElement("link"); css.rel = "stylesheet"; css.href = `looks/${id}/look.css`; document.head.appendChild(css);
-    const js = document.createElement("script"); js.src = `looks/${id}/look.js`; js.onload = res; js.onerror = rej; document.body.appendChild(js);
+    const js = document.createElement("script"); js.type = "module"; js.src = `looks/${id}/look.js`; js.onload = res; js.onerror = rej; document.body.appendChild(js);
   });
 }
 
 /* =================================================================== *
- *  Router: #/home, #/library, #/wishlist, #/stats, #/friends,
- *          #/settings/<section>, #/game/<appid>, #/connect
+ *  Router
  * =================================================================== */
 P.route = { name: "home", arg: "" };
 P.go = path => { const h = "#/" + path; if (location.hash === h) onRoute(); else location.hash = h; };
-/* decodeURIComponent that never throws: a hand-typed or truncated address ("%E0%A4%A") stays as it is */
+/* decodeURIComponent that never throws. */
 P.decode = s => { try { return decodeURIComponent(s); } catch { return s; } };
 function parse() {
   const [name, ...rest] = (location.hash.replace(/^#\/?/, "") || "home").split("/");
   return { name: name || "home", arg: P.decode(rest.join("/")) };
 }
-/* Instant Back/Forward: pages you leave are kept (their DOM and scroll position) for a few minutes,
-   and Back/Forward puts them straight back instead of rebuilding them. A look opts in with
-   save() / restore(). A normal click always builds the page fresh. */
+/* Instant Back/Forward: pages you leave are kept for a few minutes and Back/Forward shows them again.
+   A look opts in with save() / restore(). */
 const pageCache = new Map();   // hash -> { saved, t }
 const PAGE_TTL = 10 * MIN, PAGE_MAX = 8;
 const trail = []; let trailAt = -1;
@@ -536,7 +529,7 @@ function navKind(hash) {
   return "new";
 }
 let shownHash = null;
-const NO_ACCOUNT = ["settings", "connect", "store", "app", "read"];
+const NO_ACCOUNT = ["settings", "connect", "store", "app", "read", "downloads"];
 async function onRoute() {
   const hash = location.hash || "#/home";
   const kind = navKind(hash);
@@ -547,31 +540,29 @@ async function onRoute() {
   }
   shownHash = hash;
   P.route = parse();
-  // not connected yet: everything needs your Steam account except Settings and the store (store pages and
-  // the guide reader use public Steam data, no key)
+  // Not connected yet: everything needs your Steam account except Settings and the store.
   if (!S.settings.key_set && !S.has_data && !NO_ACCOUNT.includes(P.route.name)) P.route = { name: "connect", arg: "" };
   const kept = pageCache.get(hash);
   pageCache.delete(hash);
   P.nav = { back: trailAt > 0, forward: trailAt < trail.length - 1 };
   P.emit("nav", P.nav);
   if (!["connect"].includes(P.route.name)) try { localStorage.setItem("popped.lastPage", hash); } catch (e) { /* ignore */ }
-  if (!LOOK) return;   // the look picker is still open: the chosen look draws this route once it mounts
+  if (!LOOK) return;   // The look picker is still open: the chosen look draws this page once it's there.
   try {
     if (kept && (kind === "back" || kind === "forward") && Date.now() - kept.t < PAGE_TTL && LOOK.restore) await LOOK.restore(P.route, kept.saved);
     else await LOOK.render(P.route);
-  } catch (e) { console.error(e); P.toast("Something went wrong drawing this page"); }
+  } catch (e) { console.error(e); P.toast("Something went wrong when loading this page."); }
 }
 P.nav = { back: false, forward: false };
 P.back = () => { if (P.nav.back) history.back(); };
 P.forward = () => { if (P.nav.forward) history.forward(); };
 window.addEventListener("hashchange", onRoute);
-P.rerender = () => { shownHash = null; return onRoute(); };   // redraw the current page fresh (no cache)
+P.rerender = () => { shownHash = null; return onRoute(); };   // Redraw the current page.
 
 P.invalidate = () => { S.lib = null; S.home = null; memo.clear(); pageCache.clear(); };
 
-/* Links that Popped can show itself: Steam guides and discussion threads (in-app reader) and store
-   pages (in-app store page). steam:// links (Buy, Wishlist, Install...) are never mapped: those
-   always go to the Steam app. */
+/* Links Popped can show itself: Steam guides, discussions and store pages.
+   steam:// links always go to the Steam app. */
 P.readHref = (url, page = 1) => {
   const u = String(url || "");
   return /^https?:\/\/steamcommunity\.com\/(sharedfiles\/filedetails\/?\?(.*&)?id=\d+|app\/\d+\/discussions\/\d+\/\d+)/.test(u)
@@ -582,7 +573,7 @@ P.inAppHref = url => {
   const store = /^https?:\/\/store\.steampowered\.com\/app\/(\d+)/.exec(u);
   return store ? `#/app/${store[1]}` : P.readHref(u);
 };
-/* links → in-app page when possible, otherwise the system browser / Steam */
+/* Links open an in-app page when possible, otherwise the browser or Steam. */
 document.addEventListener("click", e => {
   const a = e.target.closest("a[href]");
   const href = a?.getAttribute("href") || "";
@@ -593,7 +584,7 @@ document.addEventListener("click", e => {
 });
 
 /* =================================================================== *
- *  Navigation input: mouse side buttons, Alt+arrows, keyboard shortcuts
+ *  Navigation: mouse side buttons, Alt+arrows and keyboard shortcuts
  * =================================================================== */
 const typing = e => e.target.closest?.("input, textarea, select, [contenteditable]");
 document.addEventListener("mouseup", e => {
@@ -602,10 +593,10 @@ document.addEventListener("mouseup", e => {
   if (e.button === 4) { e.preventDefault(); P.forward(); }
 });
 P.TABS = ["home", "store", "library", "wishlist", "stats", "friends"];
-P.SHORTCUTS = [["Ctrl+K", "Search everything"], ["/", "Search this page (or everything)"], ["1 – 6", "Home, Store, Library, Wishlist, Stats, Friends"],
-  ["Alt+← / Alt+→", "Back / Forward (mouse side buttons too)"], ["F5", "Refresh from Steam"], ["Esc", "Close a menu or panel"], ["?", "This list"]];
+P.SHORTCUTS = [["Ctrl+K", "Search everything"], ["/", "Search this page, or everything"], ["1 – 6", "Home, Store, Library, Wishlist, Stats, Friends"],
+  ["Alt+← / Alt+→", "Back / Forward (or your mouse side buttons)"], ["F5", "Refresh from Steam"], ["Esc", "Close a menu or panel"], ["?", "Show this list"]];
 document.addEventListener("keydown", e => {
-  if (window.POPPED_NO_BOOT) return;   // the companion has its own keys
+  if (window.POPPED_NO_BOOT) return;   // The companion has its own keys.
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); P.openSearch(); return; }
   if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); P.back(); return; }
   if (e.altKey && e.key === "ArrowRight") { e.preventDefault(); P.forward(); return; }
@@ -616,14 +607,14 @@ document.addEventListener("keydown", e => {
   if (/^[1-6]$/.test(e.key)) { e.preventDefault(); P.go(P.TABS[+e.key - 1]); return; }
   if (e.key === "/") {
     e.preventDefault();
-    const own = LOOK?.pageSearch?.();       // the look's search box for this page, if it has one
+    const own = LOOK?.pageSearch?.();       // The look's search box for this page.
     if (own) { own.focus(); own.select?.(); } else P.openSearch();
     return;
   }
   if (e.key === "?") { e.preventDefault(); P.showShortcuts(); }
 });
 
-/* overlays (search, shortcuts): shared logic; each look styles .pc-overlay / .pc-search */
+/* Overlays (search, shortcuts). Each look styles .pc-overlay / .pc-search. */
 function closeOverlay() { document.querySelector(".pc-overlay")?.remove(); }
 function overlay(inner, cls = "") {
   closeOverlay();
@@ -636,20 +627,19 @@ function overlay(inner, cls = "") {
 }
 P.closeOverlay = closeOverlay;
 P.askClose = () => {
-  const ov = overlay(`<div class="pc-ask"><h3>Keep Popped running?</h3>
-    <p>Popped can stay in the notification area (the tray, next to the clock), so popups, alerts and play tracking keep working while the window is closed. Click its icon to open it again.</p>
-    <p class="pc-ask-dim">Popped remembers your choice. You can change it any time in Settings › Look &amp; window.</p>
-    <div class="pc-ask-b"><button class="pc-ask-q">Quit Popped</button><button class="pc-ask-t">Keep running in the tray</button></div></div>`, "pc-ask-ov");
+  const ov = overlay(`<div class="pc-ask"><h3>Keep Popped running in the background?</h3>
+    <p>Popped can stay in the tray next to the clock, so popups, alerts and play tracking keep working when the window is closed. Click the icon to open it again.</p>
+    <p class="pc-ask-dim">Popped remembers your choice. You can change it in Settings › Look &amp; window.</p>
+    <div class="pc-ask-b"><button class="pc-ask-q">Quit Popped</button><button class="pc-ask-t">Keep running</button></div></div>`, "pc-ask-ov");
   ov.querySelector(".pc-ask-t").onclick = () => { closeOverlay(); S.settings.close_action = "tray"; api.close_choice("tray", true); };
   ov.querySelector(".pc-ask-q").onclick = () => { closeOverlay(); S.settings.close_action = "quit"; api.close_choice("quit", true); };
 };
 P.overlay = overlay;
 
-/* ---------------- updates (installed copies; updater.py) ----------------
-   "ask": a small "Update available" button bottom-right opens the changelog with Update now / Later /
-   Skip this version. "auto": it downloads by itself and installs when Popped quits (the button then
-   offers "Restart to update"). After an update, its notes show once. */
-/* release notes are Markdown: a small, safe subset (text is escaped first; only http(s) links) */
+/* ---------------- updates ----------------
+   "ask": an "Update available" button opens the changelog with Update now / Later / Skip this version.
+   "auto": it downloads by itself and installs when Popped closes. After an update, its notes show once. */
+/* Release notes are Markdown: a small, safe subset. */
 const esc = P.esc;
 P.md = text => {
   const inline = s => esc(s)
@@ -666,7 +656,7 @@ P.md = text => {
   }
   return out + (list ? "</ul>" : "");
 };
-const UPD_LATER = "popped.updLater";   // "Later": hide the button for this version until tomorrow
+const UPD_LATER = "popped.updLater";   // "Later": hide the button for this version until tomorrow.
 function updButton(st) {
   document.querySelector(".pc-upd")?.remove();
   const lt = st?.latest;
@@ -674,10 +664,10 @@ function updButton(st) {
   if (st.mode === "ask" && st.skipped === lt.version) return;
   try { const l = JSON.parse(localStorage.getItem(UPD_LATER) || "null"); if (l && l.v === lt.version && Date.now() - l.at < 864e5) return; } catch (e) { /* ignore */ }
   const auto = st.mode === "auto";
-  if (auto && !st.ready) return;   // still downloading in the background
+  if (auto && !st.ready) return;   // Still downloading.
   const b = document.createElement("button");
   b.className = "pc-upd";
-  b.innerHTML = `<i></i>${auto ? `Restart to update to ${esc(lt.version)}` : `Popped ${esc(lt.version)} is available`}`;
+  b.innerHTML = `<i></i>${auto ? `Restart to update to ${esc(lt.version)}` : `Popped ${esc(lt.version)} is available!`}`;
   b.onclick = () => P.showUpdate(st);
   document.body.appendChild(b);
 }
@@ -685,23 +675,23 @@ P.showUpdate = st => {
   const lt = st.latest || {};
   const when = lt.published ? new Date(lt.published).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }) : "";
   const ov = overlay(`<div class="pc-ask pc-updd"><h3>${esc(lt.name || `Popped ${lt.version}`)}</h3>
-    <p class="pc-ask-dim">You have ${esc(st.current)}${when ? ` · released ${esc(when)}` : ""} · <a href="${esc(lt.url || st.releases)}">Release page</a></p>
-    ${lt.prerelease ? `<p class="pc-ask-dim">This is a preview from the beta channel: it can have bugs. Help › Report a problem collects what's needed to fix them.</p>` : ""}
-    <div class="pc-notes">${P.md(lt.notes) || "<p>No release notes.</p>"}</div>
-    <p class="pc-ask-dim pc-upd-msg">${st.installed ? "Popped closes, installs the update and opens again. Your data isn't touched." : "This copy runs from source: get the update from the release page."}</p>
+    <p class="pc-ask-dim">You have ${esc(st.current)}.${when ? ` Released ${esc(when)}.` : ""} <a href="${esc(lt.url || st.releases)}">Release page</a></p>
+    ${lt.prerelease ? `<p class="pc-ask-dim">This is a beta version, so it can have bugs. If you find one, use Help › Report a problem.</p>` : ""}
+    <div class="pc-notes">${P.md(lt.notes) || "<p>There are no release notes for this version.</p>"}</div>
+    <p class="pc-ask-dim pc-upd-msg">${st.installed ? "Popped will close, install the update and open again. Your data stays the same." : "You're running Popped from source. Get the update from the release page."}</p>
     <div class="pc-ask-b">${st.mode === "ask" ? `<button class="pc-upd-skip">Skip this version</button>` : ""}<button class="pc-upd-later">Later</button>
       ${st.installed ? `<button class="pc-ask-t pc-upd-go">Update now</button>` : ""}</div></div>`, "pc-ask-ov");
   const msg = ov.querySelector(".pc-upd-msg");
   ov.querySelector(".pc-upd-later").onclick = () => { localStorage.setItem(UPD_LATER, JSON.stringify({ v: lt.version, at: Date.now() })); closeOverlay(); updButton(null); };
   const skip = ov.querySelector(".pc-upd-skip");
-  if (skip) skip.onclick = async () => { closeOverlay(); updButton(await api.update_skip(lt.version)); P.toast(`Skipped ${lt.version}. You'll hear about the next one.`); };
+  if (skip) skip.onclick = async () => { closeOverlay(); updButton(await api.update_skip(lt.version)); P.toast(`Skipped ${lt.version}. Popped will tell you when the next version is out.`); };
   const go = ov.querySelector(".pc-upd-go");
   if (go) go.onclick = async () => {
     go.disabled = true; ov.querySelectorAll(".pc-ask-b button").forEach(x => x.disabled = true);
     const tick = setInterval(async () => {
       const s = await api.update_status();
       if (s.busy === "downloading") msg.textContent = `Downloading the update… ${s.progress ?? 0}%`;
-      else if (s.busy === "installing") msg.textContent = "Installing. Popped will open again in a moment.";
+      else if (s.busy === "installing") msg.textContent = "Installing the update. Popped will open again in a moment.";
     }, 400);
     msg.textContent = "Downloading the update…";
     const r = await api.update_install();
@@ -711,35 +701,35 @@ P.showUpdate = st => {
 P.showWhatsNew = st => {
   const lt = st.latest && st.latest.version === st.current ? st.latest : null;
   const ov = overlay(`<div class="pc-ask pc-updd"><h3>What's new in Popped ${esc(st.current)}</h3>
-    <div class="pc-notes">${lt ? P.md(lt.notes) || "<p>No release notes.</p>" : `<p>Popped was updated to ${esc(st.current)}.</p>`}</div>
+    <div class="pc-notes">${lt ? P.md(lt.notes) || "<p>There are no release notes for this version.</p>" : `<p>Popped was updated to ${esc(st.current)}.</p>`}</div>
     <div class="pc-ask-b">${lt ? `<button class="pc-upd-page">Release page</button>` : ""}<button class="pc-ask-t pc-upd-ok">OK</button></div></div>`, "pc-ask-ov");
   ov.querySelector(".pc-upd-ok").onclick = () => closeOverlay();
   const pg = ov.querySelector(".pc-upd-page");
   if (pg) pg.onclick = () => P.actions.openUrl(lt.url);
   api.update_notes_seen();
 };
-/* Help › About Popped: version, licence, non-affiliation, privacy and third-party notices */
+/* Help › About Popped. */
 P.showAbout = () => {
   const gh = "https://github.com/Dorithors/Popped";
   const ov = overlay(`<div class="pc-ask pc-about"><h3>Popped ${esc(S.version || "")}</h3>
-    <p>Steam achievement hunting. Free software under the <a href="${gh}/blob/main/LICENSE">GNU General Public License v3.0</a>.</p>
+    <p>An alternative Steam client for achievement hunting. Free software under the <a href="${gh}/blob/main/LICENSE">GNU General Public License v3.0</a>.</p>
     <p class="pc-ask-dim">Popped isn't affiliated with or endorsed by Valve. Steam is a trademark of Valve Corporation. Other names are used only to say where data comes from or which style something is inspired by.</p>
-    <p class="pc-ask-dim">Everything Popped stores stays on this PC, and nothing is sent to Popped's developer. <a href="${gh}/blob/main/PRIVACY.md">Privacy</a> lists what goes where.</p>
+    <p class="pc-ask-dim">Everything Popped stores stays on this PC. Nothing is sent to Popped's developer. <a href="${gh}/blob/main/PRIVACY.md">Privacy</a> shows what goes where.</p>
     <p class="pc-ask-dim">Video guides use YouTube API Services. By using them you agree to the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>; see also the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>
-    <p class="pc-ask-dim">Something wrong? <a href="#" class="pc-about-r">Report a problem</a>.</p>
+    <p class="pc-ask-dim">Found a bug? <a href="#" class="pc-about-r">Report a problem</a>.</p>
     <div class="pc-ask-b"><button class="pc-about-n">Third-party notices</button><button class="pc-about-g">GitHub</button><button class="pc-ask-t pc-about-ok">OK</button></div></div>`, "pc-ask-ov");
   ov.querySelector(".pc-about-ok").onclick = () => closeOverlay();
   ov.querySelector(".pc-about-g").onclick = () => P.actions.openUrl(gh);
   ov.querySelector(".pc-about-n").onclick = () => api.open_notices();
   ov.querySelector(".pc-about-r").onclick = e => { e.preventDefault(); closeOverlay(); P.reportProblem(); };
 };
-/* Help › Report a problem (report.py): one text file to attach to a GitHub issue. Nothing is sent. */
+/* Help › Report a problem: one text file to add to a GitHub issue. Nothing is sent. */
 P.reportProblem = () => {
   const ov = overlay(`<div class="pc-ask pc-report"><h3>Report a problem</h3>
-    <p>Popped puts what's needed to fix it into one text file: your Popped and Windows versions, screens, settings and recent errors.</p>
-    <p class="pc-ask-dim">API keys, your Steam ID, profile names and your Windows user name are left out. Nothing is sent: you attach the file to a GitHub issue yourself.</p>
+    <p>Popped puts everything needed to fix it into one text file: your Popped and Windows versions, screens, settings and recent errors.</p>
+    <p class="pc-ask-dim">Your API keys, Steam ID, profile names and Windows user name are left out. Nothing is sent: you add the file to a GitHub issue yourself.</p>
     <label class="pc-rep-l" for="pc-rep-note">What happened? <span>Optional, you can also write it in the issue</span></label>
-    <textarea id="pc-rep-note" class="pc-rep-note" rows="3" maxlength="4000" placeholder="The popup didn't show when I unlocked an achievement in…"></textarea>
+    <textarea id="pc-rep-note" class="pc-rep-note" rows="3" maxlength="4000" placeholder="The popup didn't show when I unlocked [ACHIEVEMENT NAME] in [GAME]"></textarea>
     <details class="pc-rep-d"><summary>See everything in the report</summary><pre class="pc-rep-pre">Loading…</pre></details>
     <p class="pc-ask-dim pc-rep-msg" aria-live="polite"></p>
     <div class="pc-ask-b"><button class="pc-rep-close">Close</button><button class="pc-rep-gh">Open a GitHub issue</button><button class="pc-ask-t pc-rep-save">Save report</button></div></div>`, "pc-ask-ov");
@@ -763,57 +753,57 @@ P.reportProblem = () => {
   };
   $(".pc-rep-save").onclick = save;
   $(".pc-rep-gh").onclick = async () => {
-    if (!saved && !await save()) return;   // the issue needs the file, so save it first
+    if (!saved && !await save()) return;   // The issue needs the file, so save it first.
     await api.report_issue();
-    if (!msg.querySelector(".pc-rep-ghmsg")) msg.insertAdjacentHTML("beforeend", `<span class="pc-rep-ghmsg"><br>GitHub's bug form is open in your browser. Drag the report file into it, and fill in the rest.</span>`);
+    if (!msg.querySelector(".pc-rep-ghmsg")) msg.insertAdjacentHTML("beforeend", `<span class="pc-rep-ghmsg"><br>GitHub's bug form is open in your browser. Drag the report file into it and fill in the rest.</span>`);
   };
   note.focus();
 };
-/* errors in this page go to error.log too, so a problem report includes them (a few per session) */
+/* Errors on this page go to error.log too, so a problem report includes them. */
 {
   let sent = 0;
   const log = (m, where) => { if (sent++ < 20 && P.api) P.api.log_client_error(String(m).slice(0, 4000), where).catch(() => {}); };
   window.addEventListener("error", e => log(`${e.message}\n  at ${e.filename}:${e.lineno}:${e.colno}${e.error?.stack ? "\n" + e.error.stack : ""}`, location.hash || "page"));
   window.addEventListener("unhandledrejection", e => log(e.reason?.stack || e.reason?.message || e.reason, `${location.hash || "page"} (promise)`));
 }
-/* a yes/no question in the app's own dialog style; resolves true on the main button */
+/* A yes/no question in the app's own dialog. True on the main button. */
 P.confirmAsk = (title, html, yes, no = "Cancel") => new Promise(res => {
   const ov = overlay(`<div class="pc-ask"><h3>${esc(title)}</h3>${html}
     <div class="pc-ask-b"><button class="pc-ask-q">${esc(no)}</button><button class="pc-ask-t">${esc(yes)}</button></div></div>`, "pc-ask-ov");
   ov.querySelector(".pc-ask-t").onclick = () => { closeOverlay(); res(true); };
   ov.querySelector(".pc-ask-q").onclick = () => { closeOverlay(); res(false); };
 });
-/* restore points (updater.py): made before every update; put one back, or go back a version */
+/* Restore points: made before every update. Put one back, or go back a version. */
 P.restorePoint = async p => {
   const when = p.made ? new Date(p.made * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
-  if (!await P.confirmAsk("Restore this point?", `<p>Popped closes, puts back your data from ${esc(when)} (Popped ${esc(p.version)}), and opens again.</p>
-      <p class="pc-ask-dim">Changes since then (notes, plans, settings) are replaced. Your current data is saved as a restore point first, so you can undo this.</p>`, "Restore and restart")) return;
+  if (!await P.confirmAsk("Restore this point?", `<p>Popped will close, put back your data from ${esc(when)} (Popped ${esc(p.version)}) and open again.</p>
+      <p class="pc-ask-dim">Changes since then (notes, plans, settings) will be replaced. Your current data is saved as a restore point first, so you can undo this.</p>`, "Restore and restart")) return;
   const r = await api.update_restore(p.file);
-  P.toast(r.ok ? "Restoring. Popped opens again in a moment." : r.message || "Restoring didn't work");
+  P.toast(r.ok ? "Restoring. Popped will open again in a moment." : r.message || "Something went wrong when restoring.");
 };
 P.rollback = async st => {
-  if (!await P.confirmAsk(`Go back to Popped ${st.previous}?`, `<p>Popped downloads version ${esc(st.previous)} from GitHub, checks it, installs it and opens again.</p>
-      <p class="pc-ask-dim">Your data stays as it is, unless this update changed how data is saved: then the restore point from before the update goes back too. Your current data is saved as a restore point first. Popped won't offer ${esc(st.current)} again until a newer version is out.</p>`, "Go back")) return;
+  if (!await P.confirmAsk(`Go back to Popped ${st.previous}?`, `<p>Popped will download version ${esc(st.previous)} from GitHub, check it, install it and open again.</p>
+      <p class="pc-ask-dim">Your data stays the same, unless this update changed how data is saved. Then the restore point from before the update goes back too. Your current data is saved as a restore point first. Popped won't offer ${esc(st.current)} again until a newer version is out.</p>`, "Go back")) return;
   P.toast(`Downloading Popped ${st.previous}…`);
   const r = await api.update_rollback();
-  if (!r.ok) P.toast(r.message || "Going back didn't work");
+  if (!r.ok) P.toast(r.message || "Something went wrong when going back.");
 };
 function dataNewer(st) {
   const d = st.data;
   if (!d?.newer || sessionStorage.getItem("popped.dataNewer")) return;
   sessionStorage.setItem("popped.dataNewer", "1");
-  P.confirmAsk("Your data is from a newer Popped", `<p>Your data was last saved by Popped ${esc(d.by || "")}, which stores it in a newer format than this version (${esc(st.current)}) understands. Some things may be missing or not work.</p>
-    <p class="pc-ask-dim">Settings › Updates has restore points from before each update; restoring one made by this version fixes it. Or install the newer version again.</p>`, "Open restore points", "Continue anyway")
+  P.confirmAsk("Your data is from a newer Popped", `<p>Your data was last saved by Popped ${esc(d.by || "")}, which saves it in a format this version (${esc(st.current)}) doesn't understand. Some things may be missing or not work.</p>
+    <p class="pc-ask-dim">Settings › Updates has restore points from before each update. Restoring one made by this version fixes it, or you can install the newer version again.</p>`, "Open restore points", "Continue anyway")
     .then(go => { if (go) P.go("settings/updates"); });
 }
-/* Help › Check for updates, Settings › Updates */
+/* Help › Check for updates and Settings › Updates. */
 P.checkForUpdates = async () => {
   P.toast("Checking for updates…");
   const st = await api.update_check();
-  if (!st.enabled) { P.toast(st.installed ? "Updates are off in demo mode" : "This copy runs from source: updates come from GitHub"); return st; }
+  if (!st.enabled) { P.toast(st.installed ? "Updates are off in demo mode." : "You're running Popped from source. Updates are on GitHub."); return st; }
   if (st.error) P.toast(st.error);
   else if (st.available) P.showUpdate(st);
-  else P.toast(`You're up to date (Popped ${st.current})`);
+  else P.toast(`You're up to date! (Popped ${st.current})`);
   updButton(st);
   return st;
 };
@@ -827,24 +817,24 @@ async function updWatch() {
     updButton(st);
   };
   await look();
-  setInterval(look, 10 * 60 * 1000);   // cheap: reads the state the backend's own daily check keeps
-  setTimeout(look, 45 * 1000);         // after the check at startup (20 s in)
+  setInterval(look, 10 * 60 * 1000);   // Only reads the state of the daily check.
+  setTimeout(look, 45 * 1000);         // After the check at startup.
 }
 P.updWatch = updWatch;
 
-/* Achievement progress from Steam's stats (e.g. 342 / 500) */
+/* Achievement progress from Steam's stats. */
 const progNum = n => Number.isInteger(n) ? n.toLocaleString("en-US") : n.toLocaleString("en-US", { maximumFractionDigits: 1 });
 P.progText = p => p ? `${progNum(p.cur)} / ${progNum(p.max)}` : "";
 P.progPct = p => p && p.max ? Math.max(0, Math.min(100, p.cur / p.max * 100)) : 0;
 
-/* Video guides: YouTube's own embedded player (youtube-nocookie.com), on a layer above everything,
-   so it can open from the achievement drawer without closing it. Esc or the backdrop closes it. */
+/* Video guides: YouTube's own embedded player on a layer above everything.
+   Esc or the backdrop closes it. */
 const YT_OK = /^[A-Za-z0-9_-]{11}$/;
 P.ytEmbed = id => YT_OK.test(id || "") ? `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1" title="YouTube video player"
   allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>` : "";
 P.ytWatch = id => `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`;
 P.closeVideo = () => document.querySelector(".pc-vid")?.remove();
-window.addEventListener("hashchange", () => P.closeVideo());   // Back / Forward while a video plays
+window.addEventListener("hashchange", () => P.closeVideo());   // Back / Forward while a video plays.
 P.playVideo = (v, list = []) => {
   if (!v || !YT_OK.test(v.id || "")) return;
   P.closeVideo();
@@ -862,23 +852,22 @@ P.playVideo = (v, list = []) => {
   el.querySelectorAll("[data-v]").forEach(b => b.onclick = () => P.playVideo(list.find(x => x.id === b.dataset.v), list));
   document.body.appendChild(el);
 };
-/* A list of video rows (thumbnail, length, title, channel); clicking one plays it */
+/* A list of video rows. Clicking one plays it. */
 P.videoRows = (items, cls = "pc-vrow") => items.map(x => `<button class="${cls}" data-play="${P.esc(x.id)}"><span class="pc-vthumb"><img src="${P.esc(x.thumb)}" alt="" loading="lazy"><em>${P.esc(x.length || "")}</em></span>
   <span class="pc-vtxt"><b>${P.esc(x.title)}</b><span>${P.esc([x.channel, x.views && x.views + (/view/i.test(x.views) ? "" : " views"), x.age].filter(Boolean).join(" · "))}</span></span></button>`).join("");
-/* What to show when there are no video rows: without the user's own YouTube API key Popped doesn't
-   search YouTube itself (YouTube's terms), so it offers YouTube's search in the browser instead. */
+/* No video rows: without a YouTube API key Popped offers YouTube's search in the browser. */
 P.videoEmpty = (r, cls = "pc-vempty", settingsLink = true) => {
   r = r || {};
   const yt = r.url ? `<a class="pc-vyt" href="${P.esc(r.url)}">Search on YouTube ↗</a>` : "";
-  const msg = r.need_key ? `To watch guides here, add your own YouTube API key in ${settingsLink ? `<a href="#/settings/data">Settings › Refresh & art</a>` : "Settings › Refresh & art"}.`
-    : r.error ? P.esc(typeof r.error === "string" ? r.error : "Couldn't reach YouTube right now.") : "YouTube found no videos for it.";
+  const msg = r.need_key ? `To watch guides inside Popped, add your own YouTube API key in ${settingsLink ? `<a href="#/settings/data">Settings › Refresh & art</a>` : "Settings › Refresh & art"}.`
+    : r.error ? P.esc(typeof r.error === "string" ? r.error : "Something went wrong when reaching YouTube.") : "YouTube didn't find any videos for this.";
   return `<div class="${cls}">${yt}<span>${msg}</span></div>`;
 };
 P.wireVideoRows = (root, items) => root.querySelectorAll("[data-play]").forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); P.playVideo(items.find(x => x.id === b.dataset.play), items); });
 P.showShortcuts = () => overlay(`<h3>Keyboard shortcuts</h3><dl class="pc-keys">${P.SHORTCUTS.map(([k, d]) => `<dt><kbd>${P.esc(k)}</kbd></dt><dd>${P.esc(d)}</dd>`).join("")}</dl>`, "pc-keys-ov");
 
-/* Global search (Ctrl+K): your games, friends, pages and settings instantly, the store as you type */
-const PAGE_LINKS = [["challenges", "Friend challenges"], ["calendar", "Calendar & deadlines"], ["settings/companion", "In-game companion"], ["next", "What should I hunt next?"], ["me", "Your profile"], ["me/sessions", "Play sessions"], ["me/screenshots", "Screenshots"], ["me/history", "Achievement history"], ["me/year", "Year in review"], ["me/badges", "Badges"], ["home", "Home"], ["store", "Store"], ["library", "Library"], ["wishlist", "Wishlist"], ["stats", "Stats"], ["friends", "Friends"], ["settings", "Settings"]];
+/* Search everything (Ctrl+K): your games, friends, pages, settings and the store. */
+const PAGE_LINKS = [["challenges", "Friend challenges"], ["calendar", "Calendar and deadlines"], ["settings/companion", "In-game companion"], ["next", "What should I hunt next?"], ["me", "Your profile"], ["me/sessions", "Play sessions"], ["me/screenshots", "Screenshots"], ["me/history", "Achievement history"], ["me/year", "Year in review"], ["me/badges", "Badges"], ["downloads", "Downloads"], ["home", "Home"], ["store", "Store"], ["library", "Library"], ["wishlist", "Wishlist"], ["stats", "Stats"], ["friends", "Friends"], ["settings", "Settings"]];
 const SEARCH_GLYPH = {
   find: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>`,
   set: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 4h12M2 8h12M2 12h12"/><circle cx="5" cy="4" r="1.4" fill="currentColor"/><circle cx="11" cy="8" r="1.4" fill="currentColor"/><circle cx="7" cy="12" r="1.4" fill="currentColor"/></svg>`,
@@ -921,7 +910,7 @@ P.openSearch = async () => {
       const k = i++;
       const ico = x.g ? P.img(x.g, "icon", { cls: "pc-search-ico", fallback: "letter" }) : x.img ? `<img class="pc-search-ico" src="${P.esc(P.cached(x.img))}" alt="">` : `<span class="pc-search-ico">${SEARCH_GLYPH[/search|profile/i.test(x.sub || "") ? "find" : /^Settings/.test(x.sub || "") ? "set" : "page"]}</span>`;
       return `<a class="pc-search-i ${k === sel ? "on" : ""}" data-k="${k}" href="${P.esc(x.h)}">${ico}<b>${P.esc(x.t)}</b><span>${P.esc(x.sub || "")}</span></a>`;
-    }).join("")}`).join("") || `<div class="pc-search-none">Nothing found.</div>`;
+    }).join("")}`).join("") || `<div class="pc-search-none">Nothing found for this search.</div>`;
     box.querySelectorAll("[data-k]").forEach(a => {
       a.onmousemove = () => { if (sel !== +a.dataset.k) { sel = +a.dataset.k; mark(); } };
       a.onclick = () => closeOverlay();
@@ -940,12 +929,12 @@ P.openSearch = async () => {
     else if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); mark(); box.querySelector(".on")?.scrollIntoView({ block: "nearest" }); }
     else if (e.key === "Enter") { e.preventDefault(); const it = items[sel]; if (it) { closeOverlay(); location.hash = it.h; } }
   };
-  // text typed while your games and friends were still loading: search for it now
+  // Text typed while still loading: search for it now.
   if (q.value.trim()) q.oninput(); else draw();
 };
 
 /* =================================================================== *
- *  Polling: refresh progress, live session, browser-mode popups
+ *  Polling: refresh progress, live session and browser-mode popups
  * =================================================================== */
 let wasRunning = false, lastLibAt = null, lastDownloading = new Set(), prevDl = [];
 async function poll() {
@@ -954,32 +943,31 @@ async function poll() {
     P.emit("status", st);
     const active = new Set((st.downloads || []).filter(d => d.state === "downloading").map(d => d.appid));
     for (const id of lastDownloading) if (!active.has(id) && !(st.downloads || []).some(d => d.appid === id && d.state !== "update"))
-      P.toast(`${(prevDl.find(d => d.appid === id) || {}).name || "A download"} is ready to play`);
+      P.toast(`${(prevDl.find(d => d.appid === id) || {}).name || "Your game"} is ready to play!`);
     lastDownloading = active; prevDl = st.downloads || [];
     if (wasRunning && !st.refresh.running) {
       await loadBootstrap(); P.invalidate();
-      if (!st.refresh.error) { P.toast("Library updated"); onRoute(); }
+      if (!st.refresh.error) { P.toast("Your library is up to date"); onRoute(); }
       P.emit("refreshed", st.refresh);
     }
     wasRunning = st.refresh.running;
-    // the library is saved early in a refresh (before store lookups): show it right away
+    // The library is saved early in a refresh: show it right away.
     const libAt = st.refresh.lib_at || 0;
-    if (lastLibAt === null) lastLibAt = libAt;          // first poll: just remember where we are
+    if (lastLibAt === null) lastLibAt = libAt;          // First poll: remember where we are.
     else if (libAt && libAt !== lastLibAt) {
-      // only the first save matters (an empty app gets its library); later saves (genres, times) show
-      // when the refresh ends, so pages keep using the data they already have and open instantly
+      // Only the first save matters (an empty app gets its library). Later saves show when the refresh ends.
       lastLibAt = libAt;
       if (!S.has_data) { await loadBootstrap(); P.invalidate(); P.emit("refreshed", st.refresh); onRoute(); }
     }
     P.emit("session", st.session);
     if (!P.IS_APP) (await api._notifications()).forEach(showOverlayInPage);
-  } catch (e) { /* backend restarting */ }
+  } catch (e) { /* Backend restarting. */ }
   setTimeout(poll, wasRunning ? 900 : 2500);
 }
-/* browser mode: show popups in an iframe over the page */
+/* Browser mode: show popups in an iframe over the page. */
 let frameQ = [], frameBusy = false;
 function showOverlayInPage(p) { frameQ.push(p); pumpFrame(); }
-P.showPopupInPage = showOverlayInPage;   // the web demo's popup previews
+P.showPopupInPage = showOverlayInPage;   // The web demo's popup previews.
 function pumpFrame() {
   if (frameBusy || !frameQ.length) return;
   let f = P.$("#overlayFrame");
@@ -990,16 +978,14 @@ function pumpFrame() {
 window.addEventListener("message", e => { if (e.data?.type === "popped-done") { frameBusy = false; pumpFrame(); } });
 
 /* =================================================================== *
- *  Trailer player: Steam trailers are static, segmented MPEG-DASH (separate
- *  H.264 video and AAC audio, numbered ~3 s chunks). This plays them with the
- *  browser's own Media Source Extensions; no third-party player is bundled.
+ *  Trailer player: Steam trailers are MPEG-DASH, played with the browser's own Media Source Extensions.
  *  P.playDash(videoEl, mpdUrl) -> stop()
  * =================================================================== */
 P.playDash = (video, mpdUrl, { maxHeight = 1080, ahead = 24 } = {}) => {
   let stopped = false, ms = null, url = null;
   const stop = () => {
     stopped = true;
-    try { video.pause(); video.removeAttribute("src"); video.load(); } catch (e) { /* gone */ }
+    try { video.pause(); video.removeAttribute("src"); video.load(); } catch (e) { /* Gone. */ }
     if (url) URL.revokeObjectURL(url);
   };
   if (!window.MediaSource || !mpdUrl) return stop;
@@ -1041,9 +1027,9 @@ P.playDash = (video, mpdUrl, { maxHeight = 1080, ahead = 24 } = {}) => {
       while (!stopped) {
         if (t.next >= t.count) {
           if (tracks.every(x => x.next >= x.count) && ms.readyState === "open" && ![...ms.sourceBuffers].some(b => b.updating)) {
-            try { ms.endOfStream(); } catch (e) { /* already ended */ }
+            try { ms.endOfStream(); } catch (e) { /* Already ended. */ }
           }
-          await new Promise(r => { t.wake = r; }); continue;   // done; a seek back may wake it
+          await new Promise(r => { t.wake = r; }); continue;   // Done. Seeking back starts it again.
         }
         const have = [...Array(sb.buffered.length).keys()].some(k => sb.buffered.start(k) <= t.next * t.segDur + .1 && sb.buffered.end(k) >= (t.next + 1) * t.segDur - .1);
         if (have) { t.next++; continue; }
@@ -1061,7 +1047,7 @@ P.playDash = (video, mpdUrl, { maxHeight = 1080, ahead = 24 } = {}) => {
 };
 
 /* =================================================================== *
- *  Menu sounds (off by default; each look supplies its own palette)
+ *  Menu sounds (off by default, each look has its own)
  *  palette: { select: [[freqHz, startS, durS, type, gain], ...], move: [...], back: [...] }
  * =================================================================== */
 let ac = null;
@@ -1077,17 +1063,16 @@ P.sound = name => {
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
       o.start(t0 + at); o.stop(t0 + at + dur + 0.02);
     });
-  } catch (e) { /* no audio */ }
+  } catch (e) { /* No audio. */ }
 };
 document.addEventListener("click", e => { if (e.target.closest("button, a, [data-snd], [data-appid]")) P.sound("select"); }, true);
 
 /* =================================================================== *
- *  Settings model. Each look draws these with its own controls.
+ *  Settings model. Each look draws these its own way.
  *  Row types: text, secret, select, toggle, number, range, buttons, custom
  * =================================================================== */
-/* Settings, grouped like a client's settings: General, Hunting, While you play, Friends & alerts, Data.
-   Each section can split its rows with { type: "head" } subheadings. Old section ids still open
-   (P.SETTINGS_ALIAS). Each look draws this its own way. */
+/* Settings, grouped like Steam's: General, Hunting, While you play, Friends & alerts, Data.
+   { type: "head" } rows are subheadings. Old section ids still open (P.SETTINGS_ALIAS). */
 P.SETTINGS_ALIAS = { accounts: "account", hide: "library", pace: "difficulty", tray: "look" };
 P.settingsModel = () => {
   const s = S.settings, n = s.notify || {}, al = s.alerts || {}, dc = s.discord || {}, cp = s.companion || {};
@@ -1096,51 +1081,51 @@ P.settingsModel = () => {
   return [
     /* ---------------- General ---------------- */
     { id: "account", group: "General", title: "Steam account", rows: [
-      { type: "text", path: "user", label: "Steam profile", sub: "Your profile link, custom URL name or SteamID64", value: s.user, placeholder: "steamcommunity.com/id/yourname" },
-      { type: "secret", path: "key", label: "Steam Web API key", sub: `Free at <a href="https://steamcommunity.com/dev/apikey">steamcommunity.com/dev/apikey</a>. Stored only on this PC.`, set: s.key_set },
-      { type: "select", path: "store_region", label: "Store region", sub: "For prices in the store and on your wishlist", value: s.store_region,
+      { type: "text", path: "user", label: "Steam profile", sub: "Your profile link, custom URL or SteamID64", value: s.user, placeholder: "steamcommunity.com/id/yourname" },
+      { type: "secret", path: "key", label: "Steam Web API key", sub: `Get one for free at <a href="https://steamcommunity.com/dev/apikey">steamcommunity.com/dev/apikey</a>. It's only saved on this PC.`, set: s.key_set },
+      { type: "select", path: "store_region", label: "Store region", sub: "Prices in the store and on your wishlist", value: s.store_region,
         options: [["nl", "Netherlands (€)"], ["de", "Germany (€)"], ["be", "Belgium (€)"], ["fr", "France (€)"], ["gb", "United Kingdom (£)"], ["us", "United States ($)"], ["ca", "Canada ($)"], ["au", "Australia ($)"], ["pl", "Poland (zł)"], ["se", "Sweden (kr)"]] },
       head("Other accounts"),
-      { type: "custom", id: "accountList", label: "Accounts on this PC", sub: "Each keeps its own library, notes and settings. Switching restarts Popped." },
-      { type: "custom", id: "accountAdd", label: "Add an account", sub: "Profile link, custom URL name or SteamID64. Their game details must be public. Your API key is reused." },
+      { type: "custom", id: "accountList", label: "Accounts on this PC", sub: "Each account has its own library, notes and settings. Switching restarts Popped." },
+      { type: "custom", id: "accountAdd", label: "Add an account", sub: "Profile link, custom URL or SteamID64. Their game details need to be public. Your API key is used for it too." },
     ] },
     { id: "look", group: "General", title: "Look & window", rows: [
-      { type: "custom", id: "lookPicker", label: "Look", sub: "Each look is a complete layout. Switching reloads the window." },
-      { type: "toggle", path: "nav_sounds", label: "Menu sounds", sub: "Clicks and chimes in the look's own style", value: !!s.nav_sounds },
-      ...(P.IS_APP ? [{ type: "toggle", path: "native_titlebar", label: "Use the Windows title bar", sub: "Instead of the look's own. Takes effect the next time Popped starts.", value: !!s.native_titlebar }] : []),
-      { type: "custom", id: "appIcon", label: "App icon", sub: "Window, taskbar, tray, notifications and shortcuts. Use your own .ico or .png (square, up to 2 MB); it's only used on this PC." },
+      { type: "custom", id: "lookPicker", label: "Look", sub: "Each look is a full layout. Switching reloads the window." },
+      { type: "toggle", path: "nav_sounds", label: "Menu sounds", sub: "Clicks and chimes in the style of the look", value: !!s.nav_sounds },
+      ...(P.IS_APP ? [{ type: "toggle", path: "native_titlebar", label: "Use the Windows title bar", sub: "Instead of the look's own. Changes the next time Popped starts.", value: !!s.native_titlebar }] : []),
+      { type: "custom", id: "appIcon", label: "App icon", sub: "Window, taskbar, tray, notifications and shortcuts. Use your own .ico or .png (square, up to 2 MB)." },
       ...(P.IS_APP ? [{ type: "custom", id: "shortcuts", label: "Shortcuts", sub: "Popped on your desktop and in the Start menu" }] : []),
       head("Starting and closing"),
       { type: "select", path: "start_page", label: "When Popped opens", value: s.start_page || "home",
         options: [["home", "Show Home"], ["last", "Show the page I was last on"]] },
       { type: "select", path: "close_action", label: "When you close the window", sub: "In the tray, popups, alerts and play tracking keep working",
         value: s.close_action || "ask", options: [["ask", "Ask me"], ["tray", "Keep running in the tray"], ["quit", "Quit Popped"]] },
-      { type: "custom", id: "startup", label: "Start with Windows", sub: "Hidden in the tray, so popups and alerts work right away" },
+      { type: "custom", id: "startup", label: "Start with Windows", sub: "Starts in the tray, so popups and alerts work right away" },
     ] },
     { id: "home", group: "General", title: "Home", rows: [
-      { type: "select", path: "home_feed", label: "Feed", sub: "Game news, or patch notes for games you played in the last 30 days and games you track", value: s.home_feed || "news",
+      { type: "select", path: "home_feed", label: "Feed", sub: "Game news, or patch notes for games you track and played in the last 30 days", value: s.home_feed || "news",
         options: [["news", "News"], ["changelogs", "Patch notes"]] },
-      { type: "custom", id: "newsSources", label: "News sources", sub: "Only headlines, a short excerpt and a link are shown" },
+      { type: "custom", id: "newsSources", label: "News sources", sub: "Shows the headline, a short part and a link" },
     ] },
 
     /* ---------------- Hunting ---------------- */
     { id: "library", group: "Hunting", title: "Library", rows: [
       { type: "select", path: "default_sort", label: "Sort games by", value: s.default_sort, options: Object.entries(P.SORTS).map(([k, [l]]) => [k, l]) },
-      { type: "toggle", path: "hide_spoilers", label: "Hide spoilers", sub: "Blur hidden achievements until you hover them or press Reveal", value: s.hide_spoilers !== false },
+      { type: "toggle", path: "hide_spoilers", label: "Hide spoilers", sub: "Blurs hidden achievements until you hover over them or press Reveal", value: s.hide_spoilers !== false },
       head("Online achievements"),
-      { type: "toggle", path: "skip_online", label: "Skip online achievements", sub: "Online and multiplayer achievements (guessed) leave your hunt plan, checklist and difficulty. Change it per game on its page. Online-only games always count them.", value: !!s.skip_online },
+      { type: "toggle", path: "skip_online", label: "Skip online achievements", sub: "Online and multiplayer achievements are left out of your hunt plan, checklist and difficulty. You can change this per game. Online-only games always count them.", value: !!s.skip_online },
       head("Hide games"),
       { type: "number", path: "hide_min_ach", label: "Fewer achievements than", sub: "0 shows every game", value: s.hide_min_ach, min: 0, max: 500, step: 1 },
-      { type: "toggle", path: "hide_online_heavy", label: "Mostly online games", sub: "30% or more of the achievements look online or multiplayer (guessed)", value: s.hide_online_heavy },
+      { type: "toggle", path: "hide_online_heavy", label: "Mostly online games", sub: "30% or more of the achievements are online or multiplayer. Guessed based on the description.", value: s.hide_online_heavy },
       { type: "custom", id: "hiddenGames", label: "Games you hid" },
     ] },
-    { id: "difficulty", group: "Hunting", title: "Difficulty & time", lead: "Difficulty comes from the rarest achievement you still need. Time to 100% is your own estimate, which you can set on each game's page.", rows: [
-      { type: "number", path: "diff.easy", label: "Easy", sub: "That achievement is owned by at least this % of players", value: s.diff.easy, min: 0, max: 100, step: .5 },
+    { id: "difficulty", group: "Hunting", title: "Difficulty & time", lead: "Difficulty is based on the rarest achievement you still need. Time to 100% is your own estimate, set on each game's page.", rows: [
+      { type: "number", path: "diff.easy", label: "Easy", sub: "Unlocked by at least this % of players", value: s.diff.easy, min: 0, max: 100, step: .5 },
       { type: "number", path: "diff.moderate", label: "Moderate", sub: "% of players", value: s.diff.moderate, min: 0, max: 100, step: .5 },
       { type: "number", path: "diff.hard", label: "Hard", sub: "% of players. Anything rarer is Brutal.", value: s.diff.hard, min: 0, max: 100, step: .1 },
       { type: "number", path: "quick_hours", label: "Quick win", sub: "Hours left that count as a quick win", value: s.quick_hours, min: .5, max: 100, step: .5 },
     ] },
-    { id: "suggestions", group: "Hunting", title: "Suggestions", lead: "What counts most when Popped suggests a game.", rows: [
+    { id: "suggestions", group: "Hunting", title: "Suggestions", lead: "What matters most when Popped suggests a game.", rows: [
       { type: "range", path: "weights.genre", label: "Similar genres", value: s.weights.genre, min: 0, max: 2, step: .1, fmt: raw },
       { type: "range", path: "weights.quick", label: "Quick to 100%", value: s.weights.quick, min: 0, max: 2, step: .1, fmt: raw },
       { type: "range", path: "weights.backlog", label: "Unplayed backlog", value: s.weights.backlog, min: 0, max: 2, step: .1, fmt: raw },
@@ -1148,65 +1133,65 @@ P.settingsModel = () => {
     ] },
 
     /* ---------------- While you play ---------------- */
-    { id: "popups", group: "While you play", title: "Achievement popups", lead: "Turn off Steam's own popup (Steam › Settings › Notifications) so you don't get two. Popups show over borderless and windowed games.", rows: [
+    { id: "popups", group: "While you play", title: "Achievement popups", lead: "Turn off Steam's own popup (Steam › Settings › Notifications) so you don't get two. Popups only show over borderless and windowed games.", rows: [
       { type: "toggle", path: "notify.enabled", label: "Show popups", value: n.enabled },
       head("Style"),
       { type: "custom", id: "popupStyle", label: "Popup style", sub: "Your look picks one by default" },
       { type: "custom", id: "xboxColor", label: "Xbox accent colour", sub: "Xbox One circle and Xbox Series disc" },
-      { type: "toggle", path: "notify.gamerscore", label: "Show Gamerscore", sub: "Xbox styles. Made up from rarity: 5G common to 100G ultra rare.", value: n.gamerscore },
+      { type: "toggle", path: "notify.gamerscore", label: "Show Gamerscore", sub: "Xbox styles. Based on rarity: 5G for common up to 100G for ultra rare.", value: n.gamerscore },
       head("Sounds"),
-      { type: "custom", id: "sounds", label: "Sound per tier", sub: "The built-in chime, your own file, or Steam's own sound from your Steam install" },
+      { type: "custom", id: "sounds", label: "Sound per tier", sub: "The built-in chime, your own file or Steam's own sound" },
       { type: "range", path: "notify.volume", label: "Volume", value: n.volume, min: 0, max: 1, step: .05, fmt: pct },
       head("Placement"),
       { type: "select", path: "notify.position", label: "Position", value: n.position, options: [["default", "Style default"], ["top-left", "Top left"], ["top-center", "Top center"], ["top-right", "Top right"], ["bottom-left", "Bottom left"], ["bottom-center", "Bottom center"], ["bottom-right", "Bottom right"]] },
-      { type: "number", path: "notify.monitor", label: "Monitor", sub: "0 = main screen", value: n.monitor, min: 0, max: 8, step: 1 },
+      { type: "number", path: "notify.monitor", label: "Monitor", sub: "0 is your main screen", value: n.monitor, min: 0, max: 8, step: 1 },
       { type: "range", path: "notify.scale", label: "Size", value: n.scale, min: .6, max: 1.6, step: .05, fmt: x },
       { type: "number", path: "notify.duration", label: "Show for", sub: "Seconds", value: n.duration, min: 2, max: 20, step: 1 },
       head("Rarity tiers"),
-      { type: "number", path: "notify.gold_below", label: "PlayStation Gold", sub: "Below this % of players. 100% of a game = Platinum.", value: n.gold_below, min: 0, max: 100, step: .5 },
+      { type: "number", path: "notify.gold_below", label: "PlayStation Gold", sub: "Below this % of players. 100% of a game is Platinum.", value: n.gold_below, min: 0, max: 100, step: .5 },
       { type: "number", path: "notify.silver_below", label: "PlayStation Silver", sub: "Below this % of players. Everything else is Bronze.", value: n.silver_below, min: 0, max: 100, step: .5 },
       { type: "number", path: "notify.rare_below", label: "Rare (Xbox and Steam styles)", sub: "Below this % of players", value: n.rare_below, min: 0, max: 100, step: .5 },
       head("Advanced"),
-      { type: "number", path: "notify.poll_seconds", label: "Backup check", sub: "Seconds between extra checks while a game runs", value: n.poll_seconds, min: 10, max: 300, step: 5 },
+      { type: "number", path: "notify.poll_seconds", label: "Backup check", sub: "Seconds between extra checks while you play", value: n.poll_seconds, min: 10, max: 300, step: 5 },
       { type: "custom", id: "notifierStatus", label: "Status" },
     ] },
-    { id: "companion", group: "While you play", title: "In-game companion", lead: "Map, checklist, guides and notes for the game you're playing. The overlay shows over borderless and windowed games.", rows: [
-      { type: "select", path: "companion.mode", label: "Where it opens", sub: "Auto: a window on your second monitor, or the overlay when you have one monitor",
+    { id: "companion", group: "While you play", title: "In-game companion", lead: "Map, checklist, guides and notes for the game you're playing. The overlay only shows over borderless and windowed games.", rows: [
+      { type: "select", path: "companion.mode", label: "Where it opens", sub: "Auto: a window on your second monitor, or the overlay if you have one monitor",
         value: cp.mode || "auto", options: [["auto", "Auto"], ["window", "Window on another monitor"], ["overlay", "Overlay over the game"]] },
       { type: "select", path: "companion.hotkey", label: "Hotkey", sub: "Opens and closes it from anywhere, also in a game", value: cp.hotkey || "Ctrl+Shift+Tab",
         options: ["Ctrl+Shift+Tab", "Shift+F1", "Ctrl+Alt+P", "Ctrl+Shift+F12", "Alt+`"].map(k => [k, k]) },
-      { type: "toggle", path: "companion.auto_open", label: "Open when a game starts", sub: "For every game with achievements: it opens on your other monitor without taking focus. With one monitor you get a notification with the hotkey instead, so the game isn't covered.",
+      { type: "toggle", path: "companion.auto_open", label: "Open when a game starts", sub: "Opens on your other monitor without taking focus. With one monitor you get a notification with the hotkey instead.",
         value: cp.auto_open !== false },
       { type: "buttons", label: "Try it", buttons: [["Open the companion", () => P.settingsApi.openCompanion()]] },
     ] },
     { id: "discord", group: "While you play", title: "Discord", lead: "Show the game you're hunting and your progress on your Discord profile. Popped only talks to the Discord app on this PC.", rows: [
-      { type: "toggle", path: "discord.enabled", label: "Discord status", sub: "While a game runs and Popped and Discord are open", value: !!dc.enabled },
-      { type: "text", path: "discord.client_id", label: "Discord application ID", sub: "Create a free application at discord.com/developers/applications, name it Popped (Discord shows that name), and paste its Application ID",
-        value: dc.client_id || "", placeholder: "e.g. 1234567890123456789" },
+      { type: "toggle", path: "discord.enabled", label: "Discord status", sub: "While you play and Popped and Discord are open", value: !!dc.enabled },
+      { type: "text", path: "discord.client_id", label: "Discord application ID", sub: "Make a free application at discord.com/developers/applications, name it Popped and paste its Application ID here",
+        value: dc.client_id || "", placeholder: "1234567890123456789" },
       head("What it shows"),
-      { type: "toggle", path: "discord.show_progress", label: "Your progress", sub: "e.g. 41/63 (65%)", value: dc.show_progress !== false },
-      { type: "toggle", path: "discord.show_goal", label: "Your session goal", sub: "e.g. goal 2/3", value: dc.show_goal !== false },
+      { type: "toggle", path: "discord.show_progress", label: "Your progress", sub: "41/63 (65%)", value: dc.show_progress !== false },
+      { type: "toggle", path: "discord.show_goal", label: "Your session goal", sub: "goal 2/3", value: dc.show_goal !== false },
       { type: "toggle", path: "discord.show_button", label: "\"View on Steam\" button", sub: "Friends can open the game's store page", value: dc.show_button !== false },
-      { type: "buttons", label: "Sharp game icons", sub: s.sgdb_set ? "On: square icons from SteamGridDB" : "Steam's own icons are tiny and look blurry on Discord. A free SteamGridDB key gives sharp square icons.",
+      { type: "buttons", label: "Sharp game icons", sub: s.sgdb_set ? "On: square icons from SteamGridDB" : "Steam's icons are small and look blurry on Discord. A free SteamGridDB key gives you sharp icons.",
         buttons: [[s.sgdb_set ? "Change key" : "Add a SteamGridDB key", () => P.go("settings/data")]] },
       head("Check it"),
       { type: "custom", id: "discordStatus", label: "Status" },
-      { type: "buttons", label: "Try it", sub: "A test status on your profile for 20 seconds", buttons: [["Send a test status", () => P.settingsApi.discordTest()]] },
+      { type: "buttons", label: "Try it", sub: "Shows a test status on your profile for 20 seconds", buttons: [["Send a test status", () => P.settingsApi.discordTest()]] },
     ] },
 
     /* ---------------- Friends & alerts ---------------- */
     { id: "friends", group: "Friends & alerts", title: "Friends", rows: [
       { type: "toggle", path: "friends.enabled", label: "Compare with friends", value: s.friends.enabled },
       { type: "number", path: "friends.max_friends", label: "Friends to compare", sub: "Most recently online first", value: s.friends.max_friends, min: 1, max: 300, step: 1 },
-      { type: "number", path: "friends.max_shared_games", label: "Shared games per friend", sub: "More is more accurate but slower", value: s.friends.max_shared_games, min: 5, max: 500, step: 5 },
+      { type: "number", path: "friends.max_shared_games", label: "Shared games per friend", sub: "More is more accurate, but slower", value: s.friends.max_shared_games, min: 5, max: 500, step: 5 },
     ] },
-    { id: "alerts", group: "Friends & alerts", title: "Alerts", lead: "Windows notifications from Popped, also while it runs in the tray.", rows: [
+    { id: "alerts", group: "Friends & alerts", title: "Alerts", lead: "Windows notifications from Popped, also when it runs in the tray.", rows: [
       { type: "toggle", path: "alerts.sales", label: "Wishlist sales", sub: "A game on your wishlist goes on sale", value: al.sales !== false },
-      { type: "toggle", path: "alerts.friends", label: "Friends", sub: "A friend perfects a game you both own, or overtakes you in one", value: al.friends !== false },
-      { type: "toggle", path: "alerts.challenges", label: "Friend challenges", sub: "Monday: last week's results. Any time: someone wins a race to 100%", value: al.challenges !== false },
-      { type: "toggle", path: "alerts.patches", label: "Updates to tracked games", sub: "Patch notes for a game you track (updates often add achievements)", value: al.patches !== false },
-      { type: "toggle", path: "alerts.events", label: "In-game events", sub: "An event starts in a game you're hunting, or ends while you still have seasonal achievements", value: al.events !== false },
-      { type: "toggle", path: "alerts.deadlines", label: "Deadline reminders", sub: "Before and on the day of a deadline you set", value: al.deadlines !== false },
+      { type: "toggle", path: "alerts.friends", label: "Friends", sub: "A friend 100%s a game you both own, or passes you in one", value: al.friends !== false },
+      { type: "toggle", path: "alerts.challenges", label: "Friend challenges", sub: "Last week's results on Monday, and when someone wins a race to 100%", value: al.challenges !== false },
+      { type: "toggle", path: "alerts.patches", label: "Updates to tracked games", sub: "Patch notes for games you track", value: al.patches !== false },
+      { type: "toggle", path: "alerts.events", label: "In-game events", sub: "An event starts in a game you're hunting, or ends while you still need its achievements", value: al.events !== false },
+      { type: "toggle", path: "alerts.deadlines", label: "Deadline reminders", sub: "Before and on the day of your deadline", value: al.deadlines !== false },
       { type: "toggle", path: "alerts.streak", label: "Streak reminder", sub: "In the evening, when your streak would end today", value: al.streak !== false },
       { type: "select", path: "alerts.streak_time", label: "Remind me at", value: al.streak_time || "20:00",
         options: ["18:00", "19:00", "20:00", "21:00", "22:00", "23:00"].map(t => [t, t]) },
@@ -1221,28 +1206,28 @@ P.settingsModel = () => {
       { type: "buttons", label: "Refresh now", sub: `Last synced ${S.refreshed_at ? P.ago(S.refreshed_at) : "never"}. A full refresh downloads everything again.`,
         buttons: [["Refresh", () => P.actions.refresh(false), "primary"], ["Full refresh", () => P.actions.refresh(true)]] },
       head("Art"),
-      { type: "secret", path: "sgdb_key", label: "SteamGridDB API key", sub: `Optional: fills in art Steam doesn't have, and sharp icons for Discord. Free at <a href="https://www.steamgriddb.com/profile/preferences/api">steamgriddb.com › Preferences › API</a>. Stored only on this PC.`, set: s.sgdb_set },
-      { type: "buttons", label: "Update art", sub: "Look up icons, covers, heroes and logos for every game again", buttons: [["Update art", () => P.actions.refreshArt()]] },
+      { type: "secret", path: "sgdb_key", label: "SteamGridDB API key", sub: `Optional: fills in art Steam doesn't have and gives sharp icons for Discord. Get one for free at <a href="https://www.steamgriddb.com/profile/preferences/api">steamgriddb.com › Preferences › API</a>. It's only saved on this PC.`, set: s.sgdb_set },
+      { type: "buttons", label: "Update art", sub: "Gets the icons, covers, backgrounds and logos for every game again", buttons: [["Update art", () => P.actions.refreshArt()]] },
       head("Video guides"),
-      { type: "secret", path: "yt_key", label: "YouTube API key", sub: `Optional: lists guide videos inside Popped and plays them in YouTube's own player. Without it, Popped opens YouTube's search in your browser. Free from <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">Google Cloud › YouTube Data API v3</a> (enable it, then Credentials › Create API key); 10,000 units a day is about 95 searches. Stored only on this PC.<br>Video search uses YouTube API Services: by adding a key you agree to the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>, and the <a href="https://policies.google.com/privacy">Google Privacy Policy</a> applies.`, set: s.yt_set },
+      { type: "secret", path: "yt_key", label: "YouTube API key", sub: `Optional: shows guide videos inside Popped and plays them in YouTube's own player. Without it, Popped opens YouTube's search in your browser. Get one for free at <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com">Google Cloud › YouTube Data API v3</a> (enable it, then Credentials › Create API key). That's about 95 searches a day. It's only saved on this PC.<br>Video search uses YouTube API Services: by adding a key you agree to the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>, and the <a href="https://policies.google.com/privacy">Google Privacy Policy</a> applies.`, set: s.yt_set },
     ] },
-    { id: "updates", group: "Data", title: "Updates", lead: S.installed ? "" : "This copy runs from source. Updates are for copies installed with the Popped installer; new versions are on GitHub.", rows: [
-      ...(S.installed ? [{ type: "select", label: "When there's a new version", sub: "Popped checks GitHub when it starts and once a day", path: "update_mode", value: s.update_mode || "ask",
+    { id: "updates", group: "Data", title: "Updates", lead: S.installed ? "" : "You're running Popped from source. Updates only work for installed copies. New versions are on GitHub.", rows: [
+      ...(S.installed ? [{ type: "select", label: "When there's a new version", sub: "Popped checks for updates when it starts and once a day", path: "update_mode", value: s.update_mode || "ask",
         options: [["ask", "Show what's new and ask me first"], ["auto", "Update automatically when I quit Popped"]] },
-        { type: "select", label: "Release channel", sub: "Beta gets previews of the next version early, so you can try new things and report problems. Previews can have bugs; Popped still saves a restore point before every update. Back on Stable, you stay on the preview until the next stable version is out.", path: "update_channel", value: s.update_channel || "stable",
-          options: [["stable", "Stable"], ["beta", "Beta (previews)"]],
+        { type: "select", label: "Release channel", sub: "Beta gets the next version early, so you can try new things and report problems. Betas can have bugs, but Popped always saves a restore point first. When you switch back to Stable, you keep the beta until the next stable version is out.", path: "update_channel", value: s.update_channel || "stable",
+          options: [["stable", "Stable"], ["beta", "Beta"]],
           changed: async v => { await P.saveNow({ update_channel: v }); const st = await P.checkForUpdates(); if (P._updDraw) P._updDraw(st); } }] : []),
-      { type: "custom", id: "updateStatus", label: "Version", sub: "Check now to see the newest release and its changes" },
+      { type: "custom", id: "updateStatus", label: "Version", sub: "Check now to see the newest version and what changed" },
       head("Restore points"),
-      { type: "custom", id: "restorePoints", label: "Restore points", sub: `Popped saves your data before every update and keeps the last 5. Art and other caches aren't included; they fill up again by themselves.` },
+      { type: "custom", id: "restorePoints", label: "Restore points", sub: `Popped saves your data before every update and keeps the last 5. Art and other caches aren't included.` },
     ] },
-    { id: "backup", group: "Data", title: "Backup", lead: "Tracked games, notes, goals, hidden games and settings. API keys are never exported.", rows: [
-      { type: "buttons", label: "Export", sub: "Save a backup file", buttons: [["Export…", async () => { const r = await api.export_backup(); P.toast(r.ok ? `Saved to ${r.path}` : r.message || "Export failed"); }]] },
+    { id: "backup", group: "Data", title: "Backup", lead: "Tracked games, notes, goals, hidden games and settings. Your API keys are never exported.", rows: [
+      { type: "buttons", label: "Export", sub: "Save a backup file", buttons: [["Export…", async () => { const r = await api.export_backup(); P.toast(r.ok ? `Saved to ${r.path}` : r.message || "Something went wrong when exporting."); }]] },
       { type: "custom", id: "import", label: "Import", sub: "Restore from a backup file" },
     ] },
   ];
 };
-/* helpers for the custom settings rows (looks draw them, core does the work) */
+/* Helpers for the custom settings rows. */
 P.settingsApi = {
   saveSecret: async (path, v) => {
     if (!v.trim()) return;
@@ -1250,12 +1235,12 @@ P.settingsApi = {
     if (path === "sgdb_key" && S.has_data) P.actions.refreshArt();
     if (path === "yt_key") P.invalidate();
   },
-  setPopupStyle: async style => { P.setSetting("notify.style", style); },  // no auto-preview: each tier has a Test button
+  setPopupStyle: async style => { P.setSetting("notify.style", style); },  // No preview on change: each tier has a Test button.
   testPopup: tier => api.preview_notification(S.settings.notify.style, tier),
   hiddenGames: () => api.hidden_games(),
   unhide: appid => P.actions.hide(appid, false),
   notifierStatus: () => api.notifier_status(),
-  setStartup: async on => { const r = await api.set_startup(on); P.toast(r.ok ? (on ? "Popped will start with Windows, in the tray" : "Removed from startup") : r.message); },
+  setStartup: async on => { const r = await api.set_startup(on); P.toast(r.ok ? (on ? "Popped will now start with Windows" : "Popped won't start with Windows anymore") : r.message); },
   discordTest: async () => { const r = await api.discord_test(); P.toast(r.message); },
   testAlert: async () => { const r = await api.test_alert(); if (!r.ok) P.toast(r.message); },
   alerts: () => api.alerts(),
@@ -1266,7 +1251,7 @@ P.settingsApi = {
   removeAccount: id => api.remove_account(id),
   importBackup: async text => { const r = await api.import_backup(text); if (r.ok) { P.toast("Backup restored"); await loadBootstrap(); P.invalidate(); onRoute(); } else P.toast(r.message); },
   soundStatus: () => api.sound_status(),
-  /* your own app icon: the file goes to Python as base64 (data/custom-icon-<id>.ico) */
+  /* Your own app icon: the file goes to Python as base64. */
   setAppIcon: file => new Promise(res => {
     const r = new FileReader();
     r.onload = async () => {
@@ -1276,13 +1261,13 @@ P.settingsApi = {
     };
     r.readAsDataURL(file);
   }),
-  clearAppIcon: async () => { const out = await api.clear_app_icon(); S.icon = out; P.setFavicon(); P.toast("Back to Popped's icon"); return out; },
+  clearAppIcon: async () => { const out = await api.clear_app_icon(); S.icon = out; P.setFavicon(); P.toast("Using Popped's own icon again"); return out; },
   updateStatus: () => api.update_status(),
   checkUpdates: () => P.checkForUpdates(),
   restorePoints: () => api.update_restore_points(),
   makeRestorePoint: () => api.update_snapshot(),
   makeShortcuts: async () => { const r = await api.make_shortcuts(); P.toast(r.message); if (r.ok) S.icon = await api.app_icon(); return r; },
-  /* read a picked file and hand it to Python, which saves it as data/sounds/<style>/<tier>.<ext> */
+  /* Read a picked file and send it to Python, which saves it in data/sounds. */
   setSound: (style, tier, file) => new Promise(res => {
     const r = new FileReader();
     r.onload = async () => {
@@ -1292,25 +1277,23 @@ P.settingsApi = {
     };
     r.readAsDataURL(file);
   }),
-  clearSound: async (style, tier) => { await api.clear_sound(style, tier); P.toast("Back to the built-in sound"); },
+  clearSound: async (style, tier) => { await api.clear_sound(style, tier); P.toast("Using the built-in sound again"); },
   useSteamSound: async style => { const r = await api.use_steam_sound(style, null); P.toast(r.ok ? "Using Steam's own achievement sound" : r.message); return r; },
-  soundsHelp: `Put files named bronze, silver, gold, platinum (PlayStation styles) or normal, rare, complete (Xbox and Steam styles) as .mp3, .wav or .ogg in data\\sounds\\&lt;style&gt;\\ (for example data\\sounds\\ps5\\gold.mp3), or in data\\sounds\\ for every style. Popups show over borderless and windowed games, not exclusive fullscreen.`,
+  soundsHelp: `Name your files bronze, silver, gold, platinum (PlayStation styles) or normal, rare, complete (Xbox and Steam styles) as .mp3, .wav or .ogg and put them in data\\sounds\\&lt;style&gt;\\ (like data\\sounds\\ps5\\gold.mp3), or in data\\sounds\\ for every style.`,
 };
 
 /* =================================================================== *
  *  Boot
  * =================================================================== */
-/* Startup snapshot: the Home page as you last saw it (its rendered HTML) is kept in the window's
-   storage and shown the moment the look is mounted, while Python's bridge is still connecting.
-   The live Home replaces it a moment later. Art links keep working because the art server prefers
-   a fixed port. Saved when you leave Home, a few seconds after it's drawn, and when the app closes. */
+/* Startup snapshot: Home as you last saw it is shown right away while Python is starting.
+   The live Home replaces it a moment later. */
 const SNAP_KEY = "popped.snapshot.v2";
 P.saveSnapshot = () => {
   try {
     if (P.route.name !== "home" || !S.has_data || !S.settings.look || !LOOK?.snapshot || bootingFromSnap) return;
     const html = LOOK.snapshot();
     if (html) localStorage.setItem(SNAP_KEY, JSON.stringify({ look: S.settings.look, settings: S.settings, player: S.player, html, at: Date.now() }));
-  } catch (e) { /* storage full or unavailable: skip the snapshot */ }
+  } catch (e) { /* Storage full or unavailable: skip the snapshot. */ }
 };
 function readSnapshot() {
   try {
@@ -1322,9 +1305,9 @@ let bootingFromSnap = false;
 window.addEventListener("beforeunload", () => P.saveSnapshot());
 P.on("homeDrawn", () => setTimeout(() => P.saveSnapshot(), 4000));
 (async function boot() {
-  if (window.POPPED_NO_BOOT) return;   // the in-game companion uses the core without a look
+  if (window.POPPED_NO_BOOT) return;   // The in-game companion uses the core without a look.
 
-  // "When Popped opens: the page I was last on" (Settings › Home). The window starts without a hash.
+  // "When Popped opens: the page I was last on" (Settings › Home).
   try {
     const last = localStorage.getItem("popped.lastPage");
     if (!location.hash && localStorage.getItem("popped.startPage") === "last" && last && last !== "#/home") history.replaceState(null, "", last);
@@ -1337,8 +1320,8 @@ P.on("homeDrawn", () => setTimeout(() => P.saveSnapshot(), 4000));
     document.documentElement.dataset.look = look0.id;
     await loadLook(look0.id);
     await LOOK.mount(P.$("#app"));
-    if (LOOK.showSnapshot) LOOK.showSnapshot(snap.html);   // last session's Home, instantly
-    await loadBootstrap();                                  // then the live data
+    if (LOOK.showSnapshot) LOOK.showSnapshot(snap.html);   // Last session's Home, right away.
+    await loadBootstrap();                                  // Then the live data.
     bootingFromSnap = false;
     if (S.settings.look !== look0.id) { localStorage.removeItem(SNAP_KEY); location.reload(); return; }
     await onRoute();

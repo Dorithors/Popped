@@ -1,0 +1,203 @@
+/* Shelf: Settings. */
+import { av, I } from "../shared.js";
+const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
+
+export async function pSettings(main, arg) {
+  const model = P.settingsModel();
+  const id = P.SETTINGS_ALIAS[arg] || arg;
+  const sec = model.find(m => m.id === id) || model[0];
+  // Sections under group headings.
+  const nav = model.map((m, i) => `${m.group !== model[i - 1]?.group ? `<h4>${esc(m.group)}</h4>` : ""}<a href="#/settings/${m.id}" class="${m.id === sec.id ? "on" : ""}">${esc(m.title)}</a>`).join("");
+  main.innerHTML = `<div class="sh-settings"><nav>${nav}</nav>
+    <div class="sh-set"><h2>${esc(sec.title)}</h2>${sec.lead ? `<p class="sh-lead-in">${sec.lead}</p>` : ""}
+      ${sec.rows.map((r, i) => r.type === "head" ? `<h3 class="sh-shead">${esc(r.label)}</h3>`
+        : `<div class="sh-srow ${r.type === "custom" ? "c-" + r.id : ""}"><div class="sh-sl"><b>${esc(r.label)}</b>${r.sub ? `<span>${r.sub}</span>` : ""}</div><div class="sh-sc" data-row="${i}">${control(r)}</div></div>`).join("")}</div></div>`;
+  sec.rows.forEach((r, i) => r.type !== "head" && wire(r, $(`[data-row="${i}"]`, main)));
+}
+function control(r) {
+  switch (r.type) {
+    case "toggle": return `<label class="sh-tog"><input type="checkbox" ${r.value ? "checked" : ""}><span></span></label>`;
+    case "text": return `<input class="sh-input" value="${esc(r.value ?? "")}" placeholder="${esc(r.placeholder || "")}">`;
+    case "secret": return `<input class="sh-input" type="password" placeholder="${r.set ? "Saved. Paste a new one to replace it." : "Paste your key"}"><button class="sh-btn">Save</button>`;
+    case "select": return `<select class="sh-select">${r.options.map(([k, l]) => `<option value="${esc(k)}" ${String(r.value) === String(k) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+    case "number": return `<input class="sh-input num" type="number" value="${r.value}" min="${r.min}" max="${r.max}" step="${r.step}">`;
+    case "range": return `<input type="range" class="sh-range" value="${r.value}" min="${r.min}" max="${r.max}" step="${r.step}"><output>${r.fmt(r.value)}</output>`;
+    case "buttons": return r.buttons.map(([l, , kind], i) => `<button class="sh-btn ${kind === "primary" ? "" : "ghost"}" data-b="${i}">${esc(l)}</button>`).join("");
+    case "custom": return "";
+  }
+  return "";
+}
+function wire(r, el) {
+  const inp = el.querySelector("input, select");
+  if (r.type === "toggle") inp.onchange = () => P.setSetting(r.path, inp.checked);
+  else if (r.type === "text" || r.type === "select") inp.onchange = () => { P.setSetting(r.path, inp.value); if (r.changed) r.changed(inp.value); };
+  else if (r.type === "number") inp.onchange = () => {   // Keeps typed values within min and max.
+    let v = inp.value.trim() === "" ? NaN : +inp.value;
+    if (!isFinite(v)) { inp.value = r.value; return P.toast("Enter a number"); }
+    if (r.min != null && r.min !== "") v = Math.max(+r.min, v);
+    if (r.max != null && r.max !== "") v = Math.min(+r.max, v);
+    inp.value = r.value = v; P.setSetting(r.path, v);
+  };
+  else if (r.type === "range") inp.oninput = () => { el.querySelector("output").textContent = r.fmt(+inp.value); P.setSetting(r.path, +inp.value); };
+  else if (r.type === "secret") el.querySelector("button").onclick = async () => { await P.settingsApi.saveSecret(r.path, inp.value); inp.value = ""; inp.placeholder = "Saved. Paste a new one to replace it."; };
+  else if (r.type === "buttons") $$("[data-b]", el).forEach(b => b.onclick = () => r.buttons[+b.dataset.b][1]());
+  else if (r.type === "custom") CUSTOM[r.id]?.(el);
+}
+const CUSTOM = {
+  lookPicker(el) {
+    const cur = P.lookById(S.settings.look);
+    el.innerHTML = `<span class="sh-dim">${esc(cur?.name || "")} (inspired by ${esc(cur?.inspired || "")})</span><button class="sh-btn">${I.look}Change look…</button>`;
+    el.querySelector("button").onclick = () => P.showPicker();
+  },
+  popupStyle(el) {
+    const draw = () => {
+      el.innerHTML = `<div class="sh-styles">${P.POPUPS.map(([k, l, d]) => `<button class="${S.settings.notify.style === k ? "on" : ""}" data-st="${k}"><b>${l}</b><span>${d}</span></button>`).join("")}</div>`;
+      $$("[data-st]", el).forEach(b => b.onclick = () => { P.settingsApi.setPopupStyle(b.dataset.st); draw(); CUSTOM.sounds($(".c-sounds .sh-sc")); });
+    };
+    draw();
+  },
+  popupTest(el) {
+    el.innerHTML = P.popupTiers(S.settings.notify.style).map(([t, l]) => `<button class="sh-btn ghost" data-t="${t}">${I.play}${l}</button>`).join("");
+    $$("[data-t]", el).forEach(b => b.onclick = () => P.settingsApi.testPopup(b.dataset.t));
+  },
+  xboxColor(el) {
+    const cur = S.settings.notify.xbox_color || "#107c10";
+    el.innerHTML = `<div class="sh-sw">${["#107c10", "#2d7d9a", "#0063b1", "#744da9", "#e81123", "#ca5010", "#486860", "#525e54"].map(c => `<button data-c="${c}" class="${cur === c ? "on" : ""}" style="background:${c}" title="${c}"></button>`).join("")}<input type="color" value="${esc(cur)}"></div>`;
+    $$("[data-c]", el).forEach(b => b.onclick = () => { P.setSetting("notify.xbox_color", b.dataset.c); CUSTOM.xboxColor(el); });
+    el.querySelector("input").onchange = e => { P.setSetting("notify.xbox_color", e.target.value); CUSTOM.xboxColor(el); };
+  },
+  async accountList(el) {
+    const r = await P.data.accounts();
+    el.classList.add("sh-accts");
+    el.innerHTML = r.demo ? `<span class="sh-dim">Accounts aren't available in demo mode.</span>` : r.accounts.map(a => `<div class="sh-acct ${a.current ? "on" : ""}">
+        ${av({ avatar: a.avatar, name: a.name })}<div><b>${esc(a.name)}</b><span>${a.current ? "In use" : a.games ? `${P.nf.format(a.games)} games · last refreshed ${P.ago(a.refreshed_at)}` : "Loads when you switch to it"}${a.id === "main" ? " · main account (starts with Windows)" : ""}</span></div>
+        ${a.current ? "" : `<button class="sh-btn small" data-sw="${esc(a.id)}">Switch</button>`}${a.id !== "main" && !a.current ? `<button class="sh-btn ghost small" data-rm="${esc(a.id)}">Remove</button>` : ""}</div>`).join("");
+    $$("[data-sw]", el).forEach(b => b.onclick = async () => { b.disabled = true; b.textContent = "Restarting…"; const x = await P.settingsApi.switchAccount(b.dataset.sw); if (!x.ok) { P.toast(x.message); b.disabled = false; b.textContent = "Switch"; } });
+    $$("[data-rm]", el).forEach(b => b.onclick = async () => {
+      if (!confirm("Do you want to remove this account from Popped? Its library, notes, plans and settings are deleted from this PC. This can not be undone.")) return;
+      const x = await P.settingsApi.removeAccount(b.dataset.rm); P.toast(x.ok ? "Account removed" : x.message); CUSTOM.accountList(el);
+    });
+  },
+  accountAdd(el) {
+    el.innerHTML = `<form class="sh-lookup"><label class="sh-fsearch">${I.search}<input name="q" placeholder="steamcommunity.com/id/name or SteamID64"></label><button class="sh-btn small">Add account</button></form>`;
+    $("form", el).onsubmit = async e => {
+      e.preventDefault(); const v = e.target.q.value.trim(); if (!v) return;
+      const r = await P.settingsApi.addAccount(v);
+      P.toast(r.ok ? "Account added! Switch to it to load its library." : r.message);
+      if (r.ok) { e.target.q.value = ""; const list = $$(".sh-accts")[0]; if (list) CUSTOM.accountList(list); }
+    };
+  },
+  async discordStatus(el) {
+    const r = await P.api.discord_status().catch(() => ({ status: "error" }));
+    const T = { off: "Off", no_id: "Paste your application ID above", no_discord: "Discord isn't running on this PC", connected: "Showing your status on Discord",
+      idle: "Ready: shows up when you start a game" };
+    el.innerHTML = `<span class="${r.status === "connected" ? "sh-lead" : "sh-dim"}">${esc(T[r.status] || String(r.status || "").replace(/^error: /, "Discord says: "))}</span>
+      ${r.preview ? `<span class="sh-dim small"> · ${esc(r.preview.details || "")}${r.preview.state ? " · " + esc(r.preview.state) : ""}</span>` : ""}`;
+  },
+  async alertHistory(el) {
+    const r = await P.settingsApi.alerts();
+    el.classList.add("sh-alerts");
+    el.innerHTML = r.history.length ? r.history.slice(0, 15).map(a => `<a class="sh-alert-r" ${a.route ? `href="${esc(a.route)}"` : ""}><b>${esc(a.title)}</b><span>${esc(a.text)}</span><em>${P.ago(a.t)}</em></a>`).join("")
+      : `<span class="sh-dim">${r.running ? "No alerts yet." : "Alerts only work in the app."}</span>`;
+  },
+  appIcon(el) {
+    const draw = () => {
+      const ic = S.icon || {}, u = P.appIconUrl();
+      el.innerHTML = `${u ? `<img class="sh-appicon" src="${esc(u)}" alt="">` : `<span class="sh-dim">${ic.custom ? "Your .ico file" : ""}</span>`}
+        <span class="sh-dim">${ic.custom ? "Your own" : "Popped's own"}</span>
+        <button class="sh-btn ghost" data-a="pick">Choose file…</button>${ic.custom ? `<button class="sh-btn ghost" data-a="reset">Use Popped's icon</button>` : ""}
+        <input type="file" accept=".ico,.png,image/png,image/x-icon" hidden>`;
+      const inp = el.querySelector("input[type=file]");
+      el.querySelector("[data-a=pick]").onclick = () => inp.click();
+      inp.onchange = async () => { if (inp.files[0]) { await P.settingsApi.setAppIcon(inp.files[0]); draw(); } };
+      const rs = el.querySelector("[data-a=reset]"); if (rs) rs.onclick = async () => { await P.settingsApi.clearAppIcon(); draw(); };
+    };
+    draw();
+  },
+  async updateStatus(el) {
+    const draw = st => {
+      const lt = st.latest, when = st.checked_at ? new Date(st.checked_at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
+      if (!el.isConnected) return;
+      el.innerHTML = `<span class="sh-dim">Popped ${esc(st.current || S.version)}${st.preview ? " (preview)" : ""}${st.available ? ` · <b class="sh-upd-new">${esc(lt.version)}${lt.prerelease ? " (preview)" : ""} is available</b>`
+          : st.enabled && lt ? " · up to date" : ""}${st.error ? ` · ${esc(st.error)}` : when ? ` · checked ${esc(when)}` : ""}</span>
+        ${st.available ? `<button class="sh-btn" data-a="show">What's new…</button>` : ""}
+        ${st.previous ? `<button class="sh-btn ghost" data-a="back">Go back to ${esc(st.previous)}…</button>` : ""}
+        <button class="sh-btn ghost" data-a="check">Check now</button>`;
+      el.querySelector("[data-a=check]").onclick = async () => draw(await P.checkForUpdates());
+      const sh = el.querySelector("[data-a=show]"); if (sh) sh.onclick = () => P.showUpdate(st);
+      const bk = el.querySelector("[data-a=back]"); if (bk) bk.onclick = () => P.rollback(st);
+    };
+    P._updDraw = draw;   // Redrawn after the channel check.
+    draw(await P.settingsApi.updateStatus());
+  },
+  async restorePoints(el) {
+    const draw = list => {
+      el.innerHTML = `${list.length ? `<div class="sh-rps">${list.map((p, i) => `<div class="sh-rp">
+          <span><b>${esc(new Date(p.made * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }))}</b>
+            <em class="sh-dim">${esc(p.label)} · Popped ${esc(p.version)} · ${esc(P.bytes(p.size))}</em></span>
+          ${p.newer ? `<em class="sh-dim">From a newer version</em>` : `<button class="sh-btn ghost" data-i="${i}">Restore…</button>`}</div>`).join("")}</div>`
+        : `<div class="sh-dim">None yet. Popped makes one before every update.</div>`}
+        <div class="sh-rp-b"><button class="sh-btn ghost" data-a="make">Make one now</button></div>`;
+      el.querySelectorAll("[data-i]").forEach(b => b.onclick = () => P.restorePoint(list[+b.dataset.i]));
+      el.querySelector("[data-a=make]").onclick = async e => {
+        e.target.disabled = true; e.target.textContent = "Saving…";
+        const r = await P.settingsApi.makeRestorePoint();
+        P.toast(r.ok ? "Restore point saved" : `Something went wrong when saving a restore point. ${r.message || ""}`);
+        draw(await P.settingsApi.restorePoints());
+      };
+    };
+    draw(await P.settingsApi.restorePoints());
+  },
+  shortcuts(el) {
+    const sc = S.icon?.shortcuts || {}, have = Object.values(sc).filter(Boolean).length;
+    el.innerHTML = `<span class="sh-dim">${have === 2 ? "On your desktop and in the Start menu" : have ? "Some are missing" : "None yet"}</span>
+      <button class="sh-btn ghost">${have === 2 ? "Make again" : "Make shortcuts"}</button>`;
+    el.querySelector("button").onclick = async () => { await P.settingsApi.makeShortcuts(); CUSTOM.shortcuts(el); };
+  },
+  async startup(el) {
+    const ns = await P.settingsApi.notifierStatus();
+    el.innerHTML = `<label class="sh-tog"><input type="checkbox" ${ns.startup ? "checked" : ""} ${ns.windows ? "" : "disabled"}><span></span></label>`;
+    el.querySelector("input").onchange = e => P.settingsApi.setStartup(e.target.checked);
+  },
+  async notifierStatus(el) {
+    const ns = await P.settingsApi.notifierStatus();
+    el.innerHTML = `<div class="sh-dim">${esc(ns.status)}${ns.windows ? (ns.steam_found ? ". Steam found." : ". Steam folder not found.") : ". Popups for real games only work on Windows."}${ns.overlay ? "" : " Browser mode: test popups appear inside this page."}</div>
+      ${ns.history.length ? `<div class="sh-hist">${ns.history.slice(0, 8).map(h => `<div class="sh-wk-row"><i style="${h.icon ? `background-image:url('${esc(P.cached(h.icon))}')` : ""}"></i><span>${esc(h.name)} <em class="sh-dim">${esc(h.game)}</em></span><em>${P.ago(h.t)}</em></div>`).join("")}</div>` : ""}`;
+  },
+  async sounds(el) {
+    const style = S.settings.notify.style, st = await P.settingsApi.soundStatus();
+    const name = (P.POPUPS.find(x => x[0] === style) || [style, style])[1];
+    const steamStyle = style === "steam";
+    const src = s => s.from === "steam" ? `<span class="sh-snd-src steam">Steam's own sound</span>` : s.from === "yours" ? `<span class="sh-snd-src yours">Your file · ${esc(s.file)}</span>` : `<span class="sh-snd-src">Built-in chime</span>`;
+    el.innerHTML = `<div class="sh-snd">
+      ${steamStyle && st.steam ? `<div class="sh-snd-official"><div><b>Use Steam's own achievement sound</b><span>Copied from your Steam install.</span></div><button class="sh-btn" id="shSteamSnd">Use it for every tier</button></div>` : ""}
+      ${!steamStyle ? `<div class="sh-snd-note">${esc(name)} sounds aren't offered for download by ${style.startsWith("ps") ? "Sony" : "Microsoft"}${style.startsWith("x") ? ", and the Xbox app on Windows keeps its sounds packed inside the app" : ""}, so there's no official source to fetch them from. Pick your own file, for example a recording of your own console, for personal use.</div>` : ""}
+      ${P.popupTiers(style).map(([tier, label]) => { const s = st.sounds[`${style}/${tier}`] || {}; return `<div class="sh-snd-r">
+        <b>${label}</b>${src(s)}
+        <button class="sh-btn ghost small" data-test="${tier}">${I.play}Test</button>
+        <label class="sh-btn ghost small sh-snd-pick">Choose file…<input type="file" accept=".mp3,.wav,.ogg,.m4a,audio/*" data-pick="${tier}" hidden></label>
+        <button class="sh-btn ghost small" data-reset="${tier}" ${s.from && s.from !== "builtin" ? "" : "disabled"}>Reset</button></div>`; }).join("")}
+      <div class="sh-dim small">Files are kept in ${esc(st.folder)}&#92;${esc(style)}. Popups show over borderless and windowed games, not exclusive fullscreen.</div></div>`;
+    $$("[data-test]", el).forEach(b => b.onclick = () => P.settingsApi.testPopup(b.dataset.test));
+    $$("[data-pick]", el).forEach(i => i.onchange = async () => { if (i.files[0]) { await P.settingsApi.setSound(style, i.dataset.pick, i.files[0]); CUSTOM.sounds(el); } });
+    $$("[data-reset]", el).forEach(b => b.onclick = async () => { await P.settingsApi.clearSound(style, b.dataset.reset); CUSTOM.sounds(el); });
+    const ss = $("#shSteamSnd", el); if (ss) ss.onclick = async () => { await P.settingsApi.useSteamSound(style); CUSTOM.sounds(el); };
+  },
+  async newsSources(el) {
+    const groups = await P.data.newsGroups(), on = new Set(S.settings.news_sources || groups.map(g => g[0]));
+    el.innerHTML = `<div class="sh-checks">${groups.map(([k, l, sites]) => `<label><input type="checkbox" value="${k}" ${on.has(k) ? "checked" : ""}><span><b>${esc(l)}</b><em>${esc(sites.length ? sites.join(", ") : "News about games you own, from Steam")}</em></span></label>`).join("")}</div>`;
+    $$("input", el).forEach(c => c.onchange = () => P.setSetting("news_sources", $$("input:checked", el).map(x => x.value)));
+  },
+  soundsHelp(el) { el.innerHTML = `<div class="sh-dim small">${P.settingsApi.soundsHelp}</div>`; },
+  async hiddenGames(el) {
+    const h = await P.settingsApi.hiddenGames();
+    el.innerHTML = h.length ? `<div class="sh-hidden">${h.map(g => `<div><span>${esc(g.name)}</span><button class="sh-btn ghost small" data-un="${g.appid}">Unhide</button></div>`).join("")}</div>` : `<span class="sh-dim">No hidden games.</span>`;
+    $$("[data-un]", el).forEach(b => b.onclick = async () => { await P.settingsApi.unhide(+b.dataset.un); CUSTOM.hiddenGames(el); });
+  },
+  import(el) {
+    el.innerHTML = `<input type="file" accept=".json,application/json" hidden><button class="sh-btn ghost">Import…</button>`;
+    const f = el.querySelector("input");
+    el.querySelector("button").onclick = () => f.click();
+    f.onchange = async () => { if (f.files[0]) P.settingsApi.importBackup(await f.files[0].text()); };
+  },
+};

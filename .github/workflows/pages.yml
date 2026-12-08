@@ -1,5 +1,4 @@
-# Publishes the web demo (web/build.py: the real UI plus a recording of demo mode) to GitHub Pages.
-# One-time setup on github.com: Settings › Pages › Source: "GitHub Actions".
+# Publishes the web demo (web/build.py: the UI plus a recording of demo mode) to GitHub Pages.
 name: Web demo
 
 on:
@@ -16,16 +15,16 @@ concurrency:
 
 jobs:
   build:
-    # demo mode is recorded on Windows, like the app runs
+    # demo mode is recorded on Windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Install what the recorder needs
+      - name: Install dependencies the recorder needs.
         run: python -m pip install requests orjson
-      - name: Record the demo and build the site
+      - name: Record the demo and build the site.
         run: python web/build.py _site
       - uses: actions/upload-artifact@v4
         with:

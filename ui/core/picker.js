@@ -1,9 +1,9 @@
-/* Look picker: full-screen gallery shown on first launch (and from Settings). */
+/* Look picker, shown on first launch and from Settings. */
 "use strict";
 (function () {
 const P = window.Popped;
 
-/* Small drawings of each layout. Plain boxes in each look's palette. */
+/* Small drawings of each layout. */
 const MOCK = {
   shelf: `<div class="mk mk-shelf"><i class="top"></i><i class="side"></i><div class="row">${"<b></b>".repeat(5)}</div><div class="row r2">${"<b></b>".repeat(5)}</div></div>`,
   couch: `<div class="mk mk-couch"><i class="top"></i><div class="row">${"<b></b>".repeat(4)}</div><i class="bar"></i></div>`,
@@ -22,7 +22,7 @@ P.showPicker = ({ firstRun = false } = {}) => {
   el.className = "pk";
   el.innerHTML = `${P.winBar()}<div class="pk-in">
     <header><h1>${firstRun ? "Pick a look" : "Change look"}</h1>
-      <p>Each look is its own layout. You can switch any time in Settings.</p></header>
+      <p>Every look has its own layout. You can change it anytime in Settings.</p></header>
     <div class="pk-grid">${P.LOOKS.map(l => `<button class="pk-card ${l.ready ? "" : "soon"} ${l.id === sel ? "on" : ""}" data-id="${l.id}" ${l.ready ? "" : "disabled"}>
         <div class="pk-mock">${MOCK[l.id] || ""}</div>
         <div class="pk-meta"><b>${P.esc(l.name)}</b><span>Inspired by ${P.esc(l.inspired)}</span>

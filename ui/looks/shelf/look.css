@@ -1,4 +1,4 @@
-/* Shelf: inspired by the Steam library (2019+). Slate blues, uppercase tabs, tall covers. */
+/* Shelf: inspired by the Steam library. */
 :root[data-look="shelf"] {
   --top: #171d25; --side: #1e2229; --side-2: #23272f; --row-h: #2f343d; --row-on: #3d4450;
   --main: #1b2129; --panel: #1f252e; --panel-2: #262d37; --line: #2c333d; --input: #2a2f37;
@@ -52,7 +52,7 @@
   box-shadow: 0 0 0 1px #4c5563; }
 .sh-av.sm { width: 22px; height: 22px; font-size: 10px; }
 
-/* ---------- body: left list + main ---------- */
+/* ---------- body: left list and main ---------- */
 .sh-body { flex: 1; display: flex; min-height: 0; }
 .sh.noside .sh-side { display: none; }
 .sh-side { width: 290px; flex: none; background: var(--side); display: flex; flex-direction: column; border-right: 1px solid #14181d; }
@@ -122,7 +122,7 @@
 .sh-tog input:disabled + span { opacity: .4; }
 .sh-range { width: 180px; accent-color: var(--blue); }
 
-/* popover menus */
+/* Popover menus. */
 .sh-menu { position: fixed; z-index: 1000; min-width: 200px; max-width: 320px; background: #3d4450; box-shadow: 0 8px 26px rgba(0,0,0,.55); padding: 4px 0; font-size: 13px; }
 .sh-menu.tall { max-height: 60vh; overflow-y: auto; }
 .sh-menu button { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; text-align: left; padding: 7px 14px; color: #e8e8e8; cursor: pointer; }
@@ -132,7 +132,7 @@
 .sh-menu hr { border: 0; border-top: 1px solid #555d6a; margin: 4px 0; }
 .sh-menu-h { padding: 8px 14px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #9aa3ad; font-weight: 700; }
 
-/* ---------- covers & shelves ---------- */
+/* ---------- covers and shelves ---------- */
 .sh-cov { display: flex; flex-direction: column; gap: 6px; width: var(--cov, clamp(130px, 10.5vw, 190px)); flex: none; cursor: pointer; }
 .sh-cov-art { position: relative; aspect-ratio: 2 / 3; background: #2a313b; overflow: hidden; box-shadow: 0 4px 10px rgba(0,0,0,.35);
   transition: transform .14s ease, box-shadow .14s ease; }
@@ -203,7 +203,7 @@
 .sh-friends-mini { display: flex; align-items: center; gap: 4px; } .sh-friends-mini .sh-dim { margin-right: 6px; font-size: 12px; }
 .sh-cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; padding: 4px 28px; align-items: start; }
 .sh-colside { display: flex; flex-direction: column; gap: 16px; }
-@media (max-width: 1180px) { .sh-cols { grid-template-columns: minmax(0, 1fr); } }   /* the game sidebar leaves too little room: side panels go below */
+@media (max-width: 1180px) { .sh-cols { grid-template-columns: minmax(0, 1fr); } }   /* Side panels go below when the window is narrow. */
 .sh-panel { background: rgba(0,0,0,.2); padding: 14px 16px 16px; }
 .sh-panel > header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .sh-panel h3 { margin: 0; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #c6d4df; }
@@ -324,7 +324,7 @@ details[open] > summary.sh-ach-h svg { transform: none; }
 
 /* ---------- settings ---------- */
 .sh-settings { display: flex; align-items: flex-start; min-height: 100%; background: linear-gradient(to right, rgba(0,0,0,.22) 230px, transparent 230px); }
-.sh-settings nav { width: 230px; flex: none; padding: 12px 0 14px; position: sticky; top: 0; max-height: calc(100vh - 90px); overflow-y: auto; }   /* stays put while a long section scrolls */
+.sh-settings nav { width: 230px; flex: none; padding: 12px 0 14px; position: sticky; top: 0; max-height: calc(100vh - 90px); overflow-y: auto; }   /* Stays in place while a long section scrolls. */
 .sh-settings nav a { display: block; padding: 7px 22px; color: var(--t2); font-size: 14px; }
 .sh-settings nav a:hover { color: #fff; background: rgba(255,255,255,.04); }
 .sh-settings nav a.on { color: #fff; background: #3d4450; }
@@ -357,7 +357,7 @@ details[open] > summary.sh-ach-h svg { transform: none; }
 .sh-hist { margin-top: 10px; }
 .sh-hidden div { display: flex; align-items: center; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); }
 
-/* session popover */
+/* Session popover. */
 .sh-sess-pop { padding: 4px 14px 12px; width: 300px; display: flex; flex-direction: column; gap: 6px; }
 .sh-sess-pop .sh-menu-h { padding: 6px 0 0; }
 .sh-sess-pop b { font-size: 15px; }
@@ -366,20 +366,20 @@ details[open] > summary.sh-ach-h svg { transform: none; }
 .sh-sess-evs i { width: 24px; height: 24px; background: #2a313b center/cover; flex: none; }
 .sh-sess-evs span { margin-left: auto; color: #9aa3ad; }
 
-/* toasts */
+/* Toasts. */
 [data-look="shelf"] .toast { background: #3d4450; color: #fff; font-family: inherit; border-left: 3px solid var(--blue); }
 
-/* built covers inside Shelf */
+/* Built covers. */
 [data-look="shelf"] .pc-built-name { font-size: 12.5px; }
 
-/* game icons in the left list (img with fallback chain; letter when nothing loads) */
+/* Game icons in the left list. Shows a letter when nothing loads. */
 img.sh-row-ico { object-fit: cover; }
 .pc-letter.sh-row-ico { font-size: 9px; }
 
 /* =================================================================== *
- *  HOME: hunting hub (Library keeps the tall covers)
+ *  HOME
  * =================================================================== */
-/* continue banner */
+/* Continue hunting banner. */
 .sh-cont { position: relative; height: clamp(300px, 26vw, 380px); margin: 0 0 30px; overflow: hidden; background: #111; display: flex; }
 .sh-cont-bg { position: absolute; inset: 0; }
 .sh-cont-img { width: 100%; height: 100%; object-fit: cover; object-position: center top; }
@@ -413,7 +413,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-cont-pick img { width: 100%; height: 100%; object-fit: cover; }
 .sh-cont-pick .pc-built-name { display: none; }
 
-/* wide tiles (Home shelves) */
+/* Wide tiles on Home. */
 .sh-tile { display: flex; flex-direction: column; gap: 6px; width: clamp(230px, 17vw, 300px); flex: none; cursor: pointer; }
 .sh-tile-art { position: relative; aspect-ratio: 460 / 215; background: #2a313b; overflow: hidden; box-shadow: 0 4px 10px rgba(0,0,0,.35); transition: transform .14s ease, box-shadow .14s ease; }
 .sh-tile-art > img { width: 100%; height: 100%; object-fit: cover; }
@@ -426,7 +426,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-tile-deck { position: absolute; right: 6px; bottom: 6px; display: grid; }
 .sh-deck { width: 18px; height: 18px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.7)); }
 
-/* news / patch notes + new releases */
+/* News, patch notes and new releases. */
 .sh-home2 { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr); gap: 20px; margin: 4px 0 30px; align-items: start; }
 .sh-home2 .sh-panel > header .sh-ico { margin-left: auto; }
 .sh-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
@@ -441,7 +441,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-news-m { font-size: 11.5px; color: var(--blue-2); display: flex; gap: 8px; }
 .sh-news-m span { color: var(--t4); margin-left: auto; white-space: nowrap; }
 .sh-news-t b { font-size: 14px; color: #fff; font-weight: 600; line-height: 1.3; }
-.sh-news-t p { margin: 0; font-size: 12.5px; color: var(--t3); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sh-news-t p { margin: 0; font-size: 12.5px; color: var(--t3); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .sh-more { margin: 10px auto 0; display: flex; }
 .sh-note { padding: 12px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
 .sh-note:first-of-type { border-top: 0; padding-top: 2px; }
@@ -453,7 +453,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-note summary:hover { color: var(--t1); }
 .sh-note-body { white-space: pre-wrap; font-size: 12.5px; color: var(--t2); line-height: 1.5; margin-top: 8px; max-height: 360px; overflow-y: auto; background: rgba(0,0,0,.2); padding: 10px 12px; }
 .sh-tabs2 { display: flex; gap: 4px; margin-bottom: 10px; align-items: center; }
-/* every tab strip button, whatever it switches (data-rt, data-ht, data-bk, data-fg...): never the browser's default button */
+/* Every tab strip button. */
 .sh-tabs2 button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--t3); padding: 4px 8px 6px; font: inherit; font-size: 12.5px; text-transform: uppercase; letter-spacing: .05em; cursor: pointer; }
 .sh-tabs2 button:hover { color: #fff; }
 .sh-tabs2 button.on { color: #fff; border-bottom-color: var(--blue); }
@@ -465,7 +465,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-rel-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .sh-rel-t b { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* settings: news source checkboxes */
+/* Settings: news source checkboxes. */
 .sh-srow.c-newsSources { flex-direction: column; align-items: stretch; gap: 10px; }
 .sh-srow.c-newsSources .sh-sc { display: block; }
 .sh-checks { display: flex; flex-direction: column; gap: 8px; }
@@ -475,7 +475,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-checks b { font-weight: 400; font-size: 13.5px; } .sh-checks em { font-style: normal; font-size: 12px; color: var(--t3); }
 @media (max-width: 1250px) { .sh-home2 { grid-template-columns: 1fr; } .sh-cont-next { width: 300px; } }
 
-/* New on PC: day headers, richer rows, labelled Deck badges, Steam-style price */
+/* New on PC. */
 .sh-rel-day { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--t2); padding: 12px 0 5px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .sh-rel-day:first-child { padding-top: 2px; }
 .sh-rel { align-items: center; }
@@ -498,7 +498,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-chips button { display: inline-flex; align-items: center; gap: 5px; }
 .sh-chips button svg { width: 12px; height: 12px; }
 
-/* ---------- title row (custom window frame): Steam client style ---------- */
+/* ---------- title row ---------- */
 .sh-title { height: 30px; flex: none; background: var(--top); display: flex; align-items: stretch; position: relative; z-index: 6; padding-left: 10px; }
 .sh-tmenu { display: flex; align-items: stretch; app-region: no-drag; }
 .sh-tmenu button { background: none; border: 0; color: #b8bcbf; font: inherit; font-size: 13px; padding: 0 9px; cursor: pointer; display: flex; align-items: center; }
@@ -512,16 +512,16 @@ img.sh-row-ico { object-fit: cover; }
 .sh-tedge.l, .sh-tedge.r { left: 0; right: auto; width: 8px; height: 6px; cursor: nwse-resize; }
 .sh-tedge.r { left: auto; right: 0; cursor: nesw-resize; }
 .sh-tm-menu { min-width: 230px; }
-/* only the app window without Windows' title bar: drag areas, window buttons, top-edge resizing */
+/* Only in the app window without Windows' title bar. */
 [data-frame="custom"] .sh-title, [data-frame="custom"] .sh-top { app-region: drag; }
 [data-frame="custom"] .sh-top a, [data-frame="custom"] .sh-top button, [data-frame="custom"] .sh-top input, [data-frame="custom"] .sh-sync { app-region: no-drag; }
 [data-frame="custom"] .sh-wctl { display: flex; }
 [data-frame="custom"]:not(.win-max) .sh-tedge { display: block; }
 [data-frame="native"] .sh-title { display: none; }
-/* dialogs and videos start under the title row, so the window can still be moved, minimized or closed */
+/* Dialogs and videos start under the title row, so the window can still be moved. */
 [data-frame="custom"][data-look="shelf"] .pc-overlay, [data-frame="custom"][data-look="shelf"] .pc-vid { top: 30px; }
 
-/* ---------- top bar: Steam client style (no boxes) ---------- */
+/* ---------- top bar ---------- */
 .sh-top { height: 60px; gap: 10px; }
 .sh-tabs { align-items: stretch; }
 .sh-tabs a, .sh-me { font-size: 18px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; color: #dcdedf; opacity: .75; padding: 0 14px; }
@@ -539,7 +539,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-session.ended { background: none; color: var(--t3); }
 .sh-ico { border-radius: 0; }
 
-/* ---------- game list: name + small progress ring ---------- */
+/* ---------- game list ---------- */
 .sh-row { height: 28px; }
 .sh-ring { width: 16px; height: 16px; flex: none; }
 .sh-ring circle { fill: none; stroke-width: 2.4; }
@@ -548,7 +548,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-ring.done .fg { stroke: var(--gold); }
 .sh-row:hover .sh-ring .tr, .sh-row.on .sh-ring .tr { stroke: rgba(255,255,255,.22); }
 
-/* ---------- covers: art only, 3D tilt + info on hover ---------- */
+/* ---------- covers ---------- */
 .sh-cov-art { transform-style: preserve-3d; transition: transform .18s ease-out, box-shadow .18s ease-out; will-change: transform; }
 .sh-cov:hover .sh-cov-art { transform: perspective(700px) scale(1.06); box-shadow: 0 18px 34px rgba(0,0,0,.65), 0 0 0 1px rgba(255,255,255,.2); z-index: 2; }
 .sh-cov-sheen { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity .18s;
@@ -560,7 +560,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-cov-hover span { color: #c7d0d8; font-size: 11.5px; }
 .sh-grid { gap: 24px 18px; padding-top: 4px; }
 
-/* ---------- library: Steam-style filter panel ---------- */
+/* ---------- library filters ---------- */
 .sh-lib-head { flex-wrap: wrap; }
 .sh-lib-head .sh-fsearch { margin-left: auto; }
 .sh-lib-head .sh-sortby { margin-left: 0; }
@@ -582,7 +582,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-fchips button svg { width: 12px; height: 12px; opacity: .8; }
 @media (max-width: 1300px) { .sh-fpanel { grid-template-columns: repeat(3, 1fr); } }
 
-/* ---------- game page: Steam-like play bar ---------- */
+/* ---------- game page: play bar ---------- */
 .sh-bar { gap: 28px; padding: 16px 28px; background: #171d25; }
 .sh-bstat { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
 .sh-bstat > i { color: #67707b; display: grid; } .sh-bstat > i svg { width: 22px; height: 22px; }
@@ -592,7 +592,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-pbar.mini { height: 3px; width: 90px; }
 .sh-bar-r .sh-ico { color: #b8bcbf; }
 
-/* ---------- game page: news + tips ---------- */
+/* ---------- game page: news and tips ---------- */
 .sh-colmain { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .sh-gx > header .sh-tabs2 { margin: 0; }
 .sh-tabs2 button[data-gx] { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--t3); padding: 4px 8px 6px; font-size: 13px; font-weight: 700;
@@ -603,7 +603,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-gnews { display: block; padding: 10px; margin: 0 -10px; }
 .sh-gnews:hover { background: rgba(255,255,255,.05); }
 .sh-gnews b { display: block; font-size: 14px; color: #fff; font-weight: 600; margin: 3px 0; }
-.sh-gnews p { margin: 0; font-size: 12.5px; color: var(--t3); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sh-gnews p { margin: 0; font-size: 12.5px; color: var(--t3); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .sh-gnews .sh-tag { font-style: normal; margin-left: 6px; }
 .sh-tips { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .sh-tipcol h4 { margin: 0 0 6px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: #c6d4df; }
@@ -619,7 +619,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-tiplinks a { color: var(--blue-2); font-size: 12.5px; display: inline-flex; gap: 5px; align-items: center; }
 .sh-tiplinks a:hover { color: #fff; } .sh-tiplinks svg { width: 12px; height: 12px; }
 
-/* ---------- wishlist: rows like New on PC ---------- */
+/* ---------- wishlist rows ---------- */
 .sh-wishpage .sh-lib-head { gap: 12px; }
 .sh-wishpage .sh-lib-head .sh-chips { margin: 0; }
 .sh-wishpage .sh-sortby { margin-left: auto; }
@@ -633,7 +633,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-wfacts svg { width: 14px; height: 14px; color: var(--t3); }
 .sh-wrow2 .sh-price.sm { min-width: 150px; justify-content: flex-end; }
 
-/* ---------- stats: profile-like, no boxes ---------- */
+/* ---------- stats page ---------- */
 .sh-prof { display: flex; gap: 26px; align-items: center; padding: 10px 0 26px; border-bottom: 1px solid #39424e; margin-bottom: 22px; }
 .sh-av.xl { width: 112px; height: 112px; font-size: 44px; box-shadow: 0 0 0 2px #4c5563; }
 .sh-av.lg { width: 48px; height: 48px; font-size: 18px; }
@@ -658,7 +658,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-showcase em { font-style: normal; font-size: 11.5px; color: #e08a7a; font-weight: 700; }
 .sh-perfect { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
 
-/* ---------- friends: head-to-head cards ---------- */
+/* ---------- friends ---------- */
 .sh-fcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
 .sh-fcard { background: rgba(0,0,0,.2); padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
 .sh-fcard:hover { background: rgba(0,0,0,.28); }
@@ -694,7 +694,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-snd .sh-dim.small { margin-top: 4px; }
 
 /* =================================================================== *
- *  STORE (browse only; buying and account actions open in Steam)
+ *  STORE
  * =================================================================== */
 .sh-store { max-width: 1240px; margin: 0 auto; }
 .sh-ssearch { position: relative; margin-bottom: 20px; }
@@ -718,7 +718,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-feat-img img { width: 100%; height: 100%; object-fit: cover; }
 .sh-feat-t { padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; background: #16212c; }
 .sh-feat-t h3 { margin: 0; font-size: 22px; font-weight: 400; color: #fff; }
-.sh-feat-t p { margin: 0; color: #acb2b8; font-size: 13px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.sh-feat-t p { margin: 0; color: #acb2b8; font-size: 13px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .sh-feat-tags { display: flex; flex-wrap: wrap; gap: 5px; }
 .sh-feat-m { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .sh-feat-t .sh-price { margin-top: auto; align-self: flex-start; }
@@ -753,7 +753,7 @@ img.sh-row-ico { object-fit: cover; }
 .sh-spec .sh-price { align-self: flex-end; margin: 4px 10px 10px; }
 .sh-store-note { text-align: center; margin: 10px 0 20px; }
 
-/* game store page */
+/* Store page. */
 .sh-app { position: relative; }
 .sh-app-bg { position: absolute; left: 0; right: 0; top: 0; height: 900px; background: center top / cover no-repeat; opacity: .35; pointer-events: none;
   mask-image: linear-gradient(#000 40%, transparent); -webkit-mask-image: linear-gradient(#000 40%, transparent); }
@@ -776,9 +776,9 @@ img.sh-row-ico { object-fit: cover; }
 .sh-app-side { display: flex; flex-direction: column; gap: 12px; }
 .sh-app-hdr { width: 100%; aspect-ratio: 460 / 215; object-fit: cover; }
 .sh-app-side { min-width: 0; }
-.sh-app-side p { display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.sh-app-side p { display: -webkit-box; -webkit-line-clamp: 5; line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
 .sh-app-side p { margin: 0; color: #c6d4df; font-size: 13px; line-height: 1.5; }
-/* review block: Steam % + bar, Metacritic badge */
+/* Reviews. */
 .sh-revs { display: flex; gap: 12px; align-items: stretch; }
 .sh-rev-steam { flex: 1; background: rgba(0,0,0,.25); padding: 9px 12px; display: flex; flex-direction: column; gap: 5px; }
 .sh-revs label { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: #8f98a0; }
@@ -828,10 +828,10 @@ img.sh-row-ico { object-fit: cover; }
 .sh-hunt-big b { font-size: 17px; font-weight: 400; color: #fff; }
 .sh-ach-strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 10px; }
 .sh-ach-strip i { aspect-ratio: 1; background: #2a313b center/cover; }
-/* like Steam: media and info stay side by side and scale down together; stack only when really narrow */
+/* Media and info stay side by side until the window is really narrow. */
 @media (max-width: 760px) { .sh-feat-b, .sh-app-top, .sh-app-cols { grid-template-columns: 1fr; } }
 
-/* store: clickable reviews, links, reviews list */
+/* Store: reviews and links. */
 button.sh-rev-steam { border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 button.sh-rev-steam:hover { background: rgba(0,0,0,.4); }
 a.sh-tag:hover { background: rgba(102,192,244,.3); color: #fff; }
@@ -851,10 +851,10 @@ a.sh-tag:hover { background: rgba(102,192,244,.3); color: #fff; }
 .sh-review-t.open { max-height: none; }
 .sh-review-f { display: flex; justify-content: space-between; margin-top: 8px; font-size: 11.5px; color: var(--t4); }
 
-/* smaller windows: tighten the side column instead of dropping it */
+/* Smaller windows: a narrower side column. */
 @media (max-width: 1100px) { .sh-revs { flex-direction: column; } .sh-mc { min-width: 0; } .sh-app-dl { grid-template-columns: 84px 1fr; } .sh-hunt-big { grid-template-columns: 1fr 1fr; } }
 
-/* ---------- reader: Steam guides and discussion threads ---------- */
+/* ---------- reader ---------- */
 .sh-read { max-width: 1180px; }
 .rd-crumb { display: flex; align-items: center; gap: 10px; color: var(--t3); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 18px; }
 .rd-crumb .sh-link { text-transform: none; letter-spacing: 0; font-size: 13px; }
@@ -897,7 +897,7 @@ a.sh-tag:hover { background: rgba(102,192,244,.3); color: #fff; }
 .rd-pager { display: flex; align-items: center; gap: 14px; justify-content: center; padding: 18px 0; color: var(--t3); }
 @media (max-width: 900px) { .rd-cols { grid-template-columns: 1fr; } .rd-toc { display: none; } }
 
-/* ---------- back / forward, global search (Ctrl+K), shortcuts ---------- */
+/* ---------- back, forward, search and shortcuts ---------- */
 .sh-navbtns { display: flex; gap: 2px; margin-left: -10px; }
 .sh-navbtns .sh-ico svg { width: 18px; height: 18px; }
 [data-look="shelf"] .pc-overlay { position: fixed; inset: 0; z-index: 50; background: rgba(8, 11, 15, .72); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
@@ -919,7 +919,7 @@ a.sh-tag:hover { background: rgba(102,192,244,.3); color: #fff; }
 [data-look="shelf"] .pc-keys { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 0; }
 [data-look="shelf"] .pc-keys dd { margin: 0; color: var(--t2); }
 
-/* ---------- friends: status, list groups, profile, Home panel ---------- */
+/* ---------- friends: status, list and profile ---------- */
 .sh-pres { font-size: 12px; color: #898989; }
 .sh-pres.on { color: #57cbde; }
 .sh-pres.ingame { color: #90ba3c; }
@@ -983,7 +983,7 @@ a.sh-tag:hover { background: rgba(102,192,244,.3); color: #fff; }
 .sh-fa-un .sh-ficon { width: 32px; height: 32px; }
 @media (max-width: 1000px) { .sh-fp-cols { grid-template-columns: 1fr; } .sh-fp-row { grid-template-columns: 24px minmax(0, 1fr); } .sh-fp-bars { grid-column: 1 / -1; } }
 
-/* ---------- achievements: clickable rows, spoilers, detail panel, Home to-do ---------- */
+/* ---------- achievements ---------- */
 .sh-ach[data-ach] { cursor: pointer; position: relative; }
 .sh-ach[data-ach]:hover { background: rgba(255,255,255,.06); }
 .sh-ach-marks { position: absolute; top: 4px; left: 4px; display: flex; gap: 2px; color: var(--gold); }
@@ -1027,7 +1027,7 @@ a.sh-tag:hover { background: rgba(102,192,244,.3); color: #fff; }
 .sh-pins header .sh-link { margin-left: auto; }
 .sh-achp-hint { margin: -4px 0 8px; }
 
-/* ---------- store page extras: editions & DLC, achievements, friends, more like this ---------- */
+/* ---------- store page extras ---------- */
 .sh-eds { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
 .sh-ed { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: rgba(0,0,0,.2); }
 .sh-ed:hover { background: rgba(255,255,255,.06); }
@@ -1050,7 +1050,7 @@ a.sh-tag:hover { background: rgba(102,192,244,.3); color: #fff; }
 .sh-appfr-p .sh-pbar { flex: 1; } .sh-appfr-p em { font-style: normal; font-size: 11.5px; color: var(--t3); min-width: 44px; text-align: right; }
 @media (max-width: 1100px) { .sh-simgrid { grid-template-columns: 1fr; } }
 
-/* ---------- installed games, Install / Uninstall, downloads ---------- */
+/* ---------- installed games and downloads ---------- */
 .sh-play.install { background: linear-gradient(90deg, #1a9fff, #1a6dff); }
 .sh-play.install:hover { filter: brightness(1.1); }
 .sh-play.busy { background: #3d4450; color: var(--t2); }
@@ -1062,14 +1062,35 @@ a.sh-tag:hover { background: rgba(102,192,244,.3); color: #fff; }
 .sh-instbtn svg { width: 14px; height: 14px; }
 .sh-instbtn.on { color: #90ba3c; background: rgba(144, 186, 60, .14); }
 .sh-row-dl { color: var(--blue-2); display: grid; } .sh-row-dl svg { width: 12px; height: 12px; }
-.sh-dl { display: flex; align-items: center; gap: 8px; background: none; border: 0; color: var(--t3); cursor: pointer; padding: 4px 6px; font: inherit; font-size: 12px; max-width: 280px; }
-.sh-dl:hover { color: #fff; background: rgba(255,255,255,.06); }
-.sh-dl.active { color: var(--blue-2); }
-.sh-dl span { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.25; }
-.sh-dl span b { font-weight: 400; color: var(--t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }
-.sh-dl .sh-pbar { width: 60px; }
+/* Bottom bar with Steam's downloads, like Steam's own. */
+.sh-foot { height: 40px; flex: none; background: var(--top); border-top: 1px solid #0f1318; display: flex; align-items: center; justify-content: center; padding: 0 16px; }
+.sh-foot-dl { display: flex; align-items: center; gap: 10px; color: var(--t3); text-decoration: none; font-size: 12.5px; padding: 5px 12px; max-width: 560px; min-width: 0; }
+.sh-foot-dl:hover { color: #fff; background: rgba(255,255,255,.06); }
+.sh-foot-dl svg { width: 16px; height: 16px; flex: none; }
+.sh-foot-dl.active { color: var(--blue-2); }
+.sh-foot-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.sh-foot-t b { font-weight: 400; color: var(--t1); margin-right: 8px; }
+.sh-foot-dl .sh-pbar { width: 140px; flex: none; }
+.sh-foot-n { color: var(--t3); white-space: nowrap; }
+/* Downloads page. */
+.sh-dlpage { max-width: 1100px; margin: 0 auto; padding: 26px 32px 40px; }
+.sh-dlpage-h { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+.sh-dlpage-h h1 { margin: 0; font-size: 26px; font-weight: 400; color: #fff; }
+.sh-dlpage-h .sh-btn { margin-left: auto; }
+.sh-dlr { display: flex; align-items: center; gap: 16px; padding: 10px; background: var(--panel); margin-bottom: 6px; }
+.sh-dlr-art { flex: none; width: 184px; height: 69px; overflow: hidden; background: var(--panel-2); }
+.sh-dlr-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sh-dlr.big .sh-dlr-art { width: 276px; height: 103px; }
+.sh-dlr-b { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.sh-dlr-b a { color: var(--t1); text-decoration: none; } .sh-dlr-b a:hover b { color: #fff; }
+.sh-dlr-b b { font-weight: 400; font-size: 15px; }
+.sh-dlr.big .sh-dlr-b b { font-size: 18px; }
+.sh-dlr-b span { color: var(--t3); font-size: 12.5px; }
+.sh-dlr.big .sh-pbar { height: 6px; }
+.sh-dlidle { color: var(--t3); padding: 26px 0 30px; font-size: 14px; }
+.sh-dlnote { margin-top: 18px; }
 
-/* ---------- your profile: level, badges, history, year in review ---------- */
+/* ---------- your profile ---------- */
 .sh-me-head { margin-bottom: 10px; }
 .sh-me-id { display: flex; align-items: center; gap: 14px; margin-bottom: 4px; }
 .sh-me-id h1 { margin: 0 !important; }
@@ -1122,7 +1143,7 @@ a.sh-badge[href]:hover { background: rgba(255,255,255,.05); }
 .sh-me-tg:hover span { color: #fff; }
 @media (max-width: 900px) { .sh-me-hrow { grid-template-columns: 36px minmax(0, 1fr) 56px; } .sh-me-hg { display: none !important; } }
 
-/* ---------- screenshots, viewer, play sessions ---------- */
+/* ---------- screenshots and play sessions ---------- */
 .sh-shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .sh-shots.wide { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; }
 .sh-shots button { padding: 0; border: 0; background: #11151a; cursor: zoom-in; aspect-ratio: 16 / 9; overflow: hidden; }
@@ -1160,7 +1181,7 @@ a.sh-badge[href]:hover { background: rgba(255,255,255,.05); }
 .sh-hours { height: 120px; gap: 3px; }
 .sh-hours .sh-bc span { font-size: 10px; }
 
-/* ---------- hunt tools: plan, session goal, what next ---------- */
+/* ---------- hunt plan, session goal and what next ---------- */
 .sh-achview { margin: 0; }
 .sh-achview button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--t3); padding: 2px 8px 6px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; cursor: pointer; }
 .sh-achview button:hover { color: #fff; } .sh-achview button.on { color: #c6d4df; border-bottom-color: var(--blue); }
@@ -1220,7 +1241,7 @@ a.sh-badge[href]:hover { background: rgba(255,255,255,.05); }
 .sh-nx-t b { color: #fff; font-weight: 400; font-size: 15px; } .sh-nx-t span { font-size: 12.5px; color: var(--t3); }
 .sh-nx-t .sh-pbar { max-width: 260px; }
 
-/* ---------- close question, recent alerts ---------- */
+/* ---------- close question and alerts ---------- */
 [data-look="shelf"] .pc-ask-ov { align-items: center; padding-top: 0; }
 [data-look="shelf"] .pc-ask-ov .pc-ov-box { width: min(480px, 92vw); }
 .pc-ask { padding: 22px 24px; }
@@ -1238,7 +1259,7 @@ a.sh-alert-r[href]:hover { background: rgba(255,255,255,.07); }
 .sh-alert-r span { grid-column: 1; font-size: 12px; color: var(--t3); }
 .sh-alert-r em { grid-row: 1 / 3; grid-column: 2; align-self: center; font-style: normal; font-size: 12px; color: var(--t4); }
 
-/* ---------- profile lookup, accounts ---------- */
+/* ---------- profile lookup and accounts ---------- */
 .sh-lookup { display: flex; gap: 8px; align-items: center; }
 .sh-lookup .sh-fsearch { margin-left: 0; }
 .sh-lookup .sh-fsearch input { width: 300px; }
@@ -1251,28 +1272,24 @@ a.sh-alert-r[href]:hover { background: rgba(255,255,255,.07); }
 .sh-acct > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .sh-acct b { font-weight: 400; color: var(--t1); } .sh-acct span { font-size: 12px; color: var(--t3); }
 
-/* ---------- fixes: no wrapping in the top bar and the Home banner actions ---------- */
-.sh-dl span, .sh-dl span b { white-space: nowrap; }
-.sh-dl { flex-shrink: 0; }
+/* ---------- fixes ---------- */
 .sh-cont-act { flex-wrap: wrap; align-items: center; }
 .sh-cont-act .sh-link { white-space: nowrap; }
-/* list-style settings rows: label on top, the list full width underneath */
+/* Settings rows with a list: label on top, the list underneath. */
 .sh-srow.c-alertHistory, .sh-srow.c-accountList { flex-direction: column; align-items: stretch; gap: 10px; }
 .sh-srow.c-alertHistory .sh-sc, .sh-srow.c-accountList .sh-sc { display: flex; flex-direction: column; align-items: stretch; width: 100%; }
-/* rows that bleed a few px past their column for the hover highlight must never cause a sideways scrollbar */
+/* No sideways scrollbar from hover highlights. */
 .sh-main { overflow-x: hidden; }
-/* game page play bar: never push the track/store/more buttons off-screen in a narrow window */
+/* Keeps the play bar buttons on screen in a narrow window. */
 .sh-bar { flex-wrap: wrap; row-gap: 10px; }
 .sh-bar-r { margin-left: auto; }
 @media (max-width: 1420px) { .sh-bstat.lp { display: none; } }
 @media (max-width: 1260px) { .sh-bstat.sz { display: none; } }
 @media (max-width: 1260px) { .sh-bar { gap: 18px; padding: 14px 20px; } }
 
-/* ---------- Steam-style profile (you, friends, looked-up profiles) ---------- */
-/* the background stays put while the page scrolls (sticky inside the scrolling #shMain), so long tabs never run
-   past it; overflow: clip, not hidden, because hidden makes .sp the scroll box and sticky would never stick */
-/* the page holding a profile fills the whole scroll area (friend and player pages too, which otherwise keep
-   .sh-friend's width limit), so short tabs still have the background all the way down */
+/* ---------- profiles ---------- */
+/* The background stays in place while the page scrolls. Needs overflow: clip, not hidden. */
+/* Profile pages fill the whole page, so the background goes all the way down. */
 .sh-mepage, .sh-friend:has(> .sp) { min-height: 100%; max-width: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .sp { position: relative; flex: 1 0 auto; overflow: clip; }
 .sp-bg { position: sticky; top: 0; height: 100vh; margin-bottom: -100vh; background: #12161c center top / cover no-repeat; pointer-events: none; }
@@ -1343,14 +1360,14 @@ a.sp-count:hover span { color: #fff; } .sp-count b { color: #fff; font-weight: 3
 .sp-box.sp-status > * { display: block; }
 .sp-box.sp-status > b:first-child + * { display: inline; }
 
-/* achievement progress (342 / 500) */
+/* Achievement progress. */
 [data-look="shelf"] .sh-ach-prog { display: flex; align-items: center; gap: 8px; margin-top: 3px; max-width: 360px; }
 [data-look="shelf"] .sh-ach-prog i { flex: 1; height: 5px; background: rgba(255,255,255,.1); display: block; }
 [data-look="shelf"] .sh-ach-prog i b { display: block; height: 100%; background: #1a9fff; }
 [data-look="shelf"] .sh-ach-prog span { font-size: 12px; color: var(--t2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 [data-look="shelf"] .sh-ach-prog.sm { max-width: 260px; margin-top: 2px; } [data-look="shelf"] .sh-ach-prog.sm i { height: 3px; } [data-look="shelf"] .sh-ach-prog.sm span { font-size: 11.5px; }
 [data-look="shelf"] .sh-ach-prog.big { max-width: none; } [data-look="shelf"] .sh-ach-prog.big i { height: 8px; } [data-look="shelf"] .sh-ach-prog.big span { font-size: 14px; color: #fff; }
-/* video guides */
+/* Video guides. */
 [data-look="shelf"] .sh-vgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 4px 10px; }
 [data-look="shelf"] .sh-vrow { background: rgba(0,0,0,.18); margin: 0; }
 [data-look="shelf"] .sh-vrow:hover { background: rgba(103,193,245,.12); }
@@ -1359,7 +1376,7 @@ a.sp-count:hover span { color: #fff; } .sp-count b { color: #fff; font-weight: 3
 [data-look="shelf"] .sh-vlist { display: flex; flex-direction: column; gap: 3px; }
 [data-look="shelf"] .sh-vfoot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; }
 
-/* ---------- deadlines, forecast, calendar ---------- */
+/* ---------- deadlines, forecast and calendar ---------- */
 [data-look="shelf"] .sh-dlg { padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; max-height: 84vh; overflow-y: auto; }
 [data-look="shelf"] .sh-dlg h3 { margin: 0; color: #c6d4df; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
 [data-look="shelf"] .sh-dlg label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--t3); }
@@ -1470,7 +1487,7 @@ a.sp-count:hover span { color: #fff; } .sp-count b { color: #fff; font-weight: 3
 [data-look="shelf"] .sh-race-who label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; }
 [data-look="shelf"] .sh-ch-row .sh-av, [data-look="shelf"] .sh-race-r .sh-av { width: 32px; height: 32px; }
 
-/* Steam achievement sets on the game page */
+/* Achievement sets. */
 [data-look="shelf"] .sh-sets { margin: 12px 0 6px; border-top: 1px solid var(--line, rgba(255,255,255,.08)); padding-top: 10px; }
 [data-look="shelf"] .sh-sets-h { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; font-size: 12.5px; color: var(--t3); }
 [data-look="shelf"] .sh-sets-h b { color: #c6d4df; text-transform: uppercase; letter-spacing: .06em; font-size: 12px; }
@@ -1493,7 +1510,7 @@ a.sp-count:hover span { color: #fff; } .sp-count b { color: #fff; font-weight: 3
 [data-look="shelf"] .sh-flag.set svg { width: 12px; height: 12px; }
 [data-look="shelf"] .sh-flag.set { color: #a9c8de; background: rgba(102,192,244,.1); }
 
-/* Settings › Updates › Restore points */
+/* Restore points. */
 .sh-srow.c-restorePoints { flex-direction: column; align-items: stretch; gap: 10px; }
 .sh-srow.c-restorePoints .sh-sc { display: block; }
 .sh-rps { display: flex; flex-direction: column; }
@@ -1502,30 +1519,28 @@ a.sp-count:hover span { color: #fff; } .sp-count b { color: #fff; font-weight: 3
 .sh-rp em { font-style: normal; font-size: 12px; }
 .sh-rp-b { margin-top: 10px; }
 
-/* narrow windows (down to the 1040 px minimum): the top bar's right side must not run off screen
-   (found in the 0.1.3 stress test: "8 updates waiting" + streak + sync ended at 1117 px) */
+/* Narrow windows: keeps the top bar on screen. */
 @media (max-width: 1280px) {
-  .sh-dl span, .sh-dl .sh-pbar { display: none; }   /* the icon stays; its menu lists the downloads */
   .sh-tabs a, .sh-me { padding: 0 10px; font-size: 16px; }
   .sh-tabs a.on::after { left: 10px; right: 10px; }
   .sh-top-r { gap: 10px; }
-  .sh-session .n, .sh-session span:last-child { display: none; }   /* dot + timer; a click shows the game and unlocks */
+  .sh-session .n, .sh-session span:last-child { display: none; }   /* Only the dot and timer. */
   .sh-me { max-width: 150px; }
-  .sh-sync-run { min-width: 0; width: 150px; }   /* refresh progress: shorter, with ellipses */
+  .sh-sync-run { min-width: 0; width: 150px; }   /* A shorter refresh bar. */
   .sh-sync-run > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sh-me > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 }
-/* a tab strip that is a section header's only item starts at the left (Store: Top sellers / New & trending) */
+/* A lone tab strip starts at the left. */
 .sh-sec > header > .sh-tabs2:only-child { margin-left: 0; }
 .sh-spec[hidden] { display: none; }
-/* Connect page: what happened after pressing Connect (a wrong profile or key is explained here) */
+/* Connect page: the result of connecting. */
 .sh-connect .sh-cmsg { margin-top: 14px; font-size: 13px; color: var(--t2, #acb2b8); }
 .sh-connect .sh-cmsg.err { color: #ff7b6b; }
-/* Home banner: "Next up" sits on the hero art, which can be bright there */
+/* Home banner: "Next up" stays readable on bright art. */
 .sh-cont-next .sh-cont-k, .sh-cont-next .sh-cont-k em { text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.7); }
 [data-look="shelf"] .sh-connect .sh-connect-store { margin: 18px 0 0; } [data-look="shelf"] .sh-connect .sh-connect-store a { color: var(--blue-2); }
 
-/* ---------- library: Steam-style list tools, grouping and cover size ---------- */
+/* ---------- library: list tools, grouping and cover size ---------- */
 .sh-sidetools { display: flex; align-items: center; gap: 2px; margin: 2px 8px 2px; }
 .sh-showbtn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; background: none; border: 0; cursor: pointer;
   color: var(--t3); font: inherit; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; text-align: left; }
@@ -1554,3 +1569,27 @@ a.sp-count:hover span { color: #fff; } .sp-count b { color: #fff; font-weight: 3
 .sh-covsize { display: flex; align-items: center; gap: 6px; color: var(--t3); }
 .sh-covsize svg { width: 14px; height: 14px; }
 .sh-covsize input { width: 90px; accent-color: var(--blue-2); }
+
+/* Game properties (right-click › Properties…), laid out like Steam's. */
+[data-look="shelf"] .sh-props-ov .pc-ov-box { width: min(720px, 94vw); padding: 0; }
+.sh-props { display: flex; min-height: 360px; max-height: 78vh; }
+.sh-props nav { width: 170px; flex: none; background: var(--side); padding: 14px 0; display: flex; flex-direction: column; }
+.sh-props nav button { text-align: left; background: none; border: 0; color: var(--t2); padding: 8px 18px; font-size: 13.5px; cursor: pointer; }
+.sh-props nav button:hover { color: #fff; background: rgba(255,255,255,.05); }
+.sh-props nav button.on { color: #fff; background: var(--row-on); }
+.sh-props-b { flex: 1; min-width: 0; padding: 18px 22px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+.sh-props-b h3 { margin: 0; color: #fff; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-props-b h4 { margin: 6px 0 0; color: #c6d4df; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+#ppBody { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+.sh-props-ck { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.sh-props-ck input { margin-top: 3px; accent-color: var(--blue); }
+.sh-props-ck span, .sh-props-f { display: flex; flex-direction: column; gap: 2px; }
+.sh-props-ck b, .sh-props-f b, .sh-props-row b { font-weight: 400; color: var(--t1); }
+.sh-props-ck em, .sh-props-f em { font-style: normal; font-size: 12px; color: var(--t3); }
+.sh-props-f span { display: flex; align-items: center; gap: 8px; color: var(--t2); font-size: 13px; }
+.sh-props-f input { width: 110px; }
+.sh-props-row { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.sh-props-row span { color: var(--t2); display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sh-props-row em { font-style: normal; font-size: 11px; color: var(--gold); margin-left: 4px; }
+.sh-props-path { font-family: Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; text-align: right; }
+.sh-props-acts { display: flex; gap: 8px; flex-wrap: wrap; }

@@ -1,19 +1,19 @@
 name: Feature request
-description: An idea for something Popped could do.
+description: An idea for something Popped could or should do.
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Check [the roadmap](https://github.com/Dorithors/Popped/blob/main/ROADMAP.md) first: it may already be planned.
-        Popped only uses services whose terms allow it, and never handles payments, passwords or account changes.
+        Check [the roadmap](https://github.com/Dorithors/Popped/blob/main/ROADMAP.md) first. Great minds often think alike ;)
+        Popped only can use services and API's where this is allowed, make sure this is the case. Popped will never support payments inside the app, logging in into the app or updating account settings from steam inside Popped.
 
   - type: textarea
     id: problem
     attributes:
-      label: What would you like to do?
-      description: What you're trying to do and what gets in the way today.
-      placeholder: I'd like to see which achievements are missable before I start a game.
+      label: What would you like Popped to do?
+      description: What you would like to see but currently isn't possible.
+      placeholder: I want to change the colour of Popped.
     validations:
       required: true
 
@@ -21,14 +21,14 @@ body:
     id: idea
     attributes:
       label: How could Popped help?
-      description: How you imagine it working. Sketches or screenshots of something similar are welcome.
+      description: How you imagine this being possible. Image(s) or sketches are always welcome.
     validations:
       required: true
 
   - type: dropdown
     id: area
     attributes:
-      label: Which part of Popped?
+      label: Where in Popped would this fit in?
       options:
         - Achievement popups
         - In-game companion

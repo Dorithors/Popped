@@ -1,231 +1,315 @@
-"""100% forecast, deadlines and the calendar's game events.
+"""100% forecast, deadlines and in-game events.
 
-Forecast: when you'll finish each game (and your whole started backlog) at the pace you actually play.
-  Pace per game = hours per week over the last ~4 weeks, from daily playtime snapshots
-  (data/playtime_log.json, written after each refresh). Until there are 10+ days of snapshots, Steam's own
-  "played in the last 2 weeks" is used. Time left = your own 100% time minus progress
-  (there's no outside source for times). Games without a time use your recent unlocks instead.
-Deadlines: user.deadlines, your own dates for a game or one achievement, with a reminder (alerts.py).
-Events: Steam's public event calendar for your games (store.steampowered.com/events, no key); only
-  "in-game event" entries with an end date (Warframe operations, seasonal events, ...).
+Forecast: when you'll finish each game at the pace you play, from daily playtime snapshots.
+Deadlines: your own dates for a game or achievement.
+Events: in-game events from Steam's event calendar.
 """
+
 from __future__ import annotations
 
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 
 import backend
+import feeds
+import sessions
 
-F_PLAYLOG = backend.DATA / "playtime_log.json"
+PLAYLOG_FILE = backend.DATA / "playtime_log.json"
 KEEP_DAYS = 120
 WINDOW_DAYS = 28
-EVENT_TYPE_INGAME = 35   # Steam event type "In-game event"
+WINDOW_WEEKS = WINDOW_DAYS / 7
+DAY, WEEK = 86400, 7 * 86400
+EVENT_TYPE_INGAME = 35  # Steam's "In-game event" type.
 
 
-# --------------------------------------------------------------------------- #
-# playtime snapshots
-# --------------------------------------------------------------------------- #
 def record(b) -> None:
-    """Today's playtime per recently played game (one snapshot per day, newest wins)."""
-    log = backend.load_json(F_PLAYLOG, {"days": {}})
+    """Today's playtime per recently played game."""
+    log = backend.load_json(PLAYLOG_FILE, {"days": {}})
     days = log.setdefault("days", {})
-    cutoff = time.time() - 90 * 86400
-    snap = {str(g["appid"]): g["playtime_h"] for g in b.lib.get("owned", []) if (g.get("last_played") or 0) >= cutoff}
-    if not snap:
+    cutoff = time.time() - 90 * DAY
+    snapshot = {
+        str(g["appid"]): g["playtime_h"]
+        for g in b.lib.get("owned", [])
+        if (g.get("last_played") or 0) >= cutoff
+    }
+    if not snapshot:
         return
-    days[date.today().isoformat()] = snap
+    days[date.today().isoformat()] = snapshot
     oldest = (date.today() - timedelta(days=KEEP_DAYS)).isoformat()
-    log["days"] = {d: v for d, v in sorted(days.items()) if d >= oldest}
-    backend.save_json(F_PLAYLOG, log)
+    log["days"] = {day: hours for day, hours in sorted(days.items()) if day >= oldest}
+    backend.save_json(PLAYLOG_FILE, log)
 
 
-def _rates(b) -> tuple[dict, str]:
-    """{appid: hours per week} and what they're based on."""
-    log = backend.load_json(F_PLAYLOG, {"days": {}}).get("days", {})
+def rates(b) -> tuple[dict, str]:
+    """{appid: hours per week} and what it's based on."""
+    log = backend.load_json(PLAYLOG_FILE, {"days": {}}).get("days", {})
     today = date.today()
-    now = {g["appid"]: g["playtime_h"] for g in b.lib.get("owned", [])}
-    old_days = [d for d in sorted(log) if (today - date.fromisoformat(d)).days >= 10]
+    owned = b.lib.get("owned", [])
+
+    def age(day: str) -> int:
+        return (today - date.fromisoformat(day)).days
+
+    old_days = [day for day in sorted(log) if age(day) >= 10]
     if old_days:
-        # the snapshot closest to WINDOW_DAYS ago (but at least 10 days back)
-        base_day = min(old_days, key=lambda d: abs((today - date.fromisoformat(d)).days - WINDOW_DAYS))
-        span_w = (today - date.fromisoformat(base_day)).days / 7
-        base = log[base_day]
-        rates = {}
-        later = [log[d] for d in sorted(log) if d > base_day]
-        for appid, h in now.items():
-            old = base.get(str(appid))
-            if old is None:
-                # not in the old snapshot (unplayed for 90 days before it): count from its first later snapshot
-                old = next((snap[str(appid)] for snap in later if str(appid) in snap), h)
-            if h > old:
-                rates[appid] = round((h - old) / span_w, 2)
-        return rates, f"the last {round(span_w * 7)} days"
-    rates = {g["appid"]: round(g.get("pt2w", 0) / 2, 2) for g in b.lib.get("owned", []) if g.get("pt2w")}
-    if rates or any("pt2w" in g for g in b.lib.get("owned", [])):
-        return rates, "Steam's last 2 weeks"
-    # library from before Popped kept Steam's 2-week numbers: Popped's own play session log
-    import sessions
-    since = time.time() - WINDOW_DAYS * 86400
-    mins: dict[int, float] = {}
-    for s in sessions._finished():
-        if s["end"] > since:
-            mins[s["appid"]] = mins.get(s["appid"], 0) + (s["end"] - max(s["start"], since)) / 60
-    return {a: round(m / 60 / (WINDOW_DAYS / 7), 2) for a, m in mins.items() if m >= 1}, "Popped's play sessions"
+        # The snapshot closest to WINDOW_DAYS ago, at least 10 days back.
+        base_day = min(old_days, key=lambda day: abs(age(day) - WINDOW_DAYS))
+        weeks = age(base_day) / 7
+        later = [log[day] for day in sorted(log) if day > base_day]
+        out = {}
+        for game in owned:
+            appid, hours = game["appid"], game["playtime_h"]
+            before = log[base_day].get(str(appid))
+            if before is None:  # Not in the old snapshot: count from its first later one.
+                before = next((snap[str(appid)] for snap in later if str(appid) in snap), hours)
+            if hours > before:
+                out[appid] = round((hours - before) / weeks, 2)
+        return out, f"the last {round(weeks * 7)} days"
+
+    out = {g["appid"]: round(g["pt2w"] / 2, 2) for g in owned if g.get("pt2w")}
+    if out or any("pt2w" in g for g in owned):
+        return out, "Steam's last 2 weeks"
+
+    # No Steam 2-week numbers: use Popped's own play sessions.
+    since = time.time() - WINDOW_DAYS * DAY
+    minutes: dict[int, float] = {}
+    for session in sessions.finished():
+        if session["end"] > since:
+            played = (session["end"] - max(session["start"], since)) / 60
+            minutes[session["appid"]] = minutes.get(session["appid"], 0) + played
+    out = {appid: round(m / 60 / WINDOW_WEEKS, 2) for appid, m in minutes.items() if m >= 1}
+    return out, "Popped's play sessions"
 
 
-# --------------------------------------------------------------------------- #
-# forecast
-# --------------------------------------------------------------------------- #
-def _unlock_rate(g: dict) -> float:
+def unlock_rate(game: dict) -> float:
     """Achievements per week in this game over the last 4 weeks."""
-    since = time.time() - WINDOW_DAYS * 86400
-    return sum(1 for a in g.get("achievements", []) if a.get("achieved") and (a.get("t") or 0) >= since) / (WINDOW_DAYS / 7)
+    since = time.time() - WINDOW_DAYS * DAY
+    recent = [
+        a for a in game.get("achievements", []) if a.get("achieved") and (a.get("t") or 0) >= since
+    ]
+    return len(recent) / WINDOW_WEEKS
 
 
-def game(b, s: dict, rates: dict | None = None, basis: str = "", overall: float | None = None) -> dict | None:
-    """Forecast for one game summary. None when it's done."""
-    if s.get("done"):
+def game(
+    b, summary: dict, game_rates: dict | None = None, basis: str = "", overall: float | None = None
+) -> dict | None:
+    """Forecast for one game. None when it's done."""
+    if summary.get("done"):
         return None
-    if rates is None:
-        rates, basis = _rates(b)
+    if game_rates is None:
+        game_rates, basis = rates(b)
     if overall is None:
-        overall = sum(rates.values())
-    rate = rates.get(s["appid"], 0.0)
-    est = s.get("est_left_h")
-    out = {"appid": s["appid"], "rate_h": rate, "basis": basis, "est_left_h": est, "date": None, "weeks": None,
-           "how": "", "focus_date": None}
+        overall = sum(game_rates.values())
+    rate = game_rates.get(summary["appid"], 0.0)
+    hours_left = summary.get("est_left_h")
+    out = {
+        "appid": summary["appid"],
+        "rate_h": rate,
+        "basis": basis,
+        "est_left_h": hours_left,
+        "date": None,
+        "weeks": None,
+        "how": "",
+        "focus_date": None,
+    }
     now = time.time()
-    if est is not None:
+    if hours_left is not None:
         if rate >= 0.1:
-            w = est / rate
-            out.update(weeks=round(w, 1), date=now + w * 7 * 86400, how="hours")
-        if overall >= 0.1:   # if this were the only game you played
-            out["focus_date"] = now + est / overall * 7 * 86400
+            weeks = hours_left / rate
+            out.update(weeks=round(weeks, 1), date=now + weeks * WEEK, how="hours")
+        if overall >= 0.1:  # If this were the only game you played.
+            out["focus_date"] = now + hours_left / overall * WEEK
         return out
-    g = b._games_by_id.get(s["appid"]) or {}
-    ur = _unlock_rate(g)
-    if ur > 0:
-        w = s["left"] / ur
-        out.update(weeks=round(w, 1), date=now + w * 7 * 86400, how="unlocks", unlocks_w=round(ur, 1))
+    per_week = unlock_rate(b._games_by_id.get(summary["appid"]) or {})
+    if per_week > 0:
+        weeks = summary["left"] / per_week
+        out.update(
+            weeks=round(weeks, 1),
+            date=now + weeks * WEEK,
+            how="unlocks",
+            unlocks_w=round(per_week, 1),
+        )
     return out
 
 
 def overview(b) -> dict:
-    """Every started, unfinished, visible game with a forecast, plus the whole backlog."""
-    rates, basis = _rates(b)
-    overall = round(sum(rates.values()), 1)
+    """Every started game with a forecast, plus the whole backlog."""
+    game_rates, basis = rates(b)
+    overall = round(sum(game_rates.values()), 1)
     pace = b.pace_factor()["factor"]
-    games, total_h, unknown = [], 0.0, 0
+    games, hours_left, unknown = [], 0.0, 0
     for g in b.lib.get("games", []):
-        s = b.summary(g, pace)
-        if s["done"] or not s["unlocked"] or not b.visible(s):
+        summary = b.summary(g, pace)
+        if summary["done"] or not summary["unlocked"] or not b.visible(summary):
             continue
-        f = game(b, s, rates, basis, overall)
-        if s["est_left_h"] is None:
+        if summary["est_left_h"] is None:
             unknown += 1
         else:
-            total_h += s["est_left_h"]
-        games.append({**f, "name": s["name"], "icon": s["icon"], "pct": s["pct"], "unlocked": s["unlocked"],
-                      "total_ach": s["total_ach"], "tracked": s["tracked"], "last_played": s["last_played"]})
-    games.sort(key=lambda x: (x["date"] is None, x["date"] or 0, -(x["last_played"] or 0)))
-    backlog_date = time.time() + total_h / overall * 7 * 86400 if overall >= 0.1 and total_h else None
-    return {"games": games, "weekly_h": overall, "basis": basis, "backlog": {"hours": round(total_h, 1), "games": len(games),
-            "unknown": unknown, "date": backlog_date}, "rates": {str(k): v for k, v in rates.items() if v}}
+            hours_left += summary["est_left_h"]
+        keep = ("name", "icon", "pct", "unlocked", "total_ach", "tracked", "last_played")
+        games.append(
+            {
+                **(game(b, summary, game_rates, basis, overall) or {}),
+                **{k: summary[k] for k in keep},
+            }
+        )
+    games.sort(key=lambda g: (g["date"] is None, g["date"] or 0, -(g["last_played"] or 0)))
+    backlog_date = (
+        time.time() + hours_left / overall * WEEK if overall >= 0.1 and hours_left else None
+    )
+    return {
+        "games": games,
+        "weekly_h": overall,
+        "basis": basis,
+        "backlog": {
+            "hours": round(hours_left, 1),
+            "games": len(games),
+            "unknown": unknown,
+            "date": backlog_date,
+        },
+        "rates": {str(appid): rate for appid, rate in game_rates.items() if rate},
+    }
 
 
-# --------------------------------------------------------------------------- #
-# deadlines
-# --------------------------------------------------------------------------- #
-def clean_deadline(d: dict) -> dict:
-    d = dict(d or {})
+def clean_deadline(deadline: dict) -> dict:
+    deadline = dict(deadline or {})
     try:
-        day = date.fromisoformat(str(d.get("date", ""))[:10]).isoformat()
+        day = date.fromisoformat(str(deadline.get("date", ""))[:10]).isoformat()
     except ValueError:
         raise ValueError("Pick a date.")
-    out = {"id": str(d.get("id") or f"d{int(time.time() * 1000)}"), "date": day,
-           "appid": int(d["appid"]) if str(d.get("appid") or "").isdigit() else None,
-           "api": str(d.get("api") or "")[:200] or None, "title": str(d.get("title") or "").strip()[:120],
-           "note": str(d.get("note") or "").strip()[:500], "remind": max(0, min(30, int(d.get("remind") if d.get("remind") is not None else 1))),
-           "done": bool(d.get("done"))}
+    remind = int(deadline["remind"]) if deadline.get("remind") is not None else 1
+    out = {
+        "id": str(deadline.get("id") or f"d{int(time.time() * 1000)}"),
+        "date": day,
+        "appid": int(deadline["appid"]) if str(deadline.get("appid") or "").isdigit() else None,
+        "api": str(deadline.get("api") or "")[:200] or None,
+        "title": str(deadline.get("title") or "").strip()[:120],
+        "note": str(deadline.get("note") or "").strip()[:500],
+        "remind": max(0, min(30, remind)),
+        "done": bool(deadline.get("done")),
+    }
     if not out["title"] and not out["appid"]:
         raise ValueError("Give it a name or pick a game.")
     return out
 
 
 def deadlines(b) -> list[dict]:
-    """Your deadlines with game/achievement names and whether the goal is already met."""
+    """Your deadlines, with names and whether they're met."""
     out = []
-    for d in b.user.get("deadlines", []):
-        g = b._games_by_id.get(d.get("appid") or 0) or {}
-        a = next((x for x in g.get("achievements", []) if x["api"] == d.get("api")), None) if d.get("api") else None
-        met = bool(a["achieved"]) if a else (bool(g) and not d.get("api") and all(x["achieved"] for x in g.get("achievements", [])))
-        out.append({**d, "game": g.get("name") or (b.store.get(str(d.get("appid"))) or {}).get("name", "") if d.get("appid") else "",
-                    "ach": a["name"] if a else "", "ach_icon": (a.get("icon") if a and a["achieved"] else (a or {}).get("icongray") or (a or {}).get("icon", "")) if a else "",
-                    "met": met, "icon": g.get("icon", "")})
+    for deadline in b.user.get("deadlines", []):
+        appid, api = deadline.get("appid"), deadline.get("api")
+        game = b._games_by_id.get(appid or 0) or {}
+        achievements = game.get("achievements", [])
+        ach = next((a for a in achievements if a["api"] == api), None) if api else None
+        if ach:
+            met = bool(ach["achieved"])
+            icon = (
+                ach.get("icon") if ach["achieved"] else ach.get("icongray") or ach.get("icon", "")
+            )
+        else:
+            met = bool(game) and not api and all(a["achieved"] for a in achievements)
+            icon = ""
+        name = (
+            (game.get("name") or (b.store.get(str(appid)) or {}).get("name", "")) if appid else ""
+        )
+        out.append(
+            {
+                **deadline,
+                "game": name,
+                "ach": ach["name"] if ach else "",
+                "ach_icon": icon,
+                "met": met,
+                "icon": game.get("icon", ""),
+            }
+        )
     return sorted(out, key=lambda d: d["date"])
 
 
-# --------------------------------------------------------------------------- #
-# game events (Steam's event calendar)
-# --------------------------------------------------------------------------- #
-def _events_for(appid: int, name: str) -> list[dict]:
-    import feeds
+def game_events(appid: int, name: str) -> list[dict]:
+    """In-game events from Steam's event calendar, cached."""
 
     def build():
-        d = feeds.get_json("https://store.steampowered.com/events/ajaxgetpartnereventspageable/",
-                           {"clan_accountid": 0, "appid": appid, "offset": 0, "count": 40, "l": "english"}) or {}
-        out = []
-        for e in d.get("events") or []:
-            st, en = int(e.get("rtime32_start_time") or 0), int(e.get("rtime32_end_time") or 0)
-            if e.get("event_type") != EVENT_TYPE_INGAME or en - st < 3600:
+        found = (
+            feeds.get_json(
+                "https://store.steampowered.com/events/ajaxgetpartnereventspageable/",
+                {"clan_accountid": 0, "appid": appid, "offset": 0, "count": 40, "l": "english"},
+            )
+            or {}
+        )
+        items = []
+        for event in found.get("events") or []:
+            start = int(event.get("rtime32_start_time") or 0)
+            end = int(event.get("rtime32_end_time") or 0)
+            if event.get("event_type") != EVENT_TYPE_INGAME or end - start < 3600:
                 continue
-            gid = str((e.get("announcement_body") or {}).get("gid") or e.get("gid") or "")
-            out.append({"appid": appid, "game": name, "title": feeds.plain(e.get("event_name", ""), 120), "start": st, "end": en,
-                        "url": f"https://store.steampowered.com/news/app/{appid}/view/{gid}" if gid.isdigit() else f"https://store.steampowered.com/news/app/{appid}"})
-        return {"items": out}
+            post = str((event.get("announcement_body") or {}).get("gid") or event.get("gid") or "")
+            url = f"https://store.steampowered.com/news/app/{appid}"
+            items.append(
+                {
+                    "appid": appid,
+                    "game": name,
+                    "title": feeds.plain(event.get("event_name", ""), 120),
+                    "start": start,
+                    "end": end,
+                    "url": f"{url}/view/{post}" if post.isdigit() else url,
+                }
+            )
+        return {"items": items}
+
     return feeds.cached(f"events:{appid}", "events", build).get("items") or []
 
 
 def event_games(b, limit: int = 40) -> list[tuple[int, str]]:
-    """Whose events to show: tracked games, games with a deadline, then started games played in the last 60 days."""
+    """Tracked games, games with a deadline, then started games played in the last 60 days."""
     pace = b.pace_factor()["factor"]
     picked: dict[int, str] = {}
-    for a in b.user.get("tracked", []):
-        if a in b._games_by_id:
-            picked[a] = b._games_by_id[a]["name"]
-    for d in b.user.get("deadlines", []):
-        if d.get("appid") and not d.get("done"):
-            picked.setdefault(d["appid"], (b._games_by_id.get(d["appid"]) or {}).get("name", ""))
-    cutoff = time.time() - 60 * 86400
-    recent = sorted((g for g in b.lib.get("games", []) if (g.get("last_played") or 0) >= cutoff), key=lambda g: -(g.get("last_played") or 0))
-    for g in recent:
+    for appid in b.user.get("tracked", []):
+        if appid in b._games_by_id:
+            picked[appid] = b._games_by_id[appid]["name"]
+    for deadline in b.user.get("deadlines", []):
+        appid = deadline.get("appid")
+        if appid and not deadline.get("done"):
+            picked.setdefault(appid, (b._games_by_id.get(appid) or {}).get("name", ""))
+    cutoff = time.time() - 60 * DAY
+    recent = sorted(
+        (g for g in b.lib.get("games", []) if (g.get("last_played") or 0) >= cutoff),
+        key=lambda g: -(g.get("last_played") or 0),
+    )
+    for game in recent:
         if len(picked) >= limit:
             break
-        s = b.summary(g, pace)
-        if not s["done"] and b.visible(s):
-            picked.setdefault(g["appid"], g["name"])
+        summary = b.summary(game, pace)
+        if not summary["done"] and b.visible(summary):
+            picked.setdefault(game["appid"], game["name"])
     return list(picked.items())[:limit]
 
 
 def events(b) -> list[dict]:
-    """In-game events (running or upcoming, or ended in the last 45 days) for your games."""
-    from concurrent.futures import ThreadPoolExecutor
-    games = event_games(b)
+    """In-game events for your games."""
     with ThreadPoolExecutor(max_workers=8) as pool:
-        lists = list(pool.map(lambda x: _events_for(*x), games))
-    since = time.time() - 45 * 86400
+        lists = list(pool.map(lambda picked: game_events(*picked), event_games(b)))
+    since = time.time() - 45 * DAY
     seasonal = seasonal_left(b)
-    out = [{**e, "seasonal": seasonal.get(e["appid"], 0)} for lst in lists for e in lst if e["end"] >= since]
-    return sorted(out, key=lambda e: e["start"])
+    found = [
+        {**e, "seasonal": seasonal.get(e["appid"], 0)}
+        for items in lists
+        for e in items
+        if e["end"] >= since
+    ]
+    return sorted(found, key=lambda e: e["start"])
 
 
 def seasonal_left(b) -> dict[int, int]:
-    """Locked achievements flagged as seasonal / event-only, per game."""
+    """Locked seasonal achievements per game."""
     out = {}
-    for g in b.lib.get("games", []):
-        n = sum(1 for a in g.get("achievements", []) if not a.get("achieved") and "seasonal" in (a.get("flags") or []))
-        if n:
-            out[g["appid"]] = n
+    for game in b.lib.get("games", []):
+        locked = [
+            a
+            for a in game.get("achievements", [])
+            if not a.get("achieved") and "seasonal" in (a.get("flags") or [])
+        ]
+        if locked:
+            out[game["appid"]] = len(locked)
     return out
 
 

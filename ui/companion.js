@@ -1,6 +1,5 @@
-/* Popped in-game companion: Map / Checklist / Guides / Notes for the game you're playing.
- * Runs in its own window (second monitor) or as the overlay panel over the game; same page both ways.
- * Uses the shared core (window.Popped) for data, art and the guide reader; no look is loaded. */
+/* In-game companion: Map, Checklist, Guides and Notes for the game you're playing.
+ * Runs in its own window or as a panel over the game. */
 "use strict";
 (function () {
 const P = window.Popped, api = P.api, $ = P.$, $$ = P.$$, esc = P.esc;
@@ -69,7 +68,7 @@ async function poll() {
   try {
     const s = await api.companion_state(st.pinned ? st.appid : null);
     const req = s.req || [0, 0], newReq = lastReq != null && req[0] !== lastReq;
-    const newGame = lastRun != null && s.running && s.running !== lastRun;   // a game just started: follow it again
+    const newGame = lastRun != null && s.running && s.running !== lastRun;   // A game just started, follow it.
     lastReq = req[0]; lastRun = s.running || 0;
     if (newReq && req[1]) { await load(req[1], true); fillPicker(); }
     else if (newGame && s.running !== st.appid) { await load(s.running, false); fillPicker(); }
@@ -77,7 +76,7 @@ async function poll() {
     else {
       st.game = s.game || st.game;
       const n = s.session?.events?.length ?? -1;
-      const pv = s.prog_v || 0;   // Steam rewrote your stats (a counter moved) or something popped: refresh the checklist
+      const pv = s.prog_v || 0;   // Your stats changed, refresh the checklist.
       if (st.appid && ((n !== lastUnlocks && n > 0) || (lastProg != null && pv !== lastProg))) {
         st.g = await api.game(st.appid).catch(() => st.g);
         if (st.tab === "check") draw();
@@ -85,7 +84,7 @@ async function poll() {
       lastUnlocks = n; lastProg = pv;
       head(s);
     }
-  } catch (e) { /* app restarting */ }
+  } catch (e) { /* Popped is restarting. */ }
   setTimeout(poll, 3000);
 }
 
@@ -93,19 +92,16 @@ async function poll() {
 function draw() {
   $$("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === st.tab));
   const body = $("#cpBody");
-  if (!st.appid) { body.innerHTML = `<div class="cp-empty">No game is running. Start one in Steam, or pick a game above.</div>`; return; }
+  if (!st.appid) { body.innerHTML = `<div class="cp-empty">No game is running. Start one in Steam or pick a game above.</div>`; return; }
   ({ map: drawMap, check: drawCheck, guides: drawGuides, notes: drawNotes })[st.tab](body);
 }
 
-/* Map Genie's own "Embed Map" button gives every map page an embed address (?embed=light) for use on
-   other sites, so a saved Map Genie map is shown here through that, unchanged (ads and all). Every other
-   map site (IGN included) opens in your browser. */
+/* Map Genie maps are shown with their own embed. Every other map site opens in your browser. */
 function embedUrl(url) {
   try {
     const u = new URL(url);
     if (u.protocol !== "https:") return "";
-    /* mapgenie.io: only /<game>/maps/<map> pages (the older root pages like /gta5 refuse framing);
-       rdr2map.com is Map Genie's own RDR2 site with the same "Embed Map" button */
+    /* Only /<game>/maps/<map> pages, and rdr2map.com (Map Genie's RDR2 site). */
     const mg = /^(www\.)?mapgenie\.io$/.test(u.hostname) && /\/maps\/[^/]+/.test(u.pathname);
     if (!mg && !/^(www\.)?rdr2map\.com$/.test(u.hostname)) return "";
     u.searchParams.set("embed", "light");
@@ -113,12 +109,12 @@ function embedUrl(url) {
   } catch { return ""; }
 }
 
-/* Map: a saved Map Genie map inside the companion, your own pin map, and links to map sites */
+/* Map: a saved Map Genie map, your own pin map and links to map sites. */
 async function drawMap(body) {
   body.innerHTML = `<div class="cp-dim">Loading…</div>`;
   const r = await api.find_maps(st.appid).catch(() => ({ links: [], name: "" }));
   if (!body.isConnected || st.tab !== "map") return;
-  const saved = r.chosen?.url ? r.chosen : null;   // older copies saved Map Genie / IGN picks the same way
+  const saved = r.chosen?.url ? r.chosen : null;
   const emb = saved ? embedUrl(saved.url) : "";
   const view = emb && r.pinmap ? (localStorage.getItem("cp.mapview." + st.appid) || "embed") : emb ? "embed" : "pins";
   const links = `<div class="cp-maplinks">
@@ -134,31 +130,31 @@ async function drawMap(body) {
     body.innerHTML = `${links}<div class="cp-pinmap" id="cpPinmap"></div>`;
     drawPinMap($("#cpPinmap"), r.pinmap);
   } else {
-    body.innerHTML = `${links}<div class="cp-empty">${saved ? `Your map for ${esc(r.name || "this game")} opens in your browser.<br>${notEmbedWhy(saved.url)}` : `Save a Map Genie map and it shows right here. Maps from other sites open in your browser.`}<br><br>
-      <button class="cp-btn" id="cpMakeMap">${I.pin}Make your own map</button><p class="cp-dim">Or pick a map image (a screenshot or a map you saved), place pins and link them to achievements.</p></div>`;
+    body.innerHTML = `${links}<div class="cp-empty">${saved ? `Your map for ${esc(r.name || "this game")} opens in your browser.<br>${notEmbedWhy(saved.url)}` : `Save a Map Genie map to show it here. Maps from other sites open in your browser.`}<br><br>
+      <button class="cp-btn" id="cpMakeMap">${I.pin}Make your own map</button><p class="cp-dim">Pick a map image, place pins and link them to achievements.</p></div>`;
     $("#cpMakeMap").onclick = () => pickImage(() => drawMap(body));
   }
   body.querySelectorAll("[data-mv]").forEach(btn => btn.onclick = () => { localStorage.setItem("cp.mapview." + st.appid, btn.dataset.mv); drawMap(body); });
   $("#cpMapEdit").onclick = () => editMapLink(saved, () => drawMap(body));
 }
 
-/* why a saved link can't show here: only Map Genie offers an embed for its maps */
+/* Why a saved link can't show here. */
 function notEmbedWhy(url) {
   let host = "";
-  try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { /* not a URL */ }
-  if (host === "mapgenie.io") return `<span class="cp-dim">To show it here, open one of the game's maps on Map Genie and save that address (it has /maps/ in it).</span>`;
-  return `<span class="cp-dim">Only Map Genie maps can show inside the companion: they offer an embed${host ? `, ${esc(host)} doesn't` : ""}. Use Change link to save a Map Genie map instead.</span>`;
+  try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { /* Not a URL. */ }
+  if (host === "mapgenie.io") return `<span class="cp-dim">To show it here, open one of the game's maps on Map Genie and save that link (it has /maps/ in it).</span>`;
+  return `<span class="cp-dim">Only Map Genie maps can show in the companion. Use Change link to save a Map Genie map instead.</span>`;
 }
 
 function editMapLink(saved, done) {
-  const ov = P.overlay(`<div class="cp-pinedit"><h3>Map link</h3><p class="cp-dim">Paste the address of the map you use. A Map Genie map shows right here in the companion; other sites open in your browser.</p>
+  const ov = P.overlay(`<div class="cp-pinedit"><h3>Map link</h3><p class="cp-dim">Paste the link of the map you use. Map Genie maps show in the companion, other sites open in your browser.</p>
     <label>Address<input class="cp-input" id="mlU" placeholder="https://…" value="${esc(saved?.url || "")}" spellcheck="false"></label>
     <label>Name<input class="cp-input" id="mlN" placeholder="Map" value="${esc(saved?.title || "")}"></label>
     <div class="cp-acts">${saved ? `<button class="cp-link" id="mlDel">Remove link</button>` : ""}<span></span><button class="cp-btn" id="mlOk">Save</button></div></div>`, "cp-ov");
   if (saved) $("#mlDel", ov).onclick = async () => { await api.set_map(st.appid, null); P.closeOverlay(); done(); };
   $("#mlOk", ov).onclick = async () => {
     const url = $("#mlU", ov).value.trim();
-    if (!/^https:\/\/[^\s/]+\.\S+$/.test(url)) { P.toast("Paste an address that starts with https://"); return; }
+    if (!/^https:\/\/[^\s/]+\.\S+$/.test(url)) { P.toast("Paste a link that starts with https://"); return; }
     let title = $("#mlN", ov).value.trim();
     if (!title) try { title = new URL(url).hostname.replace(/^www\./, ""); } catch { title = "Map"; }
     await api.set_map(st.appid, { source: "link", url, title });
@@ -177,7 +173,7 @@ function pickImage(done) {
   };
   inp.click();
 }
-/* your own map: zoom (wheel), pan (drag), add pins (Add pin, then click), click a pin to tick it, right-click to edit */
+/* Your own map: wheel to zoom, drag to move, click a pin to tick it, right-click to edit. */
 async function drawPinMap(el, pm) {
   if (!pm) {
     el.innerHTML = `<div class="cp-empty">No map image yet.<br><br><button class="cp-btn" id="cpImg">${I.pin}Pick a map image</button></div>`;
@@ -202,7 +198,7 @@ async function drawPinMap(el, pm) {
   const editPin = (i, isNew) => {
     const m = markers[i];
     const ov = P.overlay(`<div class="cp-pinedit"><h3>${isNew ? "New pin" : "Pin"}</h3>
-      <label>Label<input class="cp-input" id="peL" value="${esc(m.label || "")}" placeholder="Grub behind the waterfall"></label>
+      <label>Label<input class="cp-input" id="peL" value="${esc(m.label || "")}" placeholder="[PIN NAME]"></label>
       <label>Achievement<select class="cp-input" id="peA"><option value="">None</option>${(st.g?.achievements || []).map(a => `<option value="${esc(a.api)}" ${a.api === m.api ? "selected" : ""}>${esc(a.name)}${a.achieved ? " (unlocked)" : ""}</option>`).join("")}</select></label>
       <div class="cp-acts"><button class="cp-link" id="peDel">Delete pin</button><span></span><button class="cp-btn" id="peOk">Save</button></div></div>`, "cp-ov");
     $("#peOk", ov).onclick = () => { m.label = $("#peL", ov).value.trim(); m.api = $("#peA", ov).value; P.closeOverlay(); pins(); save(); };
@@ -231,10 +227,10 @@ async function drawPinMap(el, pm) {
   pins(); apply();
 }
 
-/* Checklist: your hunt plan, ticking off live; session goal first */
+/* Checklist: the session goal, then your hunt plan. */
 function drawCheck(body) {
   const g = st.g;
-  if (!g) { body.innerHTML = `<div class="cp-empty">Popped has no achievement data for this game.</div>`; return; }
+  if (!g) { body.innerHTML = `<div class="cp-empty">This game has no achievements.</div>`; return; }
   const by = Object.fromEntries(g.achievements.map(a => [a.api, a]));
   const got = new Set([...(st.session?.events || []).map(e => e.api), ...g.achievements.filter(a => a.achieved).map(a => a.api)]);
   const goal = (st.session?.goal || []).map(x => x.api).length ? st.session.goal.map(x => x.api) : (g.session_goal || []);
@@ -248,10 +244,10 @@ function drawCheck(body) {
     <section class="cp-sec"><h3>${(g.plan || []).length ? "Your hunt plan" : "Hunt plan (auto order)"} <span>${order.length - left.length} of ${order.length} done</span></h3>
       ${left.slice(0, 40).map((a, i) => row(a, i)).join("") || `<div class="cp-empty">Everything's unlocked.</div>`}
       ${left.length > 40 ? `<div class="cp-dim">and ${left.length - 40} more</div>` : ""}
-      ${(g.skipped_left || 0) + (g.set_skipped_left || 0) ? `<div class="cp-dim">Not hunting ${[g.skipped_left ? P.plural(g.skipped_left, "online achievement") : "", g.set_skipped_left ? `${g.set_skipped_left} in sets you skip` : ""].filter(Boolean).join(" and ")} (change it on the game's page in Popped)</div>` : ""}</section>`;
+      ${(g.skipped_left || 0) + (g.set_skipped_left || 0) ? `<div class="cp-dim">Not hunting ${[g.skipped_left ? P.plural(g.skipped_left, "online achievement") : "", g.set_skipped_left ? `${g.set_skipped_left} in sets you skip` : ""].filter(Boolean).join(" and ")}. You can change this on the game's page.</div>` : ""}</section>`;
 }
 
-/* Guides: Steam guides and threads, read right here */
+/* Guides: Steam guides and threads. */
 async function drawGuides(body) {
   if (st.reader) return drawReader(body, st.reader);
   body.innerHTML = `<div class="cp-dim">Loading guides…</div>`;
@@ -276,7 +272,7 @@ async function drawGuides(body) {
   if (next) P.data.achSearch(st.appid, next.name).then(r => {
     const el = $("#cpNextR"); if (!el) return;
     const items = [...(r.guides || []), ...(r.threads || [])].slice(0, 5);
-    el.innerHTML = (items.map(i => `<button class="cp-row" data-read="${esc(i.url)}"><b>${esc(i.title)}</b><span>${i.replies != null ? "Thread" : "Guide"}</span></button>`).join("") || `<div class="cp-dim">Steam found nothing for it by name.</div>`);
+    el.innerHTML = (items.map(i => `<button class="cp-row" data-read="${esc(i.url)}"><b>${esc(i.title)}</b><span>${i.replies != null ? "Thread" : "Guide"}</span></button>`).join("") || `<div class="cp-dim">Nothing found.</div>`);
     wireReads(el);
   }).catch(() => {});
 }
@@ -299,22 +295,22 @@ async function drawReader(body, rd) {
   $$("[data-pg]", body).forEach(b => b.onclick = () => { st.reader = { ...rd, page: +b.dataset.pg }; drawGuides(body); });
 }
 
-/* Notes: the game note, and notes for your goal / next achievements */
+/* Notes: the game note and notes for your next achievements. */
 function drawNotes(body) {
   const g = st.g;
-  if (!g) { body.innerHTML = `<div class="cp-empty">Notes need achievement data for this game.</div>`; return; }
+  if (!g) { body.innerHTML = `<div class="cp-empty">This game has no achievements.</div>`; return; }
   const by = Object.fromEntries(g.achievements.map(a => [a.api, a]));
   const goal = st.session?.goal?.map(x => x.api) || g.session_goal || [];
   const next = P.planOrder(g).filter(a => !by[a]?.achieved).slice(0, 5);
   const list = [...new Set([...goal, ...next])].filter(a => by[a]);
-  body.innerHTML = `<section class="cp-sec"><h3>Game notes</h3><textarea class="cp-input cp-notes" id="cpNote" maxlength="100000" placeholder="Routes, reminders, which save to use…">${esc(g.note?.text || "")}</textarea></section>
-    <section class="cp-sec"><h3>Achievement notes</h3>${list.map(a => `<div class="cp-anote"><b>${esc(by[a].name)}</b><textarea class="cp-input" data-an="${esc(a)}" maxlength="100000" rows="2" placeholder="Tips, where you left off…">${esc(g.ach_notes?.[a] || "")}</textarea></div>`).join("")}</section>`;
+  body.innerHTML = `<section class="cp-sec"><h3>Game notes</h3><textarea class="cp-input cp-notes" id="cpNote" maxlength="100000" placeholder="Write a note…">${esc(g.note?.text || "")}</textarea></section>
+    <section class="cp-sec"><h3>Achievement notes</h3>${list.map(a => `<div class="cp-anote"><b>${esc(by[a].name)}</b><textarea class="cp-input" data-an="${esc(a)}" maxlength="100000" rows="2" placeholder="Write a note…">${esc(g.ach_notes?.[a] || "")}</textarea></div>`).join("")}</section>`;
   g.note = g.note || { text: "", working: [] };
   $("#cpNote").oninput = e => { g.note.text = e.target.value; P.actions.saveNote(g.appid, g.note.text, g.note.working || []); };
   $$("[data-an]", body).forEach(t => t.oninput = () => { g.ach_notes = { ...(g.ach_notes || {}), [t.dataset.an]: t.value }; P.actions.saveAchNote(g.appid, t.dataset.an, t.value); });
 }
 
-/* links: guides/threads stay in the companion, everything else opens outside */
+/* Guides and threads open in the companion, everything else opens outside. */
 window.addEventListener("hashchange", () => {
   const m = /^#\/read\/(\d+)\/(.+)$/.exec(location.hash);
   if (m) { st.tab = "guides"; st.reader = { url: P.decode(m[2]), page: +m[1] }; history.replaceState(null, "", "#"); draw(); return; }
@@ -323,8 +319,8 @@ window.addEventListener("hashchange", () => {
 });
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  if (document.querySelector(".pc-vid")) P.closeVideo();          // a playing video closes first
-  else if (document.querySelector(".pc-overlay")) P.closeOverlay();   // then a dialog (pin editor)
+  if (document.querySelector(".pc-vid")) P.closeVideo();          // Close a video first,
+  else if (document.querySelector(".pc-overlay")) P.closeOverlay();   // then a dialog.
   else api.companion("hide");
 });
 
@@ -334,7 +330,7 @@ document.addEventListener("keydown", e => {
   st.settings = s.settings; P.artBase = s.art_base || "";
   lastReq = (s.req || [0])[0]; lastRun = s.running || 0;
   const b = await api.bootstrap(); P.state.settings = b.settings;
-  const asked = (s.req || [])[2] > Date.now() / 1000 - 30 ? s.req[1] : 0;   // just opened from a game page: that game, even while another one runs
+  const asked = (s.req || [])[2] > Date.now() / 1000 - 30 ? s.req[1] : 0;   // Opened from a game page: show that game.
   if (asked && asked !== s.appid) await load(asked, true);
   else if (s.appid) await load(s.appid, false); else { head(s); draw(); }
   fillPicker();

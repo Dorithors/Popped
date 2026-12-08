@@ -1,18 +1,14 @@
-/* Popped web demo (GitHub Pages): the "backend" for ui/ when there's no Python.
- *
- * web/build.py recorded the demo backend's answers into demo-data.json. This file answers the UI's
- * api calls from that recording. The demo is read-only: anything that would change data shows a
- * message instead. Live Steam features aren't recorded (the pages say they're in the Windows app).
- * Dates are moved forward by the days since the recording, so "today" stays today.
+/* The web demo's backend. Answers the UI from demo-data.json, made by web/build.py.
+ * The demo is read-only. Dates are moved forward, so today stays today.
  */
 (() => {
   "use strict";
   const GET = "https://github.com/Dorithors/Popped/releases/latest";
-  const READONLY = "This web demo is read-only. Get Popped for Windows to change things.";
-  const APP_ONLY = "That needs Popped for Windows (this is a web demo).";
+  const READONLY = "This is a demo, so you can't change anything here. Get Popped for Windows to try it!";
+  const APP_ONLY = "This is only available in the Windows app.";
   const DAY = 86400;
 
-  // live Steam features: harmless empty answers (pages show a note in the web demo)
+  // Live Steam features give empty answers.
   const LIVE = {
     store_front: () => ({}), store_search: () => ({ items: [] }), store_app: () => null, store_browse: () => ({ items: [] }),
     store_reviews: () => ({ items: [] }), store_app_extras: () => ({}), store_app_friends: () => [], read_community: () => ({ error: APP_ONLY }),
@@ -21,7 +17,7 @@
     player_profile: () => ({ error: APP_ONLY }), resolve_profile: () => ({ error: APP_ONLY }), find_maps: () => ({ links: [], name: "" }),
     companion_state: () => ({}),
   };
-  // quiet no-ops: background calls the page makes by itself
+  // Background calls that do nothing.
   const QUIET = new Set(["log_client_error", "_notifications", "update_check", "update_notes_seen"]);
 
   const norm = args => {
@@ -33,8 +29,7 @@
   const key = (name, args) => name + ":" + JSON.stringify(norm(args));
   const clone = v => v == null ? v : JSON.parse(JSON.stringify(v));
 
-  // move recorded times forward: unix seconds within 20 years before / 1 year after the recording,
-  // and YYYY-MM-DD dates (deadlines, calendar days)
+  // Moves recorded times and dates forward.
   function shiftAll(data) {
     const rec = data.recorded_at, days = Math.max(0, Math.floor((Date.now() / 1000 - rec) / DAY)), d = days * DAY;
     if (!days) return;
@@ -76,7 +71,7 @@
     const P = window.Popped;
     if (!P?.toast) return console.info(msg);
     P.toast(msg, { web: true });
-    P._webMute = Date.now() + 2500;   // the page's own success message for that action would be untrue
+    P._webMute = Date.now() + 2500;   // Hides the page's own success message.
   };
   function popup(style, tier) {
     const p = calls[key("preview_notification", [style, tier])] || calls[key("preview_notification", [style])] || calls[key("preview_notification", ["steam"])];
@@ -99,15 +94,15 @@
     const k = key(name, args);
     if (k in calls) return clone(calls[k]);
     if (key(name, []) in calls && ["status", "home", "library", "stats", "bootstrap"].includes(name)) return clone(calls[key(name, [])]);
-    if (name === "game") return null;   // not in the demo: the page shows the store note
-    // anything else would change something, or needs Windows
+    if (name === "game") return null;   // Not in the demo.
+    // Anything else would change something.
     toast(/^(launch|companion|win|open_|show_file|report_|update_|set_startup|make_shortcuts|copy_png|save_share|discord_test|test_alert|use_steam_sound|set_sound|set_app_icon|switch_account)/.test(name) ? APP_ONLY : READONLY);
     console.info(`[web demo] not recorded: ${k}`);
     return { ok: false, error: READONLY, message: READONLY };
   }
   window.POPPED_WEB = { call };
 
-  /* a small bar: what this is, the download, and every popup style to try */
+  /* The demo bar at the bottom. */
   const STYLES = [["steam", "Steam", ["normal", "rare", "complete"]], ["ps5", "PS5", ["bronze", "silver", "gold", "platinum"]],
     ["ps4", "PS4", ["bronze", "silver", "gold", "platinum"]], ["ps3", "PS3", ["bronze", "silver", "gold", "platinum"]],
     ["xseries", "Xbox Series", ["normal", "rare", "complete"]], ["xone", "Xbox One", ["normal", "rare", "complete"]], ["x360", "Xbox 360", ["normal", "rare", "complete"]]];
@@ -116,7 +111,7 @@
     if (sessionStorage.getItem("popped.webbar") === "0") return;
     const el = document.createElement("div");
     el.className = "pc-webbar";
-    el.innerHTML = `<span><b>Popped web demo</b> · made-up games, read-only</span>
+    el.innerHTML = `<span><b>Popped web demo</b> · with preset games</span>
       <button class="pc-webbar-pop" title="Try the achievement popups">Try a popup ▾</button>
       <a href="${GET}" target="_blank" rel="noopener">Get Popped for Windows</a><button class="pc-webbar-x" title="Hide">×</button>`;
     document.body.appendChild(el);

@@ -1,19 +1,19 @@
 name: Bug report
-description: Something in Popped doesn't work the way it should.
+description: Encountered something inside Popped that doesn't work correctly? Report it here!
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting! The more of this you fill in, the faster it can be fixed.
+        Thank you for reporting! The more information you put inside your report, the easier it makes it for me to fix this.
         **Never paste your Steam, SteamGridDB or YouTube API key** anywhere in this form.
 
   - type: textarea
     id: what
     attributes:
       label: What happened?
-      description: What you saw. Screenshots or a short video help a lot (drag them into this box).
-      placeholder: The achievement popup had a grey box around it.
+      description: What did you see? Screenshots or a short video help with visualizing what you saw/encountered.
+      placeholder: The achievement pop up has a broken icon.
     validations:
       required: true
 
@@ -21,19 +21,19 @@ body:
     id: expected
     attributes:
       label: What did you expect?
-      placeholder: Only the popup itself, with the game visible around it.
+      placeholder: The achievement icon on Steam would show inside the grey box.
     validations:
       required: true
 
   - type: textarea
     id: steps
     attributes:
-      label: How can it be reproduced?
-      description: The steps that lead to it, as exact as you can.
+      label: How could i reproduce it?
+      description: Tell me exactly what happened step by step so i can try to reproduce what you encountered.
       placeholder: |
         1. Start Popped
-        2. Start Terraria from Steam
-        3. Unlock an achievement
+        2. Start [GAME] from Steam
+        3. Unlock the achievement [ACHIEVEMENT NAME]
     validations:
       required: true
 
@@ -44,14 +44,14 @@ body:
       options:
         - Every time
         - Sometimes
-        - Once so far
+        - Once
     validations:
       required: true
 
   - type: dropdown
     id: area
     attributes:
-      label: Which part of Popped?
+      label: Which part of Popped is broken in this?
       options:
         - Achievement popups
         - Unlock detection (late, missing or double unlocks)
@@ -76,19 +76,18 @@ body:
     attributes:
       label: Popped version
       description: Shown in Help › About (or Settings › Updates).
-      placeholder: "0.1.1"
+      placeholder: "0.2"
     validations:
       required: true
 
   - type: dropdown
     id: install
     attributes:
-      label: How do you run Popped?
+      label: How did you install Popped?
       options:
-        - Installed with Popped-Setup
-        - From source (python popped.py)
-        - Demo mode (--demo)
-        - In a browser (--browser)
+        - Installed with Popped-Setup via releases
+        - Manual installation with source files
+        - Web version (no install)
     validations:
       required: true
 
@@ -96,30 +95,28 @@ body:
     id: windows
     attributes:
       label: Windows version
-      description: Settings › System › About in Windows, e.g. "Windows 11 24H2".
-      placeholder: Windows 11 24H2
+      description: Windows button + r -> winver
+      placeholder: Windows 11 26H2
     validations:
       required: true
 
   - type: input
     id: game
     attributes:
-      label: Game (if it happened while playing)
-      description: The game's name, plus how it runs. Popups and the companion only show over borderless or windowed games, not exclusive fullscreen.
-      placeholder: "Terraria, borderless fullscreen"
+      label: What game did you play when this occured?
+      description: The game's name and how you started it. Popups and the companion only show over borderless or windowed games, not exclusive fullscreen.
+      placeholder: "[GAME], borderless fullscreen"
 
   - type: input
     id: screens
     attributes:
       label: Monitors and scaling
-      description: How many monitors, which one the game was on, and the display scale (Settings › System › Display), for popup or companion issues.
-      placeholder: "2 monitors, game on the main one (2560x1440, 100%)"
 
   - type: input
     id: settings
     attributes:
       label: Related settings
-      description: Anything relevant, such as the popup style and position, the look, or the companion's display mode.
+      description: All relevant information that could help with finding the fix for this
       placeholder: "Popup style Steam, bottom right; companion on Auto"
 
   - type: textarea
@@ -127,8 +124,7 @@ body:
     attributes:
       label: Problem report or error.log
       description: |
-        Popped 0.2 and newer: use **Help › Report a problem › Save report** and drag the file into this box. It leaves out your API keys, Steam ID and names.
-        Older versions: if Popped showed an error or closed, paste the contents of `error.log` from your data folder (`%APPDATA%\Popped`). Leave empty if there's no such file.
+        Popped 0.2 and newer: use **Help › Report a problem › Save report** and drag the file into this box. The error.log does not include any personal information, your data or API keys.
       render: text
 
   - type: checkboxes

@@ -1,6 +1,6 @@
 # Privacy
 
-Popped runs entirely on your own PC. It has no servers, no accounts and no analytics, and **nothing is ever sent to Popped's developer**.
+Popped runs on your own PC. It has no servers, no accounts and no analytics, and **nothing is ever sent to Popped's developer**.
 
 ## What Popped stores
 
@@ -9,7 +9,7 @@ Everything is kept on your PC, in the country where you use it, in `%APPDATA%\Po
 - **Other Steam data:** store details, global unlock rates, and the public details of your Steam friends you compare with.
 - **What you add yourself:** notes, hunt plans, pins, goals, deadlines, shelves, your own times to 100%, map links and settings.
 - **Your keys:** your Steam Web API key and, if you add them, your SteamGridDB key, YouTube API key and Discord application ID. Backups and exports never include the keys.
-- **Caches:** game art and similar files, which fill up again by themselves.
+- **Caches:** game art and similar files. They fill up again by themselves.
 - **Logs:** a play-session log built from which game Steam is running, and `error.log` when something goes wrong.
 
 Uninstalling asks whether to delete this folder too. Restore points (Settings › Updates) are copies of the same data, kept in the same folder.
@@ -31,13 +31,13 @@ Popped only fetches what it needs to show you, directly from your PC:
 | GitHub | Checking for and downloading updates | Nothing beyond fetching the latest release |
 | Discord (optional, on your PC only) | Your Discord status while you play | The game and progress, sent to the Discord app on your PC, which shows it to others as your status |
 
-Videos and trailers that play inside Popped come from YouTube and Steam, and a Map Genie map you save is shown in the companion through Map Genie's own embed; these sites may set their own cookies. Links to other sites, such as HowLongToBeat and IGN, open in your browser: Popped itself sends them nothing.
+Videos, trailers and Map Genie maps inside Popped come from YouTube, Steam and Map Genie, and these sites may set their own cookies. Links to other sites, like HowLongToBeat and IGN, open in your browser.
 
 ## Your Steam data
 
 Popped only looks up Steam data you ask it to show: your own profile, and the friends and profiles you open. Your key is stored only on your PC and is only sent to Steam.
 
-With the friends features on (Settings › Friends, on by default), Popped also reads your Steam friends' public game and achievement details so it can compare you, run challenges and send friend alerts. Turn Friends off to stop this.
+With Friends turned on (Settings › Friends, on by default), Popped also reads your friends' public game and achievement details to compare you, run challenges and send friend alerts. Turn Friends off to stop this.
 
 ## YouTube
 

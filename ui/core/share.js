@@ -1,7 +1,5 @@
-/* Popped share cards: a PNG of a game (perfect or in progress), your profile, or your year in review.
- * Drawn on a canvas in the page (1200 x 630, the size Discord and most sites preview well), saved to
- * Pictures\Popped or copied to the clipboard. Art comes through the local art server (it allows canvas
- * reads); anything that fails to load is simply left out. Original layout: no console or Steam logos. */
+/* Share cards: a PNG of a game, your profile or your year in review.
+ * Saved to Pictures\Popped or copied to the clipboard. Art that fails to load is left out. */
 "use strict";
 (function () {
 const P = window.Popped, api = P.api;
@@ -23,7 +21,7 @@ function load(src) {
     im.src = src;
   });
 }
-/* first art that loads: the art server's own chain, then the URLs the game carries */
+/* The first art that loads. */
 async function art(appid, kind, extra = []) {
   const list = [P.artBase ? `${P.artBase}/art/${appid}/${kind}` : "", ...extra.map(via)].filter(Boolean);
   for (const u of list) { const im = await load(u); if (im) return im; }
@@ -32,7 +30,7 @@ async function art(appid, kind, extra = []) {
 const img = url => load(via(url));
 
 /* ---------- drawing helpers ---------- */
-function cover(ctx, im, x, y, w, h, align = 0.5) {   // like CSS background-size: cover
+function cover(ctx, im, x, y, w, h, align = 0.5) {   // Like CSS background-size: cover.
   const r = Math.max(w / im.naturalWidth, h / im.naturalHeight);
   const sw = w / r, sh = h / r;
   ctx.drawImage(im, (im.naturalWidth - sw) * align, (im.naturalHeight - sh) * 0.5, sw, sh, x, y, w, h);
@@ -51,7 +49,7 @@ function text(ctx, s, x, y, { size = 20, weight = 400, color = C.t1, max = 0, al
   ctx.fillText(t, x, y);
   return ctx.measureText(t).width;
 }
-/* fit a title on up to two lines, shrinking the font if needed */
+/* Fits a title on up to two lines. */
 function title(ctx, s, x, y, maxW, size) {
   for (let sz = size; sz >= 28; sz -= 4) {
     ctx.font = `600 ${sz}px ${FONT}`;
@@ -67,7 +65,7 @@ function title(ctx, s, x, y, maxW, size) {
   }
   return y;
 }
-function cup(ctx, x, y, s, color) {   // a simple trophy glyph (original)
+function cup(ctx, x, y, s, color) {   // A trophy.
   ctx.save(); ctx.translate(x, y); ctx.scale(s / 24, s / 24);
   ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.lineCap = "round";
   ctx.beginPath(); ctx.moveTo(7, 3); ctx.lineTo(17, 3); ctx.lineTo(17, 9); ctx.arc(12, 9, 5, 0, Math.PI); ctx.closePath(); ctx.stroke();
@@ -79,7 +77,7 @@ function bar(ctx, x, y, w, h, pct, color) {
   ctx.fillStyle = "rgba(255,255,255,.14)"; ctx.fillRect(x, y, w, h);
   ctx.fillStyle = color; ctx.fillRect(x, y, Math.round(w * Math.max(0, Math.min(1, pct / 100))), h);
 }
-function scrim(ctx, from, to, x0, x1) {   // a dark fade so text stays readable over art
+function scrim(ctx, from, to, x0, x1) {   // A dark fade so text stays readable.
   const g = ctx.createLinearGradient(x0, 0, x1, 0);
   g.addColorStop(0, from); g.addColorStop(1, to);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
@@ -123,7 +121,6 @@ async function gameCard(g) {
     bar(ctx, 56, y + 70, 520, 8, pct, C.blue);
     text(ctx, `${Math.floor(pct)}% of the achievements${g.playtime_h ? `  ·  ${nf(Math.round(g.playtime_h))} hours played` : ""}`, 56, y + 110, { size: 22, color: C.t2, max: 640 });
   }
-  // rarest unlocked achievements
   const got = (g.achievements || []).filter(x => x.achieved && x.icon).sort((p, q) => (p.pct ?? 100) - (q.pct ?? 100)).slice(0, 8);
   const icons = await Promise.all(got.map(x => img(x.icon)));
   if (got.length) {
@@ -151,7 +148,7 @@ async function profileCard(o) {
     text(ctx, n, x, 318, { size: 44, weight: 300, color: i === 1 ? C.gold : C.t1 });
     text(ctx, l, x, 348, { size: 17, color: C.t3 });
   });
-  // perfect games covers, or the rarest unlocks
+  // Perfect games, or the rarest unlocks.
   const perfect = (o.perfect_recent || []).slice(0, 7);
   if (perfect.length) {
     text(ctx, "Perfect games", 56, 400, { size: 15, weight: 700, color: C.t3 });
@@ -179,7 +176,6 @@ async function yearCard(y) {
   const stats = [[nf(y.unlocks || 0), `unlocks${diff != null ? ` (${diff >= 0 ? "+" : ""}${diff}% on ${y.year - 1})` : ""}`], [String(y.games || 0), "games played"],
     [String((y.perfect || []).length), "perfect games"], [String(y.active_days || 0), "days with an unlock"]];
   stats.forEach(([n, l], i) => { const x = 56 + (i % 2) * 260, yy = 232 + Math.floor(i / 2) * 92; text(ctx, n, x, yy, { size: 44, weight: 300 }); text(ctx, l, x, yy + 28, { size: 16, color: C.t3, max: 240 }); });
-  // unlocks per month
   const months = y.months || [], mx = Math.max(1, ...months.map(m => m.n || m.count || m || 0));
   const bx = 640, by = 330, bw = 500, bh = 200, step = bw / 12;
   text(ctx, "Unlocks per month", bx, 92, { size: 15, weight: 700, color: C.t3 });
@@ -189,7 +185,6 @@ async function yearCard(y) {
     ctx.fillStyle = v === mx ? C.gold : C.blue; ctx.fillRect(bx + i * step + 6, by - h, step - 12, h);
     text(ctx, "JFMAMJJASOND"[i], bx + i * step + step / 2, by + 24, { size: 14, color: C.t3, align: "center" });
   });
-  // top games
   const top = (y.top_games || []).slice(0, 4);
   if (top.length) {
     text(ctx, "Most unlocks", 640, 392, { size: 15, weight: 700, color: C.t3 });
@@ -214,7 +209,7 @@ P.shareCard = async (kind, data, name) => {
     const cv = await KINDS[kind](data);
     url = cv.toDataURL("image/png");
   } catch (e) {
-    ov.querySelector(".pc-share-img").textContent = "The card couldn't be drawn.";
+    ov.querySelector(".pc-share-img").textContent = "Something went wrong when drawing the card.";
     return;
   }
   if (!ov.isConnected) return;
@@ -225,15 +220,15 @@ P.shareCard = async (kind, data, name) => {
     try {
       const blob = await (await fetch(url)).blob();
       await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-      msg.textContent = "Copied. Paste it into Discord, a chat or a post.";
+      msg.textContent = "Copied!";
     } catch (e) {
       const r = await api.copy_png(url).catch(() => ({}));
-      msg.textContent = r.ok ? "Copied. Paste it into Discord, a chat or a post." : "Couldn't copy. Use Save PNG instead.";
+      msg.textContent = r.ok ? "Copied!" : "Something went wrong when copying. Use Save PNG instead.";
     }
   };
   save.onclick = async () => {
     const r = await api.save_share(name || "Popped card", url);
-    if (!r.ok) { msg.textContent = r.message || "Couldn't save it."; return; }
+    if (!r.ok) { msg.textContent = r.message || "Something went wrong when saving the card."; return; }
     msg.innerHTML = `Saved to ${P.esc(r.path.replace(/\\[^\\]+$/, ""))}. <button class="pc-share-show">Show</button>`;
     msg.querySelector(".pc-share-show").onclick = () => api.show_file(r.path);
   };

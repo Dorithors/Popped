@@ -1,10 +1,7 @@
-"""Windows notifications for things that happen while you're not looking: wishlist sales, a friend
-perfecting or overtaking you on a shared game, an evening streak reminder, and patch notes for tracked
-games. Each check runs on its own schedule in one background thread of the main app. The first check
-of each kind only records what it sees, so you aren't flooded with old news.
-
-data/alerts.json: {"history": [newest first], "state": {...what was already seen...}}
+"""Windows notifications: wishlist sales, friends, the streak reminder, patch notes, deadlines, events and challenges.
+The first check of each kind only saves what it sees, so you don't get old news.
 """
+
 from __future__ import annotations
 
 import threading
@@ -12,31 +9,65 @@ import time
 from datetime import date, datetime
 
 import backend
+import challenges
+import forecast
 
-F_ALERTS = backend.DATA / "alerts.json"
-DEFAULTS = {"sales": True, "friends": True, "streak": True, "patches": True, "deadlines": True, "events": True, "challenges": True, "streak_time": "20:00"}
-EVERY = {"sales": 6 * 3600, "friends": 6 * 3600, "patches": 3 * 3600, "streak": 60, "deadlines": 300, "events": 6 * 3600, "challenges": 1800}
+ALERTS_FILE = backend.DATA / "alerts.json"
+DEFAULTS = {
+    "sales": True,
+    "friends": True,
+    "streak": True,
+    "patches": True,
+    "deadlines": True,
+    "events": True,
+    "challenges": True,
+    "streak_time": "20:00",
+}
+HOUR, DAY = 3600, 86400
+
+
+def plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def past(hour: int, minute: int = 0) -> bool:
+    """Is it later than this time today?"""
+    now = datetime.now()
+    return now >= now.replace(hour=hour, minute=minute, second=0, microsecond=0)
 
 
 class Alerts:
-    def __init__(self, b, notify):
-        self.b, self.notify = b, notify          # notify(title, text, route) shows a Windows notification
-        self.data = backend.load_json(F_ALERTS, {"history": [], "state": {}})
+    def __init__(self, app, notify):
+        self.app = app
+        self.notify = notify
+        self.data = backend.load_json(ALERTS_FILE, {})
         self.data.setdefault("history", [])
-        self.data.setdefault("state", {})
+        self.state = self.data.setdefault("state", {})
         self.last_run: dict[str, float] = {}
-        self._lock = threading.Lock()
+        self.lock = threading.Lock()
+        # Each check and how often it runs.
+        self.checks = {
+            "streak": (self.check_streak, 60),
+            "deadlines": (self.check_deadlines, 5 * 60),
+            "events": (self.check_events, 6 * HOUR),
+            "challenges": (self.check_challenges, 30 * 60),
+            "patches": (self.check_patches, 3 * HOUR),
+            "sales": (self.check_sales, 6 * HOUR),
+            "friends": (self.check_friends, 6 * HOUR),
+        }
 
     @property
-    def cfg(self) -> dict:
-        return {**DEFAULTS, **(self.b.settings.get("alerts") or {})}
+    def settings(self) -> dict:
+        return {**DEFAULTS, **(self.app.settings.get("alerts") or {})}
 
     def save(self):
-        with self._lock:
-            backend.save_json(F_ALERTS, self.data)
+        with self.lock:
+            backend.save_json(ALERTS_FILE, self.data)
 
     def push(self, kind: str, title: str, text: str, route: str = ""):
-        self.data["history"].insert(0, {"t": time.time(), "kind": kind, "title": title, "text": text, "route": route})
+        self.data["history"].insert(
+            0, {"t": time.time(), "kind": kind, "title": title, "text": text, "route": route}
+        )
         del self.data["history"][100:]
         self.save()
         try:
@@ -44,222 +75,311 @@ class Alerts:
         except Exception:  # noqa: BLE001
             pass
 
-    # ---------------- loop ----------------
     def start(self):
-        threading.Thread(target=self._loop, daemon=True, name="alerts").start()
+        threading.Thread(target=self.loop, daemon=True, name="alerts").start()
         return self
 
-    def _loop(self):
-        time.sleep(45)   # let startup (and its auto refresh) settle first
+    def loop(self):
+        time.sleep(45)  # Let startup settle first.
         while True:
-            for kind, fn in (("streak", self.check_streak), ("deadlines", self.check_deadlines), ("events", self.check_events), ("challenges", self.check_challenges),
-                             ("patches", self.check_patches),
-                             ("sales", self.check_sales), ("friends", self.check_friends)):
-                if not self.cfg.get(kind) or time.time() - self.last_run.get(kind, 0) < EVERY[kind]:
+            for kind, (check, every) in self.checks.items():
+                if not self.settings.get(kind) or time.time() - self.last_run.get(kind, 0) < every:
                     continue
                 self.last_run[kind] = time.time()
                 try:
-                    fn()
-                except Exception:  # noqa: BLE001  one failing check never stops the others
+                    check()
+                except Exception:  # noqa: BLE001  One failing check never stops the others.
                     pass
             time.sleep(60)
 
-    # ---------------- streak ----------------
     def check_streak(self):
-        st = self.data["state"]
         today = date.today().isoformat()
-        if st.get("streak_day") == today:
+        if self.state.get("streak_day") == today:
             return
-        hh, mm = (self.cfg.get("streak_time") or "20:00").split(":")
-        if datetime.now() < datetime.now().replace(hour=int(hh), minute=int(mm), second=0, microsecond=0):
+        hour, minute = (self.settings.get("streak_time") or "20:00").split(":")
+        if not past(int(hour), int(minute)):
             return
-        s = self.b.streaks()
-        if s["current"] >= 1 and s.get("last") != today:   # a streak that only survives if you unlock something today
-            st["streak_day"] = today
-            self.push("streak", f"Keep your {s['current']}-day streak going",
-                      "You haven't unlocked an achievement today. One more before midnight keeps the streak alive.", "#/next")
+        self.state["streak_day"] = today
+        streak = self.app.streaks()
+        if streak["current"] and streak.get("last") != today:
+            self.push(
+                "streak",
+                f"Keep your {streak['current']}-day streak going",
+                "You haven't unlocked an achievement today. Unlock one before midnight to keep your streak.",
+                "#/next",
+            )
         else:
-            st["streak_day"] = today
             self.save()
 
-    # ---------------- wishlist sales ----------------
     def check_sales(self):
-        b, st = self.b, self.data["state"]
-        if time.time() - (b.wishlist.get("refreshed_at") or 0) > 20 * 3600 and not b.wishlist.get("running") and b.settings.get("key"):
-            b._refresh_wishlist()
-        items = b.wishlist.get("items") or []
-        if not items or b.wishlist.get("error"):
-            return   # a failed or empty refresh must not count as "nothing on sale" (the next check would announce every sale)
-        now = {str(i["appid"]): int(i.get("discount") or 0) for i in items}
-        if "sale" not in st:   # first look: just remember
-            st["sale"] = now
-            self.save()
-            return
-        new = [i for i in items if (i.get("discount") or 0) > 0 and (i.get("discount") or 0) > st["sale"].get(str(i["appid"]), 0)]
-        st["sale"] = now
+        wishlist = self.app.wishlist
+        if (
+            time.time() - (wishlist.get("refreshed_at") or 0) > 20 * HOUR
+            and not wishlist.get("running")
+            and self.app.settings.get("key")
+        ):
+            self.app._refresh_wishlist()
+            wishlist = self.app.wishlist
+        items = wishlist.get("items") or []
+        if not items or wishlist.get("error"):
+            return  # A failed or empty refresh doesn't mean nothing is on sale.
+        discounts = {str(i["appid"]): int(i.get("discount") or 0) for i in items}
+        before = self.state.get("sale")
+        self.state["sale"] = discounts
         self.save()
+        if before is None:
+            return
+        new = [i for i in items if discounts[str(i["appid"])] > before.get(str(i["appid"]), 0)]
         if not new:
             return
-        hours = lambda i: self.b.time_100(i["appid"])[0]   # noqa: E731  your own time to 100%, if you set one
-        new.sort(key=lambda i: hours(i) or 999)
+        hours = {i["appid"]: self.app.time_100(i["appid"])[0] for i in new}
+        new.sort(key=lambda i: hours[i["appid"]] or 999)
         if len(new) == 1:
-            i = new[0]
-            h = hours(i)
-            self.push("sale", f"{i['name']} is {i['discount']}% off",
-                      f"On your wishlist · {i.get('price', '')}{f' · about {round(h)} h to 100%' if h else ''}", f"#/app/{i['appid']}")
+            game, h = new[0], hours[new[0]["appid"]]
+            self.push(
+                "sale",
+                f"{game['name']} is {game['discount']}% off",
+                f"On your wishlist · {game.get('price', '')}{f' · about {round(h)} h to 100%' if h else ''}",
+                f"#/app/{game['appid']}",
+            )
         else:
-            self.push("sale", f"{len(new)} wishlist games on sale",
-                      ", ".join(f"{i['name']} -{i['discount']}%" for i in new[:4]) + (" and more" if len(new) > 4 else ""), "#/wishlist")
-
-    # ---------------- friends ----------------
-    def _friend_counts(self) -> dict:
-        out = {}
-        for f in self.b.friends.get("friends", []):
-            out[f["steamid"]] = {k: len(v) for k, v in (f.get("games") or {}).items()}
-        return out
+            names = ", ".join(f"{i['name']} -{i['discount']}%" for i in new[:4])
+            self.push(
+                "sale",
+                f"{len(new)} wishlist games on sale",
+                names + (" and more" if len(new) > 4 else ""),
+                "#/wishlist",
+            )
 
     def check_friends(self):
-        b, st = self.b, self.data["state"]
-        if not b.settings.get("friends", {}).get("enabled") or not b.settings.get("key"):
+        app = self.app
+        if not app.settings.get("friends", {}).get("enabled") or not app.settings.get("key"):
             return
-        if time.time() - (b.friends.get("refreshed_at") or 0) > 20 * 3600 and not b.friend_progress.get("running"):
-            b._refresh_friends()
-        now = self._friend_counts()
-        mine = {str(g["appid"]): sum(a["achieved"] for a in g["achievements"]) for g in b.lib.get("games", [])}
-        prev = st.get("friends")
-        st["friends"] = now
-        if prev is None:
-            self.save()
+        if time.time() - (
+            app.friends.get("refreshed_at") or 0
+        ) > 20 * HOUR and not app.friend_progress.get("running"):
+            app._refresh_friends()
+        friends = app.friends.get("friends", [])
+        counts = {
+            f["steamid"]: {appid: len(got) for appid, got in (f.get("games") or {}).items()}
+            for f in friends
+        }
+        before = self.state.get("friends")
+        self.state["friends"] = counts
+        self.save()
+        if before is None:
             return
-        names = {f["steamid"]: f["name"] for f in b.friends.get("friends", [])}
-        games = {str(g["appid"]): g for g in b.lib.get("games", [])}
-        events = []
-        for sid, counts in now.items():
-            before = prev.get(sid) or {}
-            for appid, n in counts.items():
-                g, old = games.get(appid), before.get(appid)
-                if not g or old is None or n <= old:
+        games = {str(g["appid"]): g for g in app.lib.get("games", [])}
+        mine = {appid: sum(a["achieved"] for a in g["achievements"]) for appid, g in games.items()}
+        names = {f["steamid"]: f["name"] for f in friends}
+        sent = 0
+        for steamid, theirs in counts.items():
+            for appid, n in theirs.items():
+                game, old = games.get(appid), (before.get(steamid) or {}).get(appid)
+                if not game or old is None or n <= old or sent >= 4:
                     continue
-                if n >= g["total_ach"] > old:
-                    events.append(("perfect", sid, g, n))
-                elif n > mine.get(appid, 0) >= old:
-                    events.append(("overtake", sid, g, n))
-        self.save()
-        for kind, sid, g, n in events[:4]:
-            who = names.get(sid, "A friend")
-            if kind == "perfect":
-                self.push("friend", f"{who} perfected {g['name']}", f"All {g['total_ach']} achievements. You have {mine.get(str(g['appid']), 0)}.", f"#/friend/{sid}")
-            else:
-                self.push("friend", f"{who} overtook you in {g['name']}", f"{n} vs your {mine.get(str(g['appid']), 0)} of {g['total_ach']} achievements.", f"#/game/{g['appid']}")
+                who, have, total = (
+                    names.get(steamid, "A friend"),
+                    mine.get(appid, 0),
+                    game["total_ach"],
+                )
+                if n >= total > old:
+                    self.push(
+                        "friend",
+                        f"{who} perfected {game['name']}",
+                        f"All {total} achievements. You have {have}.",
+                        f"#/friend/{steamid}",
+                    )
+                elif n > have >= old:
+                    self.push(
+                        "friend",
+                        f"{who} overtook you in {game['name']}",
+                        f"{n} vs your {have} of {total} achievements.",
+                        f"#/game/{appid}",
+                    )
+                else:
+                    continue
+                sent += 1
 
-    # ---------------- patch notes for tracked games ----------------
     def check_patches(self):
-        b, st = self.b, self.data["state"]
-        seen = st.setdefault("patch", {})
+        seen = self.state.setdefault("patch", {})
         first = not seen
-        for appid in list(b.user.get("tracked", []))[:30]:
-            d = backend.steam_get("ISteamNews/GetNewsForApp/v2/", {"appid": appid, "count": 8, "maxlength": 1, "feeds": "steam_community_announcements"})
-            items = [n for n in ((d or {}).get("appnews") or {}).get("newsitems", []) if "patchnotes" in (n.get("tags") or [])]
-            if not items:
+        for appid in list(self.app.user.get("tracked", []))[:30]:
+            news = backend.steam_get(
+                "ISteamNews/GetNewsForApp/v2/",
+                {
+                    "appid": appid,
+                    "count": 8,
+                    "maxlength": 1,
+                    "feeds": "steam_community_announcements",
+                },
+            )
+            patches = [
+                n
+                for n in ((news or {}).get("appnews") or {}).get("newsitems", [])
+                if "patchnotes" in (n.get("tags") or [])
+            ]
+            if not patches:
                 continue
-            top = max(items, key=lambda n: n.get("date", 0))
-            if seen.get(str(appid)) != top["gid"]:
-                had = str(appid) in seen
-                seen[str(appid)] = top["gid"]
-                if had and not first and time.time() - top.get("date", 0) < 7 * 86400:
-                    g = b._games_by_id.get(appid) or {}
-                    self.push("patch", f"{g.get('name', 'A tracked game')} got an update", top.get("title", "New patch notes"), f"#/game/{appid}")
+            latest = max(patches, key=lambda n: n.get("date", 0))
+            if seen.get(str(appid)) == latest["gid"]:
+                continue
+            known = str(appid) in seen
+            seen[str(appid)] = latest["gid"]
+            if known and not first and time.time() - latest.get("date", 0) < 7 * DAY:
+                name = (self.app._games_by_id.get(appid) or {}).get("name", "A tracked game")
+                self.push(
+                    "patch",
+                    f"{name} got an update",
+                    latest.get("title", "New patch notes"),
+                    f"#/game/{appid}",
+                )
         self.save()
 
-    # ---------------- your deadlines ----------------
     def check_deadlines(self):
-        """N days before a deadline (its reminder setting) and on the day itself, from 9:00."""
-        import forecast
-        if datetime.now().hour < 9:
+        """N days before a deadline and on the day itself, from 9:00."""
+        if not past(9):
             return
-        st = self.data["state"].setdefault("deadlines", {})
-        today = date.today()
-        changed = False
-        for d in forecast.deadlines(self.b):
+        sent_for = self.state.setdefault("deadlines", {})
+        for d in forecast.deadlines(self.app):
             if d.get("done") or d.get("met"):
                 continue
-            left = (date.fromisoformat(d["date"]) - today).days
-            what = d["title"] or (f"{d['ach']} ({d['game']})" if d.get("ach") else d.get("game") or "Your deadline")
+            days_left = (date.fromisoformat(d["date"]) - date.today()).days
+            what = d["title"] or (
+                f"{d['ach']} ({d['game']})" if d.get("ach") else d.get("game") or "Your deadline"
+            )
             route = f"#/game/{d['appid']}" if d.get("appid") else "#/calendar"
-            sent = st.setdefault(d["id"], [])
-            if left == 0 and "day" not in sent:
-                sent.append("day"); changed = True
-                self.push("deadline", f"Deadline today: {what}", d.get("note") or "Today's the day you set for this.", route)
-            elif 0 < left <= (d.get("remind") or 0) and "early" not in sent:
-                sent.append("early"); changed = True
-                self.push("deadline", f"{what}: {left} day{'s' if left != 1 else ''} left", d.get("note") or f"Your deadline is {forecast.fmt_day(datetime.fromisoformat(d['date']).timestamp())}.", route)
-        live = {d["id"] for d in self.b.user.get("deadlines", [])}
-        for k in [k for k in st if k not in live]:
-            st.pop(k); changed = True
-        if changed:
+            sent = sent_for.setdefault(d["id"], [])
+            if days_left == 0 and "day" not in sent:
+                sent.append("day")
+                self.push(
+                    "deadline",
+                    f"Deadline today: {what}",
+                    d.get("note") or "Today is the day you set for this.",
+                    route,
+                )
+            elif 0 < days_left <= (d.get("remind") or 0) and "early" not in sent:
+                sent.append("early")
+                due = forecast.fmt_day(datetime.fromisoformat(d["date"]).timestamp())
+                self.push(
+                    "deadline",
+                    f"{what}: {plural(days_left, 'day')} left",
+                    d.get("note") or f"Your deadline is {due}.",
+                    route,
+                )
+        live = {d["id"] for d in self.app.user.get("deadlines", [])}
+        gone = [k for k in sent_for if k not in live]
+        for k in gone:
+            sent_for.pop(k)
+        if gone:
             self.save()
 
-    # ---------------- in-game events for your games ----------------
     def check_events(self):
-        """An event starts in a game you're hunting, or one ends within 2 days while you still have
-        seasonal achievements left in that game."""
-        import forecast
-        st = self.data["state"]
-        first = "events" not in st
-        seen = st.setdefault("events", {})
+        """An event starts in a game you're hunting, or ends within 2 days while you have seasonal achievements left."""
+        first = "events" not in self.state
+        seen = self.state.setdefault("events", {})
         now = time.time()
-        for e in forecast.events(self.b):
-            key = f"{e['appid']}:{e['start']}:{e['title'][:40]}"
-            sent = seen.setdefault(key, [])
+        for e in forecast.events(self.app):
+            if not e["start"] <= now < e["end"]:
+                continue
+            sent = seen.setdefault(f"{e['appid']}:{e['start']}:{e['title'][:40]}", [])
             route = f"#/game/{e['appid']}"
-            extra = f" You have {e['seasonal']} seasonal achievement{'s' if e['seasonal'] != 1 else ''} left there." if e.get("seasonal") else ""
-            if e["start"] <= now < e["end"]:
-                if "start" not in sent:
-                    sent.append("start")
-                    if not first:
-                        self.push("event", f"Event on now in {e['game']}", f"{e['title']}, until {forecast.fmt_day(e['end'])}.{extra}", route)
-                if e.get("seasonal") and e["end"] - now < 2 * 86400 and "ending" not in sent:
-                    sent.append("ending")
-                    if not first:
-                        self.push("event", f"{e['game']}: event ends {forecast.fmt_day(e['end'])}", f"{e['title']} is almost over.{extra}", route)
-        for k in [k for k in seen if float(k.split(":")[1]) < now - 90 * 86400]:
-            seen.pop(k)
+            left = (
+                f" You have {plural(e['seasonal'], 'seasonal achievement')} left there."
+                if e.get("seasonal")
+                else ""
+            )
+            ends = forecast.fmt_day(e["end"])
+            if "start" not in sent:
+                sent.append("start")
+                if not first:
+                    self.push(
+                        "event",
+                        f"Event on now in {e['game']}",
+                        f"{e['title']}, until {ends}.{left}",
+                        route,
+                    )
+            if e.get("seasonal") and e["end"] - now < 2 * DAY and "ending" not in sent:
+                sent.append("ending")
+                if not first:
+                    self.push(
+                        "event",
+                        f"{e['game']}: event ends {ends}",
+                        f"{e['title']} is almost over.{left}",
+                        route,
+                    )
+        for old in [k for k in seen if float(k.split(":")[1]) < now - 90 * DAY]:
+            seen.pop(old)
         self.save()
 
-    # ---------------- friend challenges ----------------
     def check_challenges(self):
-        """Monday from 9:00: last week's results (once). Any time: a race to 100% was won."""
-        import challenges
-        b, st = self.b, self.data["state"]
-        if not b.settings.get("key") or not (b.friends.get("all") or b.friends.get("friends")):
+        """Monday from 9:00: last week's results. Anytime: a race was won."""
+        app = self.app
+        if not app.settings.get("key") or not (
+            app.friends.get("all") or app.friends.get("friends")
+        ):
             return
-        now = datetime.now()
-        _, _, this_wk = challenges.week_bounds()
-        if now.weekday() == 0 and now.hour >= 9 and st.get("challenge_week") != this_wk:
-            st["challenge_week"] = this_wk
-            w = challenges.week(b, -1)
-            most = [r for r in w["most"] if r["count"]]
-            if most:
-                mine = next((i for i, r in enumerate(most) if r.get("me")), None)
-                top = most[0]
-                head = ("You won last week's challenge" if top.get("me") else f"{top['name']} won last week's challenge")
-                text = f"{top['count']} achievements" + (f"; you were #{mine + 1} with {most[mine]['count']}" if mine not in (None, 0) else "")
-                if w["rarest"]:
-                    r0 = w["rarest"][0]
-                    text += f". Rarest: {r0['best']['name']} ({r0['best']['pct']}%) by {'you' if r0.get('me') else r0['name']}"
-                self.push("challenge", head, text + ".", "#/challenges")
-            else:
-                self.save()
-        seen = st.setdefault("races_won", [])
-        for r in challenges.races(b):
-            if r.get("winner") and r["id"] not in seen:
-                seen.append(r["id"])
-                wnr = r["winner"]
-                self.push("challenge", "You won the race to 100%" if wnr.get("me") else f"{wnr['name']} won the race to 100%",
-                          f"{r['name']}: first to unlock every achievement.", "#/challenges")
-        del seen[:-50]
+        this_week = challenges.week_bounds()[2]
+        if (
+            date.today().weekday() == 0
+            and past(9)
+            and self.state.get("challenge_week") != this_week
+        ):
+            self.state["challenge_week"] = this_week
+            self.week_results(challenges.week(app, -1))
+        won = self.state.setdefault("races_won", [])
+        for race in challenges.races(app):
+            winner = race.get("winner")
+            if winner and race["id"] not in won:
+                won.append(race["id"])
+                who = "You" if winner.get("me") else winner["name"]
+                self.push(
+                    "challenge",
+                    f"{who} won the race to 100%",
+                    f"{race['name']}: first to unlock every achievement.",
+                    "#/challenges",
+                )
+        del won[:-50]
         self.save()
 
-    # ---------------- for the UI ----------------
+    def week_results(self, week: dict):
+        board = [r for r in week["most"] if r["count"]]
+        if not board:
+            return
+        top = board[0]
+        place = next((i for i, r in enumerate(board) if r.get("me")), None)
+        text = f"{top['count']} achievements"
+        if place:
+            text += f"; you were #{place + 1} with {board[place]['count']}"
+        if week["rarest"]:
+            rarest = week["rarest"][0]
+            text += f". Rarest: {rarest['best']['name']} ({rarest['best']['pct']}%) by {'you' if rarest.get('me') else rarest['name']}"
+        who = "You" if top.get("me") else top["name"]
+        self.push("challenge", f"{who} won last week's challenge", text + ".", "#/challenges")
+
     def test(self):
-        self.push("test", "Popped notifications work", "This is how alerts will look. You can change them in Settings › Alerts.", "#/settings/alerts")
+        self.push(
+            "test",
+            "Notifications are working!",
+            "This is how alerts look. You can change them in Settings › Alerts.",
+            "#/settings/alerts",
+        )
+
+
+# What the UI calls.
+class AlertsApi:
+    """What the UI calls: alerts."""
+
+    _b: backend.Backend
+
+    # Alerts and the tray.
+    def alerts(self):
+        a = self._b.ui_hooks.get("alerts")
+        return {"history": (a.data["history"] if a else [])[:50], "running": bool(a)}
+
+    def test_alert(self):
+        a = self._b.ui_hooks.get("alerts")
+        if not a:
+            return {"ok": False, "message": "Notifications only work in the app."}
+        a.test()
+        return {"ok": True}

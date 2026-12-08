@@ -1,0 +1,122 @@
+"""The API the UI calls. Every method takes and returns JSON values.
+
+Each topic's calls live next to its code; this file puts them together.
+"""
+
+from __future__ import annotations
+
+
+import threading
+
+import alerts
+import backend
+import challenges
+import community
+import desktop
+import discord_rpc
+import feeds
+import friends
+import library
+import live
+import refresh
+import report
+import steamlocal
+import store
+import updater
+
+
+class Api(
+    updater.UpdatesApi,
+    report.ReportApi,
+    desktop.DesktopApi,
+    refresh.RefreshApi,
+    library.LibraryApi,
+    friends.FriendsApi,
+    live.LiveApi,
+    store.StoreApi,
+    feeds.FeedsApi,
+    community.ReaderApi,
+    alerts.AlertsApi,
+    challenges.ChallengesApi,
+    discord_rpc.DiscordApi,
+):
+    """Everything the UI calls."""
+
+    def log_client_error(self, message="", where="page"):
+        """Errors in Popped's own page."""
+        backend.log_error(f"page: {str(where)[:80]}", str(message)[:4000])
+        return True
+
+    def __init__(self, backend: backend.Backend):
+        self._b = backend
+
+    # Boot and status.
+    def bootstrap(self):
+        b = self._b
+        return {
+            "settings": {
+                **{k: v for k, v in b.settings.items() if k not in backend.SECRETS},
+                "key_set": bool(b.settings["key"]),
+                "sgdb_set": bool(b.settings.get("sgdb_key")),
+                "yt_set": bool(b.settings.get("yt_key")),
+            },
+            "player": b.lib.get("player"),
+            "refreshed_at": b.lib.get("refreshed_at"),
+            "has_data": bool(b.lib.get("games")),
+            "pace": b.pace_factor(),
+            "art_base": f"http://127.0.0.1:{b.art_port}" if b.art_port else "",
+            "frame": "custom" if b.ui_hooks.get("win") else "native",
+            "icon": self.app_icon(),
+            "version": backend.VERSION,
+            "installed": backend.INSTALLED,
+        }
+
+    def win(self, what):
+        """Window buttons: min, max, close, or top / topleft / topright to resize.
+        Returns whether the window is maximized.
+        """
+        fn = self._b.ui_hooks.get("win")
+        return fn(str(what)) if fn else False
+
+    def status(self):
+        b = self._b
+        try:
+            downloads = steamlocal.downloads()
+        except Exception:  # noqa: BLE001  Steam files are optional
+            downloads = []
+        return {
+            "refresh": b.progress,
+            "friends": b.friend_progress,
+            "downloads": downloads,
+            "wishlist": {k: b.wishlist.get(k) for k in ("running", "done", "total", "error")},
+            "session": b.session_status(),
+        }
+
+    # Settings.
+    def save_settings(self, new):
+        b = self._b
+        new = dict(new or {})
+        new.pop("key_set", None)
+        new.pop("sgdb_set", None)
+        new.pop("yt_set", None)
+        for secret in backend.SECRETS:
+            if new.get(secret) in (None, "", "__keep__"):
+                new.pop(secret, None)
+        old_identity = (b.settings["key"], b.settings["user"])
+        b.settings = backend.typed_merge(b.settings, new)
+        b.clean_settings()
+        b.save_settings()
+        changed = old_identity != (b.settings["key"], b.settings["user"])
+        return {"ok": True, "identity_changed": changed, "pace": b.pace_factor()}
+
+    def close_choice(self, choice, remember=True):
+        """What to do when the window closes: tray or quit."""
+        if choice not in ("tray", "quit"):
+            return False
+        if remember:
+            self._b.settings["close_action"] = choice
+            self._b.save_settings()
+        fn = self._b.ui_hooks.get("hide" if choice == "tray" else "quit")
+        if fn:
+            threading.Thread(target=fn, daemon=True).start()
+        return True

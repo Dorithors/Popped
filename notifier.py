@@ -1,14 +1,11 @@
-"""
-Achievement notifier: detects unlocks while you play and shows a console-style popup.
+r"""Achievement notifier: finds unlocks while you play and shows a popup.
 
-How detection works (Windows):
-  1. Every 0.5 s, read HKCU\\Software\\Valve\\Steam\\RunningAppID to see which game is running.
-  2. Watch Steam\\appcache\\stats\\UserGameStats_<accountid>_<appid>.bin. Steam rewrites it
-     the moment an achievement unlocks.
-  3. When it changes (or every `poll_seconds` as a backup), ask the Steam Web API which
-     achievements are unlocked and show a popup for anything new.
-No Steamworks SDK needed. Popups appear over borderless/windowed games, not exclusive fullscreen.
+  1. Every 0.5 s, read RunningAppID in the registry to see which game is running.
+  2. Watch the game's stats file in Steam\appcache\stats. Steam writes it the moment you unlock something.
+  3. When it changes, show a popup for anything new. The Steam Web API is the backup.
+Popups show over borderless and windowed games, not exclusive fullscreen.
 """
+
 from __future__ import annotations
 
 import sys
@@ -16,75 +13,91 @@ import threading
 import time
 from pathlib import Path
 
+import backend
+import sessions
+import steamlocal
+
 STEAM64_BASE = 76561197960265728
 
 DEFAULT_NOTIFY = {
     "enabled": True,
-    "style": "ps5",            # ps3 | ps4 | ps5 | x360 | xone | xseries | steam
-    "position": "default",     # default | top-left | top-center | top-right | bottom-left | bottom-center | bottom-right
+    "style": "ps5",  # ps3, ps4, ps5, x360, xone, xseries or steam.
+    "position": "default",  # default, top-left, top-center, top-right, bottom-left, bottom-center or bottom-right.
     "scale": 1.0,
     "volume": 0.8,
     "duration": 6,
     "monitor": 0,
-    "gold_below": 5.0,         # PlayStation: < 5% = Gold
-    "silver_below": 20.0,      #              < 20% = Silver, else Bronze
-    "rare_below": 10.0,        # Xbox: < 10% = Rare achievement
-    "gamerscore": True,        # Xbox styles: show a made-up G score based on rarity
-    "xbox_color": "#107c10",   # Xbox One / Series accent colour
+    "gold_below": 5.0,  # PlayStation: under 5% is Gold,
+    "silver_below": 20.0,  # under 20% Silver, else Bronze.
+    "rare_below": 10.0,  # Xbox: under 10% is a rare achievement.
+    "gamerscore": True,  # Xbox styles: a made-up G score based on rarity.
+    "xbox_color": "#107c10",  # Xbox One and Series accent colour.
     "poll_seconds": 20,
     "startup": False,
 }
 
-STYLE_DEFAULT_POS = {"ps3": "top-right", "ps4": "top-left", "ps5": "top-right",
-                     "x360": "bottom-center", "xone": "bottom-center", "xseries": "bottom-center",
-                     "steam": "bottom-right"}
+STYLE_DEFAULT_POS = {
+    "ps3": "top-right",
+    "ps4": "top-left",
+    "ps5": "top-right",
+    "x360": "bottom-center",
+    "xone": "bottom-center",
+    "xseries": "bottom-center",
+    "steam": "bottom-right",
+}
 OVERLAY_W, OVERLAY_H = 560, 200
 
 
-def tier_for(pct, completed: bool, cfg: dict, style: str) -> str:
+def tier_for(pct, completed: bool, settings: dict, style: str) -> str:
+    playstation = style.startswith("ps")
     if completed:
-        return "platinum" if style.startswith("ps") else "complete"
-    if style.startswith("ps"):
-        if pct is not None and pct < cfg["gold_below"]:
-            return "gold"
-        if pct is not None and pct < cfg["silver_below"]:
-            return "silver"
-        return "bronze"
-    return "rare" if pct is not None and pct < cfg["rare_below"] else "normal"
+        return "platinum" if playstation else "complete"
+    if pct is None:
+        return "bronze" if playstation else "normal"
+    if playstation:
+        return (
+            "gold"
+            if pct < settings["gold_below"]
+            else "silver"
+            if pct < settings["silver_below"]
+            else "bronze"
+        )
+    return "rare" if pct < settings["rare_below"] else "normal"
 
 
 def gamerscore(pct) -> int:
     if pct is None:
         return 10
-    for limit, g in ((50, 5), (20, 10), (10, 20), (5, 30), (1, 50)):
+    for limit, score in ((50, 5), (20, 10), (10, 20), (5, 30), (1, 50)):
         if pct >= limit:
-            return g
+            return score
     return 100
 
 
 def read_registry(name: str):
-    if not sys.platform.startswith("win"):
+    if sys.platform != "win32":
         return None
     try:
         import winreg
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as k:
-            return winreg.QueryValueEx(k, name)[0]
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
+            return winreg.QueryValueEx(key, name)[0]
     except OSError:
         return None
 
 
 def running_appid() -> int:
-    v = read_registry("RunningAppID")
+    value = read_registry("RunningAppID")
     try:
-        return int(v or 0)
+        return int(value or 0)
     except (TypeError, ValueError):
         return 0
 
 
 def steam_path() -> Path | None:
-    p = read_registry("SteamPath")
-    if p and Path(p).exists():
-        return Path(p)
+    path = read_registry("SteamPath")
+    if path and Path(path).exists():
+        return Path(path)
     for guess in (r"C:\Program Files (x86)\Steam", r"C:\Program Files\Steam"):
         if Path(guess).exists():
             return Path(guess)
@@ -92,271 +105,348 @@ def steam_path() -> Path | None:
 
 
 class Notifier:
-    def __init__(self, backend, show_callback):
-        self.b = backend
-        self.show = show_callback          # show(payload) -> displays the popup
+    def __init__(self, app, show_callback):
+        self.app = app
+        self.show = show_callback  # show(payload) shows the popup.
         self.current = 0
-        self.baseline: set[str] = set()
+        self.baseline: set[str] | None = set()
         self.stats_file: Path | None = None
         self.mtime = 0.0
         self.last_poll = 0.0
         self.history: list[dict] = []
         self.status = "idle"
-        self._stop = False
+        self.stopped = False
+        self.api_answer: dict[str, dict] = {}  # The last GetPlayerAchievements, by apiname.
+        self.session_app = 0
+        self.session_beat = 0.0
 
     @property
-    def cfg(self) -> dict:
-        return self.b.settings["notify"]
+    def settings(self) -> dict:
+        return self.app.settings["notify"]
 
     def start(self):
-        threading.Thread(target=self._loop, daemon=True).start()
+        threading.Thread(target=self.loop, daemon=True).start()
 
     def stop(self):
-        self._stop = True
+        self.stopped = True
 
-    # ------------------------------------------------------------------ #
-    def _api_unlocked(self, appid: int) -> set[str] | None:
-        from backend import steam_get
-        key = self.b.settings.get("key")
-        steamid = (self.b.lib.get("player") or {}).get("steamid")
-        if not key or not steamid:
-            return None
-        pa = steam_get("ISteamUserStats/GetPlayerAchievements/v1/",
-                       {"key": key, "steamid": steamid, "appid": appid, "l": "english"})
-        achs = (((pa or {}).get("playerstats") or {}).get("achievements"))
-        if achs is None:
-            return None
-        self._last_raw = {a["apiname"]: a for a in achs}
-        return {a["apiname"] for a in achs if a.get("achieved")}
+    @property
+    def steamid(self):
+        return (self.app.lib.get("player") or {}).get("steamid")
 
-    def _local_unlocked(self, appid: int) -> dict[str, int] | None:
-        """Unlocks from Steam's own stats cache: written the moment you unlock something."""
+    def api_unlocked(self, appid: int) -> set[str] | None:
+        key = self.app.settings.get("key")
+        if not key or not self.steamid:
+            return None
+        answer = backend.steam_get(
+            "ISteamUserStats/GetPlayerAchievements/v1/",
+            {"key": key, "steamid": self.steamid, "appid": appid, "l": "english"},
+        )
+        achievements = ((answer or {}).get("playerstats") or {}).get("achievements")
+        if achievements is None:
+            return None
+        self.api_answer = {a["apiname"]: a for a in achievements}
+        return {a["apiname"] for a in achievements if a.get("achieved")}
+
+    def local_unlocked(self, appid: int) -> dict[str, int] | None:
+        """Unlocks from Steam's own stats file."""
         try:
-            import steamlocal
-            return steamlocal.unlocked((self.b.lib.get("player") or {}).get("steamid"), appid)
-        except Exception:  # noqa: BLE001  odd file: fall back to the Web API
+            return steamlocal.unlocked(self.steamid, appid)
+        except Exception:  # noqa: BLE001  An odd file: the Web API is the backup.
             return None
 
-    def _stats_path(self, appid: int) -> Path | None:
-        sp = steam_path()
-        steamid = (self.b.lib.get("player") or {}).get("steamid")
-        if not sp or not steamid:
+    def stats_path(self, appid: int) -> Path | None:
+        steam = steam_path()
+        if not steam or not self.steamid:
             return None
-        return sp / "appcache" / "stats" / f"UserGameStats_{int(steamid) - STEAM64_BASE}_{appid}.bin"
+        account = int(self.steamid) - STEAM64_BASE
+        return steam / "appcache" / "stats" / f"UserGameStats_{account}_{appid}.bin"
 
-    def _loop(self):
-        while not self._stop:
+    def loop(self):
+        while not self.stopped:
             try:
-                self._tick()
-            except Exception as e:  # never let the watcher die
+                self.tick()
+            except Exception as e:  # Never let the watcher stop.
                 self.status = f"error: {e}"
-            time.sleep(0.5)   # only a timestamp and a registry value are read: cheap enough to check twice a second
+            time.sleep(0.5)  # Cheap enough to check twice a second.
 
-    def _track_session(self, appid: int):
-        """Play session log (sessions.py) and the after-playing refresh: runs even when popups are off."""
-        import sessions
-        prev = getattr(self, "sess_app", 0)
-        if appid != prev:
+    def track_session(self, appid: int):
+        """Play sessions and the refresh after playing. Runs even when popups are off."""
+        previous = self.session_app
+        if appid != previous:
             try:
-                if prev:
-                    sessions.stop(prev)
-                    live = self.b.session
-                    if live and live.get("active") and live.get("appid") == prev:
-                        self.b.end_session()          # the top-bar timer stops with the game (it calls game_ended)
+                if previous:
+                    sessions.stop(previous)
+                    live = self.app.session
+                    if live and live.get("active") and live.get("appid") == previous:
+                        self.app.end_session()  # The top bar timer stops with the game.
                     else:
-                        self.b.game_ended(prev)
+                        self.app.game_ended(previous)
                 if appid:
                     sessions.start(appid)
-                    if getattr(self.b, "auto_after_play", False):   # main app: live session timer for any game
-                        self.b.begin_session(appid, from_steam=True)
-                        self.b.game_started(appid)                     # companion opens by itself if prepared
-            except Exception:  # noqa: BLE001  logging must never break popups
+                    if self.app.auto_after_play:  # Main app: session timer for any game.
+                        self.app.begin_session(appid, from_steam=True)
+                        self.app.game_started(appid)  # The companion opens by itself.
+            except Exception:  # noqa: BLE001  The session log never stops popups.
                 pass
-            self.sess_app, self.sess_beat = appid, time.time()
-        elif appid and time.time() - getattr(self, "sess_beat", 0) >= 60:
-            self.sess_beat = time.time()
+            self.session_app, self.session_beat = appid, time.time()
+        elif appid and time.time() - self.session_beat >= 60:
+            self.session_beat = time.time()
             try:
                 sessions.beat(appid)
             except Exception:  # noqa: BLE001
                 pass
 
-    def _tick(self):
+    def tick(self):
         appid = running_appid()
-        self._track_session(appid)
-        if not self.cfg.get("enabled"):
+        self.track_session(appid)
+        if not self.settings.get("enabled"):
             self.status = "off"
             return
         if appid != self.current:
             self.current = appid
             self.baseline, self.stats_file, self.mtime = None, None, 0.0
             if appid:
-                local = self._local_unlocked(appid)
-                api = self._api_unlocked(appid)
-                # None = no answer from either yet: the first one becomes the baseline later (an empty
-                # baseline would announce every achievement you already have)
-                have = [x for x in (local, api) if x is not None]
-                self.baseline = set().union(*have) if have else None
-                self.stats_file = self._stats_path(appid)
-                self.mtime = self._mtime()
+                local = self.local_unlocked(appid)
+                api = self.api_unlocked(appid)
+                # None means no answer yet. The first answer becomes the baseline.
+                answers = [found for found in (local, api) if found is not None]
+                self.baseline = set().union(*answers) if answers else None
+                self.stats_file = self.stats_path(appid)
+                self.mtime = self.stats_mtime()
                 self.last_poll = time.time()
-                g = self.b._games_by_id.get(appid)
-                self.status = f"watching {g['name'] if g else appid}"
+                game = self.app._games_by_id.get(appid)
+                self.status = f"watching {game['name'] if game else appid}"
             else:
                 self.status = "waiting for a game"
             return
         if not appid:
-            self.status = "waiting for a game" if sys.platform.startswith("win") else "only works on Windows"
+            self.status = (
+                "waiting for a game" if sys.platform == "win32" else "only works on Windows"
+            )
             return
-        changed = self._mtime() != self.mtime
-        due = time.time() - self.last_poll >= float(self.cfg.get("poll_seconds", 20))
+        changed = self.stats_mtime() != self.mtime
+        due = time.time() - self.last_poll >= float(self.settings.get("poll_seconds", 20))
         if not (changed or due):
             return
-        self.mtime = self._mtime()
+        self.mtime = self.stats_mtime()
         self.last_poll = time.time()
         if changed and self.baseline is not None:
-            # Steam's local stats cache knows at once; the Web API can lag minutes behind (issue #3)
-            local = self._local_unlocked(appid)
+            # Steam's stats file knows right away, the Web API can be minutes behind.
+            local = self.local_unlocked(appid)
             new = set(local or {}) - self.baseline
             if new:
                 self.baseline |= new
-                self._announce(appid, new, times=local)
+                self.announce(appid, new, times=local)
                 return
             if local is not None:
-                changed = False   # the file changed for a stat, not an unlock: no need to hurry the Web API
+                changed = False  # A stat changed, not an achievement.
                 if not due:
                     return
-        # the Web API as a backup (games this PC has no stats file for); it can lag the local file
-        for wait in ((0, 2, 4, 8) if changed else (0,)):
+        # The Web API as a backup.
+        for wait in (0, 2, 4, 8) if changed else (0,):
             time.sleep(wait)
-            got = self._api_unlocked(appid)
+            got = self.api_unlocked(appid)
             if got is None:
                 continue
-            if self.baseline is None:   # first answer for this game: that's what you had, nothing new
+            if self.baseline is None:  # First answer for this game: nothing new.
                 self.baseline = got
                 break
             new = got - self.baseline
             if new:
                 self.baseline |= got
-                self._announce(appid, new)
+                self.announce(appid, new)
                 break
 
-    def _mtime(self) -> float:
+    def stats_mtime(self) -> float:
         try:
             return self.stats_file.stat().st_mtime if self.stats_file else 0.0
         except OSError:
             return 0.0
 
-    def _announce(self, appid: int, new_apis: set[str], times: dict | None = None):
-        g = self.b._games_by_id.get(appid)
-        meta = {a["api"]: a for a in (g or {}).get("achievements", [])}
-        raw = dict(getattr(self, "_last_raw", {}))
-        total = len(raw) or (g or {}).get("total_ach", 0)
-        for a, t in (times or {}).items():   # unlock times from the local stats cache
-            if a in new_apis:
-                raw[a] = {**raw.get(a, {}), "unlocktime": t}
-        unlocked_now = len(self.baseline)
-        items = sorted(new_apis, key=lambda a: raw.get(a, {}).get("unlocktime", 0))
-        try:   # feed the live session (and its goal) right away
-            self.b.session_unlocked(appid, [{"api": a, "name": meta.get(a, {}).get("name", a), "icon": meta.get(a, {}).get("icon", ""),
-                                             "pct": meta.get(a, {}).get("pct"), "t": raw.get(a, {}).get("unlocktime") or int(time.time())} for a in items])
+    def announce(self, appid: int, new_apis: set[str], times: dict | None = None):
+        game = self.app._games_by_id.get(appid) or {}
+        known = {a["api"]: a for a in game.get("achievements", [])}
+        answer = dict(self.api_answer)
+        total = len(answer) or game.get("total_ach", 0)  # Counted before local times are added.
+        for api, unlocked_at in (times or {}).items():  # Unlock times from the stats file.
+            if api in new_apis:
+                answer[api] = {**answer.get(api, {}), "unlocktime": unlocked_at}
+        unlocked_now = len(self.baseline or ())
+        new = sorted(new_apis, key=lambda api: answer.get(api, {}).get("unlocktime", 0))
+
+        def unlock_time(api):
+            return answer.get(api, {}).get("unlocktime") or int(time.time())
+
+        try:  # Add them to the live session.
+            self.app.session_unlocked(
+                appid,
+                [
+                    {
+                        "api": api,
+                        "name": known.get(api, {}).get("name", api),
+                        "icon": known.get(api, {}).get("icon", ""),
+                        "pct": known.get(api, {}).get("pct"),
+                        "t": unlock_time(api),
+                    }
+                    for api in new
+                ],
+            )
         except Exception:  # noqa: BLE001
             pass
-        for i, api in enumerate(items):
-            m = meta.get(api, {})
-            if m:
-                m["achieved"], m["t"] = True, raw.get(api, {}).get("unlocktime") or int(time.time())
-            completed = (i == len(items) - 1) and total and unlocked_now >= total
+        # Popups can be switched off per game (game properties).
+        show = self.show if appid not in self.app.user.get("no_popups", []) else (lambda p: None)
+        for number, api in enumerate(new, 1):
+            ach, from_api = known.get(api, {}), answer.get(api, {})
+            if ach:
+                ach["achieved"], ach["t"] = True, unlock_time(api)
+            completed = bool(number == len(new) and total and unlocked_now >= total)
             payload = self.build_payload(
-                game=(g or {}).get("name", raw.get(api, {}).get("name", "")),
-                name=m.get("name") or raw.get(api, {}).get("name") or api,
-                desc=m.get("desc") or raw.get(api, {}).get("description", ""),
-                icon=m.get("icon", ""), pct=m.get("pct"), completed=bool(completed), appid=appid)
+                game=game.get("name", from_api.get("name", "")),
+                name=ach.get("name") or from_api.get("name") or api,
+                desc=ach.get("desc") or from_api.get("description", ""),
+                icon=ach.get("icon", ""),
+                pct=ach.get("pct"),
+                appid=appid,
+            )
             self.history.insert(0, {**payload, "t": int(time.time())})
             del self.history[50:]
-            self.show(payload)
-            done_set = None if completed else self._set_completed(appid, api, meta)
-            if done_set:   # Steam's achievement sets: this unlock finished one ("Set complete")
-                self.show(self.build_payload(game=payload["game"], name=done_set["name"], desc="Set complete",
-                                             icon=payload["icon"], pct=None, completed=True, appid=appid, is_completion=True,
-                                             progress={"unlocked": done_set["total"], "total": done_set["total"]}))
-            if completed:  # a 100% popup follows the last achievement
-                self.show(self.build_payload(game=payload["game"], name=payload["game"],
-                                             desc="All achievements unlocked", icon=payload["icon"],
-                                             pct=None, completed=True, appid=appid, is_completion=True))
-        from backend import save_json, F_LIBRARY
-        save_json(F_LIBRARY, self.b.lib)
+            show(payload)
+            finished_set = None if completed else self.set_completed(appid, api, known)
+            if finished_set:  # This unlock finished an achievement set.
+                progress = {"unlocked": finished_set["total"], "total": finished_set["total"]}
+                show(
+                    self.completion_payload(payload, finished_set["name"], "Set complete", progress)
+                )
+            if completed:  # A 100% popup follows the last achievement.
+                show(self.completion_payload(payload, payload["game"], "All achievements unlocked"))
+        backend.save_json(backend.F_LIBRARY, self.app.lib)
 
-    def _set_completed(self, appid: int, api: str, meta: dict):
-        """The achievement set (Steam's base game / DLC / mode groups) this unlock just completed, if any."""
-        c = self.b.sets.get(str(appid)) or {}
-        of, groups = c.get("of") or {}, {gr["id"]: gr for gr in c.get("groups") or []}
-        gid = of.get(api)
-        if gid is None or len(groups) < 2 or gid not in groups:
-            return None
-        arch = set(c.get("arch") or [])
-        apis = [a for a, g in of.items() if g == gid and a not in arch]
-        if not apis or not all((meta.get(a) or {}).get("achieved") for a in apis):
-            return None
-        return {"name": groups[gid].get("name") or "Base game", "total": len(apis)}
+    def completion_payload(self, payload: dict, name: str, desc: str, progress=None) -> dict:
+        return self.build_payload(
+            game=payload["game"],
+            name=name,
+            desc=desc,
+            icon=payload["icon"],
+            pct=None,
+            appid=payload["appid"],
+            is_completion=True,
+            progress=progress,
+        )
 
-    def build_payload(self, game, name, desc, icon, pct, completed, appid=0, is_completion=False,
-                      style=None, tier=None, progress=None) -> dict:
-        cfg = self.cfg
-        style = style or cfg["style"]
-        tier = tier or tier_for(pct, is_completion, cfg, style)
-        pos = cfg.get("position", "default")
-        if pos == "default":
-            pos = STYLE_DEFAULT_POS.get(style, "top-right")
-        g = self.b._games_by_id.get(appid) if appid else None
-        progress = progress or ({"unlocked": sum(1 for x in g["achievements"] if x["achieved"]), "total": g["total_ach"]} if g else None)
-        from backend import icon_url
-        icon = icon_url(icon)
-        return {"style": style, "tier": tier, "game": game, "name": name, "desc": desc, "icon": icon,
-                "progress": progress,
-                "pct": pct, "appid": appid, "position": pos, "scale": float(cfg.get("scale", 1)),
-                "volume": float(cfg.get("volume", .8)), "duration": float(cfg.get("duration", 6)),
-                "gamerscore": gamerscore(pct) if cfg.get("gamerscore") else None,
-                "sound": self.custom_sound(style, tier), "completion": is_completion,
-                "xbox_color": cfg.get("xbox_color", "#107c10")}
+    def set_completed(self, appid: int, api: str, known: dict):
+        """The achievement set this unlock just finished, if any."""
+        sets = self.app.sets.get(str(appid)) or {}
+        set_of = sets.get("of") or {}
+        groups = {group["id"]: group for group in sets.get("groups") or []}
+        group = set_of.get(api)
+        if group is None or len(groups) < 2 or group not in groups:
+            return None
+        archived = set(sets.get("arch") or [])
+        apis = [a for a, g in set_of.items() if g == group and a not in archived]
+        if not apis or not all((known.get(a) or {}).get("achieved") for a in apis):
+            return None
+        return {"name": groups[group].get("name") or "Base game", "total": len(apis)}
+
+    def build_payload(
+        self,
+        game,
+        name,
+        desc,
+        icon,
+        pct,
+        appid=0,
+        is_completion=False,
+        style=None,
+        tier=None,
+        progress=None,
+    ) -> dict:
+        settings = self.settings
+        style = style or settings["style"]
+        tier = tier or tier_for(pct, is_completion, settings, style)
+        position = settings.get("position", "default")
+        if position == "default":
+            position = STYLE_DEFAULT_POS.get(style, "top-right")
+        owned = self.app._games_by_id.get(appid) if appid else None
+        if not progress and owned:
+            unlocked = sum(1 for a in owned["achievements"] if a["achieved"])
+            progress = {"unlocked": unlocked, "total": owned["total_ach"]}
+        return {
+            "style": style,
+            "tier": tier,
+            "game": game,
+            "name": name,
+            "desc": desc,
+            "icon": backend.icon_url(icon),
+            "progress": progress,
+            "pct": pct,
+            "appid": appid,
+            "position": position,
+            "scale": float(settings.get("scale", 1)),
+            "volume": float(settings.get("volume", 0.8)),
+            "duration": float(settings.get("duration", 6)),
+            "gamerscore": gamerscore(pct) if settings.get("gamerscore") else None,
+            "sound": self.custom_sound(style, tier),
+            "completion": is_completion,
+            "xbox_color": settings.get("xbox_color", "#107c10"),
+        }
 
     def custom_sound(self, style: str, tier: str) -> str:
-        """Return a relative path to a user-supplied sound file, if one exists."""
-        from backend import DATA
-        base = DATA / "sounds"
-        for folder in (base / style, base):
+        """Path to your own sound file, if there is one."""
+        sounds = backend.DATA / "sounds"
+        for folder in (sounds / style, sounds):
             for ext in ("mp3", "wav", "ogg", "m4a"):
-                f = folder / f"{tier}.{ext}"
-                if f.exists():
-                    return f.relative_to(DATA.parent).as_posix()
+                file = folder / f"{tier}.{ext}"
+                if file.exists():
+                    return file.relative_to(backend.DATA.parent).as_posix()
         return ""
 
     def preview(self, style: str | None = None, tier: str | None = None):
-        """Show a sample popup using a real achievement from your library if possible."""
-        sample = None
-        for g in self.b.lib.get("games", []):
-            for a in g.get("achievements", []):
-                if a.get("icon") and a["achieved"]:
-                    sample = (g, a)
-                    break
-            if sample:
-                break
-        style = style or self.cfg["style"]
+        """Shows a test popup, with a real achievement from your library when possible."""
+        sample = next(
+            (
+                (g, a)
+                for g in self.app.lib.get("games", [])
+                for a in g.get("achievements", [])
+                if a.get("icon") and a["achieved"]
+            ),
+            None,
+        )
+        style = style or self.settings["style"]
         if sample:
-            g, a = sample
-            game, name, desc, icon, pct = g["name"], a["name"], a["desc"], a["icon"], a["pct"]
+            game, ach = sample
+            game_name, name, desc, icon, pct = (
+                game["name"],
+                ach["name"],
+                ach["desc"],
+                ach["icon"],
+                ach["pct"],
+            )
         else:
-            game, name, desc, icon, pct = "Sample Game", "Speed Demon", "Finish a level in under 60 seconds", "sample-icon.svg", 4.2
-        if not tier:
-            tier = tier_for(pct, False, self.cfg, style)
+            game_name, name, desc, icon, pct = (
+                "Sample Game",
+                "Speed Demon",
+                "Finish a level in under 60 seconds",
+                "sample-icon.svg",
+                4.2,
+            )
+        tier = tier or tier_for(pct, False, self.settings, style)
         completion = tier in ("platinum", "complete")
-        p = self.build_payload(game=game, name=game if completion else name,
-                               desc="All achievements unlocked" if completion else desc, icon=icon, pct=pct,
-                               completed=completion, is_completion=completion, style=style, tier=tier,
-                               appid=sample[0]["appid"] if sample else 0)
-        if completion:   # the sample game isn't really finished: show the full bar a real completion has
-            total = (p.get("progress") or {}).get("total") or 40
-            p["progress"] = {"unlocked": total, "total": total}
-        elif not p.get("progress"):
-            p["progress"] = {"unlocked": 12, "total": 40}
-        self.show(p)
-        return p
+        payload = self.build_payload(
+            game=game_name,
+            name=game_name if completion else name,
+            desc="All achievements unlocked" if completion else desc,
+            icon=icon,
+            pct=pct,
+            is_completion=completion,
+            style=style,
+            tier=tier,
+            appid=sample[0]["appid"] if sample else 0,
+        )
+        if completion:  # Show a full bar like a real completion.
+            total = (payload.get("progress") or {}).get("total") or 40
+            payload["progress"] = {"unlocked": total, "total": total}
+        elif not payload.get("progress"):
+            payload["progress"] = {"unlocked": 12, "total": 40}
+        self.show(payload)
+        return payload

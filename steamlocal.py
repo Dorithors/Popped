@@ -1,36 +1,36 @@
-"""Read-only access to the local Steam install: which games are installed, their size on disk, and
-what Steam is downloading or updating. Nothing here writes to Steam's files or sends them anywhere.
-
-  <Steam>/steamapps/libraryfolders.vdf          every Steam library folder
-  <library>/steamapps/appmanifest_<appid>.acf   one installed (or installing) game each
-Install, uninstall and download actions themselves stay in Steam (steam://install, steam://uninstall,
-steam://open/downloads).
+"""Reads the local Steam install: installed games, size on disk and downloads.
+Nothing here writes to Steam's files.
 """
+
 from __future__ import annotations
 
+import json
 import os
 import re
+import struct
 import threading
 import time
 from pathlib import Path
 
-# EAppState bits Steam writes into StateFlags
+# StateFlags bits.
 FULLY_INSTALLED, UPDATE_REQUIRED = 4, 2
 UPDATE_RUNNING, UPDATE_PAUSED, UPDATE_STARTED = 256, 512, 1024
 UNINSTALLING, VALIDATING, ADDING_FILES, PREALLOCATING = 2048, 131072, 262144, 524288
 DOWNLOADING, STAGING, COMMITTING = 1048576, 2097152, 4194304
-BUSY = UPDATE_RUNNING | UPDATE_STARTED | VALIDATING | ADDING_FILES | PREALLOCATING | DOWNLOADING | STAGING | COMMITTING
+BUSY = UPDATE_RUNNING | UPDATE_STARTED | VALIDATING | ADDING_FILES | PREALLOCATING | DOWNLOADING
+BUSY |= STAGING | COMMITTING
+STEAM64 = 76561197960265728
 
-_lock = threading.Lock()
-_cache: dict = {"at": 0.0, "libs": [], "mtimes": {}, "apps": {}}
+lock = threading.Lock()
+manifests: dict = {"at": 0.0, "libs": [], "libs_at": 0.0, "mtimes": {}, "apps": {}}
 
 
 def parse_vdf(text: str) -> dict:
-    """Minimal parser for Valve's text KeyValues format ("key" "value" / "key" { ... })."""
+    """Parser for Valve's text KeyValues format."""
     tokens = re.findall(r'"((?:[^"\\]|\\.)*)"|([{}])', text)
     root: dict = {}
     stack, key = [root], None
-    for s, brace in tokens:
+    for value, brace in tokens:
         if brace == "{":
             new: dict = {}
             stack[-1][key if key is not None else ""] = new
@@ -41,17 +41,18 @@ def parse_vdf(text: str) -> dict:
                 stack.pop()
             key = None
         elif key is None:
-            key = s
+            key = value
         else:
-            stack[-1][key] = s.replace("\\\\", "\\")
+            stack[-1][key] = value.replace("\\\\", "\\")
             key = None
     return root
 
 
 def steam_root() -> Path | None:
     try:
-        from notifier import steam_path
-        return steam_path()
+        import notifier
+
+        return notifier.steam_path()
     except Exception:  # noqa: BLE001
         return None
 
@@ -60,24 +61,26 @@ def libraries() -> list[Path]:
     root = steam_root()
     if not root:
         return []
-    out = [root]
+    found = [root]
     try:
-        vdf = parse_vdf((root / "steamapps" / "libraryfolders.vdf").read_text(encoding="utf-8", errors="replace"))
-        for v in (vdf.get("libraryfolders") or {}).values():
-            if isinstance(v, dict) and v.get("path"):
-                out.append(Path(v["path"]))
+        text = (root / "steamapps" / "libraryfolders.vdf").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        for folder in (parse_vdf(text).get("libraryfolders") or {}).values():
+            if isinstance(folder, dict) and folder.get("path"):
+                found.append(Path(folder["path"]))
     except OSError:
         pass
-    seen, uniq = set(), []
-    for p in out:
-        k = str(p).lower().rstrip("\\/")
-        if k not in seen and (p / "steamapps").is_dir():
-            seen.add(k)
-            uniq.append(p)
-    return uniq
+    seen, out = set(), []
+    for path in found:
+        key = str(path).lower().rstrip("\\/")
+        if key not in seen and (path / "steamapps").is_dir():
+            seen.add(key)
+            out.append(path)
+    return out
 
 
-def _state(flags: int, a: dict) -> str:
+def state(flags: int) -> str:
     if flags & UNINSTALLING:
         return "uninstalling"
     if flags & UPDATE_PAUSED:
@@ -91,214 +94,262 @@ def _state(flags: int, a: dict) -> str:
     return "unknown"
 
 
-def _read(path: Path, lib: Path) -> dict | None:
+def read_manifest(path: Path, library: Path) -> dict | None:
     try:
-        a = parse_vdf(path.read_text(encoding="utf-8", errors="replace")).get("AppState") or {}
+        app = parse_vdf(path.read_text(encoding="utf-8", errors="replace")).get("AppState") or {}
     except OSError:
         return None
-    if not str(a.get("appid", "")).isdigit():
+    if not str(app.get("appid", "")).isdigit():
         return None
-    num = lambda k: int(a[k]) if str(a.get(k, "")).isdigit() else 0
+
+    def num(key):
+        return int(app[key]) if str(app.get(key, "")).isdigit() else 0
+
     flags = num("StateFlags")
-    # DLC you own for this game: installed DLC depots, plus DLC switched off in its properties
-    # (Steam only lists owned DLC there) and optional DLC
-    dlc = {int(d["dlcappid"]) for d in (a.get("InstalledDepots") or {}).values() if isinstance(d, dict) and str(d.get("dlcappid", "")).isdigit()}
-    for cfg in (a.get("UserConfig") or {}, a.get("MountedConfig") or {}):
-        for k in ("DisabledDLC", "optionaldlc"):
-            dlc |= {int(x) for x in re.findall(r"\d+", str(cfg.get(k) or ""))}
-    return {"appid": int(a["appid"]), "name": a.get("name", ""), "flags": flags, "state": _state(flags, a),
-            "size": num("SizeOnDisk"), "to_download": num("BytesToDownload"), "downloaded": num("BytesDownloaded"),
-            "to_stage": num("BytesToStage"), "staged": num("BytesStaged"), "updated": num("LastUpdated"),
-            "library": str(lib), "installdir": a.get("installdir", ""), "dlc": sorted(dlc)}
+    # DLC you own for this game.
+    dlc = {
+        int(depot["dlcappid"])
+        for depot in (app.get("InstalledDepots") or {}).values()
+        if isinstance(depot, dict) and str(depot.get("dlcappid", "")).isdigit()
+    }
+    for config in (app.get("UserConfig") or {}, app.get("MountedConfig") or {}):
+        for key in ("DisabledDLC", "optionaldlc"):
+            dlc |= {int(x) for x in re.findall(r"\d+", str(config.get(key) or ""))}
+    return {
+        "appid": int(app["appid"]),
+        "name": app.get("name", ""),
+        "flags": flags,
+        "state": state(flags),
+        "size": num("SizeOnDisk"),
+        "to_download": num("BytesToDownload"),
+        "downloaded": num("BytesDownloaded"),
+        "to_stage": num("BytesToStage"),
+        "staged": num("BytesStaged"),
+        "updated": num("LastUpdated"),
+        "library": str(library),
+        "installdir": app.get("installdir", ""),
+        "dlc": sorted(dlc),
+    }
+
+
+def install_folder(app: dict, must_exist: bool = True) -> Path | None:
+    """A game's folder under steamapps/common (only if it's there, unless must_exist is False)."""
+    if not app.get("installdir"):
+        return None
+    folder = Path(app["library"]) / "steamapps" / "common" / app["installdir"]
+    return folder if not must_exist or folder.is_dir() else None
 
 
 def installed(max_age: float = 4.0) -> dict[int, dict]:
-    """Every game with an app manifest, keyed by appid. Re-reads only manifests that changed."""
-    with _lock:
-        if time.time() - _cache["at"] < max_age:
-            return _cache["apps"]
-        if not _cache["libs"] or time.time() - _cache.get("libs_at", 0) > 300:
-            _cache["libs"], _cache["libs_at"] = libraries(), time.time()
+    """Every game with an app manifest, by appid. Only reads manifests that changed."""
+    with lock:
+        if time.time() - manifests["at"] < max_age:
+            return manifests["apps"]
+        if not manifests["libs"] or time.time() - manifests["libs_at"] > 300:
+            manifests["libs"], manifests["libs_at"] = libraries(), time.time()
         seen, apps = set(), {}
-        for lib in _cache["libs"]:
+        for library in manifests["libs"]:
             try:
-                entries = list(os.scandir(lib / "steamapps"))
+                entries = list(os.scandir(library / "steamapps"))
             except OSError:
                 continue
-            for e in entries:
-                if not (e.name.startswith("appmanifest_") and e.name.endswith(".acf")):
+            for entry in entries:
+                if not (entry.name.startswith("appmanifest_") and entry.name.endswith(".acf")):
                     continue
-                seen.add(e.path)
+                seen.add(entry.path)
                 try:
-                    mt = e.stat().st_mtime
+                    mtime = entry.stat().st_mtime
                 except OSError:
                     continue
-                old = _cache["mtimes"].get(e.path)
-                if old and old[0] == mt:
-                    rec = old[1]
+                known = manifests["mtimes"].get(entry.path)
+                if known and known[0] == mtime:
+                    app = known[1]
                 else:
-                    rec = _read(Path(e.path), lib)
-                    _cache["mtimes"][e.path] = (mt, rec)
-                if rec:
-                    apps[rec["appid"]] = rec
-        for gone in set(_cache["mtimes"]) - seen:
-            _cache["mtimes"].pop(gone, None)
-        _cache["apps"], _cache["at"] = apps, time.time()
+                    app = read_manifest(Path(entry.path), library)
+                    manifests["mtimes"][entry.path] = (mtime, app)
+                if app:
+                    apps[app["appid"]] = app
+        for gone in set(manifests["mtimes"]) - seen:
+            manifests["mtimes"].pop(gone, None)
+        manifests["apps"], manifests["at"] = apps, time.time()
         return apps
 
 
 def downloads() -> list[dict]:
-    """What Steam is downloading, updating or has paused/queued, most active first."""
+    """What Steam is downloading or updating, most active first."""
     out = []
-    for a in installed().values():
-        if a["state"] in ("downloading", "paused", "queued", "update", "uninstalling"):
-            total, done = a["to_download"], a["downloaded"]
-            if a["state"] == "downloading" and not total and a["to_stage"]:
-                total, done = a["to_stage"], a["staged"]
-            out.append({"appid": a["appid"], "name": a["name"], "state": a["state"],
-                        "pct": round(100 * done / total, 1) if total else None, "total": total, "done": done})
+    for app in installed().values():
+        if app["state"] in ("downloading", "paused", "queued", "update", "uninstalling"):
+            total, done = app["to_download"], app["downloaded"]
+            if app["state"] == "downloading" and not total and app["to_stage"]:
+                total, done = app["to_stage"], app["staged"]
+            out.append(
+                {
+                    "appid": app["appid"],
+                    "name": app["name"],
+                    "state": app["state"],
+                    "pct": round(100 * done / total, 1) if total else None,
+                    "total": total,
+                    "done": done,
+                    "size": app["size"],
+                }
+            )
     order = {"downloading": 0, "uninstalling": 1, "paused": 2, "queued": 3, "update": 4}
     out.sort(key=lambda d: (order.get(d["state"], 9), d["name"].lower()))
     return out
 
 
-# --------------------------------------------------------------------------- #
-# Your userdata folder: library collections and screenshots (read-only)
-# --------------------------------------------------------------------------- #
-STEAM64 = 76561197960265728
-_ud_cache: dict = {}
+parsed_files: dict = {}
 
 
 def userdata(steamid) -> Path | None:
     root = steam_root()
     if not root or not str(steamid or "").isdigit():
         return None
-    p = root / "userdata" / str(int(steamid) - STEAM64)
-    return p if p.is_dir() else None
+    folder = root / "userdata" / str(int(steamid) - STEAM64)
+    return folder if folder.is_dir() else None
 
 
-def _cached_file(path: Path, parse, kind: str = ""):
-    """Parse a file once per change (mtime). `kind` tells apart different parsers of the same file
-    (the stats schema is read for progress rules and for achievement bits): without it, whichever
-    read the file first won, and popups lost track of unlocks."""
+def cached_file(path: Path, parse, kind: str = ""):
+    """Parses a file once per change. `kind` tells different parsers of the same file apart."""
     try:
-        mt = path.stat().st_mtime
+        mtime = path.stat().st_mtime
     except OSError:
         return None
     key = f"{kind}|{path}"
-    hit = _ud_cache.get(key)
-    if hit and hit[0] == mt:
+    hit = parsed_files.get(key)
+    if hit and hit[0] == mtime:
         return hit[1]
     try:
-        val = parse(path)
-    except Exception:  # noqa: BLE001  odd file: treat as missing
-        val = None
-    _ud_cache[key] = (mt, val)
-    return val
+        value = parse(path)
+    except Exception:  # noqa: BLE001  An odd file counts as missing.
+        value = None
+    parsed_files[key] = (mtime, value)
+    return value
 
 
 def collections(steamid) -> list[dict]:
-    """Your Steam library collections (from Steam's own cloud-storage file). Manual collections list
-    their games; dynamic ones (Steam evaluates their filters itself) are marked dynamic, with no games."""
-    ud = userdata(steamid)
-    if not ud:
+    """Your Steam collections. Dynamic ones are marked, without games."""
+    folder = userdata(steamid)
+    if not folder:
         return []
-    import json
 
-    def parse(p: Path):
+    def parse(path: Path):
         out = []
-        for key, v in json.loads(p.read_text(encoding="utf-8")):
-            if not key.startswith("user-collections.") or v.get("is_deleted") or not v.get("value"):
+        for key, entry in json.loads(path.read_text(encoding="utf-8")):
+            if (
+                not key.startswith("user-collections.")
+                or entry.get("is_deleted")
+                or not entry.get("value")
+            ):
                 continue
-            val = json.loads(v["value"])
-            cid = val.get("id") or key.split(".", 1)[1]
-            if cid.startswith("partner-"):
+            collection = json.loads(entry["value"])
+            collection_id = collection.get("id") or key.split(".", 1)[1]
+            if collection_id.startswith("partner-"):
                 continue
-            removed = set(val.get("removed") or [])
-            apps = [int(a) for a in (val.get("added") or []) if a not in removed]
-            dynamic = bool(val.get("filterSpec")) and not apps   # filter-only: Steam decides what's in it
-            if not apps and not dynamic:
-                continue
-            out.append({"id": cid, "name": val.get("name") or cid, "appids": apps, "dynamic": dynamic})
+            removed = set(collection.get("removed") or [])
+            apps = [int(a) for a in (collection.get("added") or []) if a not in removed]
+            dynamic = bool(collection.get("filterSpec")) and not apps  # Steam decides what's in it.
+            if apps or dynamic:
+                name = collection.get("name") or collection_id
+                out.append({"id": collection_id, "name": name, "appids": apps, "dynamic": dynamic})
         out.sort(key=lambda c: (c["dynamic"], c["name"].lower()))
         return out
-    return _cached_file(ud / "config" / "cloudstorage" / "cloud-storage-namespace-1.json", parse) or []
+
+    return (
+        cached_file(folder / "config" / "cloudstorage" / "cloud-storage-namespace-1.json", parse)
+        or []
+    )
 
 
 SHOT_NAME = re.compile(r"^[\w.-]+\.(jpe?g|png)$", re.I)
 
 
 def screenshots(steamid) -> dict[int, list[dict]]:
-    """Screenshots you took with Steam (F12), per game, newest first. Only files that exist."""
-    ud = userdata(steamid)
-    if not ud:
+    """Your Steam screenshots per game, newest first."""
+    folder = userdata(steamid)
+    if not folder:
         return {}
-    remote = ud / "760" / "remote"
 
-    def parse(p: Path):
+    def parse(path: Path):
         out: dict[int, list[dict]] = {}
-        for appid, shots in (parse_vdf(p.read_text(encoding="utf-8", errors="replace")).get("screenshots") or {}).items():
+        listed = (
+            parse_vdf(path.read_text(encoding="utf-8", errors="replace")).get("screenshots") or {}
+        )
+        for appid, shots in listed.items():
             if not str(appid).isdigit() or not isinstance(shots, dict):
                 continue
-            for s in shots.values():
-                if not isinstance(s, dict) or not s.get("filename"):
+            for shot in shots.values():
+                if not isinstance(shot, dict) or not shot.get("filename"):
                     continue
-                name = os.path.basename(s["filename"])
-                out.setdefault(int(appid), []).append({"name": name, "t": int(s.get("creation") or 0),
-                                                       "w": int(s.get("width") or 0), "h": int(s.get("height") or 0)})
+                out.setdefault(int(appid), []).append(
+                    {
+                        "name": os.path.basename(shot["filename"]),
+                        "t": int(shot.get("creation") or 0),
+                        "w": int(shot.get("width") or 0),
+                        "h": int(shot.get("height") or 0),
+                    }
+                )
         return out
-    listed = _cached_file(ud / "760" / "screenshots.vdf", parse) or {}
+
+    listed = cached_file(folder / "760" / "screenshots.vdf", parse) or {}
     result: dict[int, list[dict]] = {}
     try:
-        dirs = [d for d in os.scandir(remote) if d.is_dir() and d.name.isdigit()]
+        games = [
+            d for d in os.scandir(folder / "760" / "remote") if d.is_dir() and d.name.isdigit()
+        ]
     except OSError:
-        dirs = []
-    for d in dirs:
-        sd = Path(d.path) / "screenshots"
+        games = []
+    for game in games:
+        shots = Path(game.path) / "screenshots"
         try:
-            files = {f.name: f for f in os.scandir(sd) if f.is_file() and SHOT_NAME.match(f.name)}
+            files = {
+                f.name: f for f in os.scandir(shots) if f.is_file() and SHOT_NAME.match(f.name)
+            }
         except OSError:
             continue
         if not files:
             continue
-        meta = {s["name"]: s for s in listed.get(int(d.name), [])}
+        known = {shot["name"]: shot for shot in listed.get(int(game.name), [])}
         rows = []
-        for name, f in files.items():
-            m = meta.get(name) or {}
-            rows.append({"name": name, "t": m.get("t") or int(f.stat().st_mtime), "w": m.get("w", 0), "h": m.get("h", 0),
-                         "thumb": (sd / "thumbnails" / name).exists(), "size": f.stat().st_size})
+        for name, file in files.items():
+            info = known.get(name) or {}
+            rows.append(
+                {
+                    "name": name,
+                    "t": info.get("t") or int(file.stat().st_mtime),
+                    "w": info.get("w", 0),
+                    "h": info.get("h", 0),
+                    "thumb": (shots / "thumbnails" / name).exists(),
+                    "size": file.stat().st_size,
+                }
+            )
         rows.sort(key=lambda r: -r["t"])
-        result[int(d.name)] = rows
+        result[int(game.name)] = rows
     return result
 
 
 def shot_path(steamid, appid: int, name: str, thumb: bool = False) -> Path | None:
-    """Path of one screenshot file, only inside your own screenshot folder for that game."""
-    ud = userdata(steamid)
-    if not ud or not SHOT_NAME.match(name or "") or not str(appid).isdigit():
+    """Path of one screenshot, only inside your own screenshot folder."""
+    folder = userdata(steamid)
+    if not folder or not SHOT_NAME.match(name or "") or not str(appid).isdigit():
         return None
-    base = (ud / "760" / "remote" / str(int(appid)) / "screenshots").resolve()
-    p = (base / "thumbnails" / name) if thumb else (base / name)
+    base = (folder / "760" / "remote" / str(int(appid)) / "screenshots").resolve()
+    path = (base / "thumbnails" / name) if thumb else (base / name)
     try:
-        p = p.resolve()
+        path = path.resolve()
     except OSError:
         return None
-    if base not in p.parents or not p.is_file():
+    if base not in path.parents or not path.is_file():
         return (base / name) if thumb and (base / name).is_file() else None
-    return p
+    return path
 
 
-# --------------------------------------------------------------------------- #
-# Achievement progress (e.g. 342/500), read-only from Steam's own stats cache:
-#   appcache/stats/UserGameStatsSchema_<appid>.bin       which stat each achievement counts, and its target
-#   appcache/stats/UserGameStats_<accountid>_<appid>.bin  your current stat values (Steam keeps it up to date)
-# Both are binary KeyValues. Steam only has these for games opened on this PC.
-# --------------------------------------------------------------------------- #
-import struct  # noqa: E402
+# Achievement progress from Steam's stats files. Steam only has these for games opened on this PC.
 
 
 def parse_kv_binary(b: bytes, i: int = 0) -> tuple[dict, int]:
-    """Valve's binary KeyValues: type byte, NUL-terminated key, value; 0x08 ends a section."""
+    """Valve's binary KeyValues format."""
     out: dict = {}
     n = len(b)
     while i < n:
@@ -324,9 +375,9 @@ def parse_kv_binary(b: bytes, i: int = 0) -> tuple[dict, int]:
         elif t in (7, 10):
             v = struct.unpack_from("<q", b, i)[0]
             i += 8
-        elif t == 5:   # UTF-16 string
+        elif t == 5:  # UTF-16 string.
             j = i
-            while j + 1 < n and b[j:j + 2] != b"\0\0":
+            while j + 1 < n and b[j : j + 2] != b"\0\0":
                 j += 2
             v = b[i:j].decode("utf-16-le", "replace")
             i = j + 2
@@ -336,18 +387,25 @@ def parse_kv_binary(b: bytes, i: int = 0) -> tuple[dict, int]:
     return out, i
 
 
-def _kv_file(path: Path) -> dict:
+def kv_file(path: Path) -> dict:
     return parse_kv_binary(path.read_bytes())[0]
 
 
-def _progress_rules(schema: dict) -> dict:
-    """{apiname: (stat id, min, max, float?)} from a parsed schema file."""
+def schema_stats(schema: dict) -> dict:
     root = next((v for v in schema.values() if isinstance(v, dict) and "stats" in v), schema)
-    stats = root.get("stats") or {}
+    return root.get("stats") or {}
+
+
+def progress_rules(schema: dict) -> dict:
+    """{apiname: (stat id, min, max, float?)} from a schema file."""
+    stats = schema_stats(schema)
     by_name = {}
     for sid, st in stats.items():
         if isinstance(st, dict) and st.get("name") and not st.get("bits"):
-            by_name[str(st["name"])] = (sid, str(st.get("type", "")).upper() in ("FLOAT", "2", "AVGRATE", "3"))
+            by_name[str(st["name"])] = (
+                sid,
+                str(st.get("type", "")).upper() in ("FLOAT", "2", "AVGRATE", "3"),
+            )
     rules = {}
     for st in stats.values():
         for a in ((st.get("bits") or {}) if isinstance(st, dict) else {}).values():
@@ -365,68 +423,84 @@ def _progress_rules(schema: dict) -> dict:
     return rules
 
 
-def ach_progress(steamid, appid: int) -> tuple[dict, float]:
-    """{apiname: {"cur", "max"}} for achievements Steam tracks with a counter, plus the stats file's
-    mtime (changes while you play). Empty when Steam has no schema or no stats for the game here."""
+def stats_files(steamid, appid: int) -> tuple[Path, Path] | None:
+    """The game's stats schema and your stats file."""
     root = steam_root()
     if not root or not str(steamid or "").isdigit():
+        return None
+    folder = root / "appcache" / "stats"
+    schema = folder / f"UserGameStatsSchema_{int(appid)}.bin"
+    return schema, folder / f"UserGameStats_{int(steamid) - STEAM64}_{int(appid)}.bin"
+
+
+def stat_values(path: Path) -> dict:
+    values = cached_file(path, kv_file) or {}
+    cache = values.get("cache")
+    return cache if isinstance(cache, dict) else values
+
+
+def ach_progress(steamid, appid: int) -> tuple[dict, float]:
+    """{apiname: {"cur", "max"}} for achievements with a counter, plus the stats file's mtime."""
+    files = stats_files(steamid, appid)
+    if not files:
         return {}, 0.0
-    d = root / "appcache" / "stats"
-    rules = _cached_file(d / f"UserGameStatsSchema_{int(appid)}.bin", lambda p: _progress_rules(_kv_file(p)), "progress")
+    schema, stats = files
+    rules = cached_file(schema, lambda path: progress_rules(kv_file(path)), "progress")
     if not rules:
         return {}, 0.0
-    sp = d / f"UserGameStats_{int(steamid) - STEAM64}_{int(appid)}.bin"
-    vals = _cached_file(sp, _kv_file) or {}
-    cache = vals.get("cache") if isinstance(vals.get("cache"), dict) else vals
+    cache = stat_values(stats)
     out = {}
-    for api, (sid, lo, hi, is_float) in rules.items():
-        raw = (cache.get(sid) or {}).get("data") if isinstance(cache.get(sid), dict) else None
+    for api, (stat, lo, hi, is_float) in rules.items():
+        entry = cache.get(stat)
+        raw = entry.get("data") if isinstance(entry, dict) else None
         if raw is None:
             cur = lo
-        elif is_float and isinstance(raw, int):   # floats are sometimes stored as raw int bits
+        elif is_float and isinstance(raw, int):  # Floats are sometimes stored as int bits.
             cur = struct.unpack("<f", struct.pack("<i", raw))[0]
         else:
             cur = float(raw)
         span = hi - lo
         out[api] = {"cur": round(max(0.0, min(cur - lo, span)), 2), "max": round(span, 2)}
     try:
-        mt = sp.stat().st_mtime
+        mtime = stats.stat().st_mtime
     except OSError:
-        mt = 0.0
-    return out, mt
+        mtime = 0.0
+    return out, mtime
 
 
-def _ach_bits(schema: dict) -> dict:
-    """{stat id: {bit: apiname}} for the achievement bitfields in a parsed schema file."""
-    root = next((v for v in schema.values() if isinstance(v, dict) and "stats" in v), schema)
+def ach_bits(schema: dict) -> dict:
+    """{stat id: {bit: apiname}} from a schema file."""
     out = {}
-    for sid, st in (root.get("stats") or {}).items():
+    for sid, st in schema_stats(schema).items():
         if isinstance(st, dict) and isinstance(st.get("bits"), dict):
-            out[str(sid)] = {str(bit): str(a.get("name")) for bit, a in st["bits"].items() if isinstance(a, dict) and a.get("name")}
+            out[str(sid)] = {
+                str(bit): str(a.get("name"))
+                for bit, a in st["bits"].items()
+                if isinstance(a, dict) and a.get("name")
+            }
     return out
 
 
 def unlocked(steamid, appid: int) -> dict[str, int] | None:
-    """{apiname: unlock time} from Steam's own stats cache, which Steam writes the moment an
-    achievement unlocks (the Web API can lag minutes behind). None when this PC has no stats for
-    the game. Read-only, like everything here."""
-    root = steam_root()
-    if not root or not str(steamid or "").isdigit():
+    """{apiname: unlock time} from Steam's stats file, written the moment you unlock something.
+    None when this PC has no stats for the game.
+    """
+    files = stats_files(steamid, appid)
+    if not files:
         return None
-    d = root / "appcache" / "stats"
-    bits = _cached_file(d / f"UserGameStatsSchema_{int(appid)}.bin", lambda p: _ach_bits(_kv_file(p)), "bits")
-    sp = d / f"UserGameStats_{int(steamid) - STEAM64}_{int(appid)}.bin"
-    if not bits or not sp.exists():
+    schema, stats = files
+    bits = cached_file(schema, lambda path: ach_bits(kv_file(path)), "bits")
+    if not bits or not stats.exists():
         return None
-    vals = _cached_file(sp, _kv_file) or {}
-    cache = vals.get("cache") if isinstance(vals.get("cache"), dict) else vals
+    cache = stat_values(stats)
     out = {}
-    for sid, names in bits.items():
-        c = cache.get(sid)
-        if not isinstance(c, dict):
+    for stat, names in bits.items():
+        entry = cache.get(stat)
+        if not isinstance(entry, dict):
             continue
-        data = int(c.get("data") or 0) & 0xFFFFFFFF
-        times = c.get("AchievementTimes") if isinstance(c.get("AchievementTimes"), dict) else {}
+        data = int(entry.get("data") or 0) & 0xFFFFFFFF
+        times = entry.get("AchievementTimes")
+        times = times if isinstance(times, dict) else {}
         for bit, api in names.items():
             if data >> int(bit) & 1:
                 out[api] = int(times.get(bit) or 0)

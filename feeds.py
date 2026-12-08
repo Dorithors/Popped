@@ -1,15 +1,9 @@
-"""Home page feeds: new PC releases, game news and patch notes.
+"""Home feeds: new PC releases, game news and patch notes.
 
-All public sources, no key needed:
-  * New releases: Steam store search ("popular new" / "popular upcoming", newest first), then
-    IStoreBrowseService/GetItems for release date, Steam Deck status, price, art and achievements.
-  * News: Steam's news API for the games you play (developer posts plus press articles about those
-    games), and RSS feeds from PC and general gaming sites.
-  * Patch notes: Steam community announcements tagged as patch notes, for recent and tracked games.
-
-Only titles, a short excerpt and a link are kept; the UI links to the full article.
-Everything is cached in data/feeds.json so Home opens instantly.
+All public sources, no key needed. Only the title, a short excerpt and a link are kept.
+Cached in data/feeds.json so Home opens instantly.
 """
+
 from __future__ import annotations
 
 import html
@@ -25,89 +19,93 @@ from urllib.parse import quote, urlparse
 
 import backend
 
-F_FEEDS = backend.DATA / "feeds.json"
-UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Popped/4.0"}
+FEEDS_FILE = backend.DATA / "feeds.json"
+HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Popped/4.0"}
 MAX_BYTES = 3_000_000
+DAY = 86400
+NEWS_API = f"{backend.STEAM_API}/ISteamNews/GetNewsForApp/v2/"
+COMMUNITY = "https://steamcommunity.com"
 
-# Only sources whose terms allow an app to show their feed: Steam's own news, and PCGamesN, whose
-# terms allow using its RSS feeds with a link to the original article (networknmedia.com/terms).
-# Left out on purpose (checked 2026-12-03): Future plc (PC Gamer, GamesRadar+) forbids bots that
-# monitor its content; Ziff Davis (IGN, Eurogamer, Rock Paper Shotgun, VG247) forbids retrieval
-# programs; GamingOnLinux's feed says "do not reproduce without consent". Ask before adding a source.
+# Only sources whose terms allow showing their feed: Steam's own news and PCGamesN.
+# Check the terms before adding a source.
 NEWS_GROUPS = {
     "steam": ("Steam news for your games", []),
     "pc": ("PCGamesN", [("PCGamesN", "https://www.pcgamesn.com/mainrss.xml")]),
     "deck": ("Steam & Steam Deck news", [("Steam", "https://store.steampowered.com/feeds/news/")]),
 }
-TTL = {"releases": 3 * 3600, "news": 30 * 60, "changelogs": 60 * 60, "game": 6 * 3600, "week": 7 * 86400, "events": 12 * 3600}
-_lock = threading.Lock()
-_cache: dict = {}
+TTL = {
+    "releases": 3 * 3600,
+    "news": 30 * 60,
+    "changelogs": 60 * 60,
+    "game": 6 * 3600,
+    "week": 7 * DAY,
+    "events": 12 * 3600,
+}
 
 
-# --------------------------------------------------------------------------- #
-# helpers
-# --------------------------------------------------------------------------- #
-# cache keys from Popped 0.1 holding data from sources Popped no longer reads (old news sources, Map Genie /
-# IGN lookups, YouTube's search page, Steam Hunters): dropped when the cache loads
-OLD_KEYS = ("news:", "news2:", "game:", "maps:", "yt:", "shach:", "shuser:", "store:hunt", "store:app3:", "store:extras")
+# The saved copies.
+# Old cache keys from sources or formats Popped no longer uses.
+OLD_KEYS = ("news:", "news2:", "game:", "maps:", "yt:", "shach:", "shuser:", "store:hunt")
+OLD_KEYS += ("store:app3:", "store:extras:", "store:extras2:")
+lock = threading.Lock()
+entries: dict = {}
+building: set[str] = set()
+building_lock = threading.Lock()
 
 
-def _load():
-    global _cache
-    if not _cache:
-        _cache = backend.load_json(F_FEEDS, {})
-        if any(k.startswith(OLD_KEYS) for k in _cache):
-            _cache = {k: v for k, v in _cache.items() if not k.startswith(OLD_KEYS)}
-    return _cache
+def load() -> dict:
+    global entries
+    if not entries:
+        entries = backend.load_json(FEEDS_FILE, {})
+        if any(key.startswith(OLD_KEYS) for key in entries):
+            entries = {k: v for k, v in entries.items() if not k.startswith(OLD_KEYS)}
+    return entries
 
 
-_building: set[str] = set()
-_building_lock = threading.Lock()
-
-
-def _rebuild_later(key: str, kind: str, build):
-    with _building_lock:
-        if key in _building:
+def rebuild_later(key: str, kind: str, build):
+    with building_lock:
+        if key in building:
             return
-        _building.add(key)
+        building.add(key)
 
     def run():
         try:
             cached(key, kind, build, force=True)
         finally:
-            with _building_lock:
-                _building.discard(key)
+            with building_lock:
+                building.discard(key)
+
     threading.Thread(target=run, daemon=True).start()
 
 
 def cached(key: str, kind: str, build, force: bool = False):
-    """Saved copy first: a fresh copy is returned as is; an expired one is returned right away too
-    (marked "stale") while a background rebuild fetches the new one for next time. Only a key that
-    was never fetched (or force=True, the refresh buttons) waits for the network."""
-    c = _load()
-    hit = c.get(key)
+    """Returns the saved copy right away and refreshes it in the background when it's expired.
+    Only a key that was never fetched, or force=True, waits for the network.
+    """
+    saved = load()
+    hit = saved.get(key)
     if hit and not force:
         if time.time() - hit.get("at", 0) >= TTL[kind] or hit.get("error"):
-            _rebuild_later(key, kind, build)
+            rebuild_later(key, kind, build)
             return {**hit, "stale": True}
         return hit
     try:
-        data = build()
-        hit = {**data, "at": time.time(), "error": ""}
-    except Exception as e:  # noqa: BLE001  keep showing the last good copy
-        hit = {**(hit or {}), "error": str(e)}
-    with _lock:
-        c[key] = hit
-        backend.save_json(F_FEEDS, c)
+        hit = {**build(), "at": time.time(), "error": ""}
+    except Exception as error:  # noqa: BLE001  Keep showing the last good copy.
+        hit = {**(hit or {}), "error": str(error)}
+    with lock:
+        saved[key] = hit
+        backend.save_json(FEEDS_FILE, saved)
     return hit
 
 
+# Fetching and cleaning up.
 def get_bytes(url: str, params: dict | None = None) -> bytes | None:
     try:
-        r = backend.session.get(url, params=params, headers=UA, timeout=15, stream=True)
-        if r.status_code != 200:
+        answer = backend.session.get(url, params=params, headers=HEADERS, timeout=15, stream=True)
+        if answer.status_code != 200:
             return None
-        body = r.raw.read(MAX_BYTES + 1, decode_content=True)
+        body = answer.raw.read(MAX_BYTES + 1, decode_content=True)
         return None if len(body) > MAX_BYTES else body
     except Exception:  # noqa: BLE001
         return None
@@ -121,97 +119,79 @@ def get_json(url: str, params: dict | None = None):
         return None
 
 
+def get_page(url: str, params: dict | None = None) -> str:
+    return (get_bytes(url, params) or b"").decode("utf-8", "replace")
+
+
 def plain(text: str, limit: int = 240) -> str:
-    """HTML / Steam BBCode -> short plain text."""
-    t = re.sub(r"\[/?(?:\*|list|olist)\]", " ", text or "")
-    t = re.sub(r"\[img\].*?\[/img\]|\{STEAM_CLAN_IMAGE\}\S*", " ", t, flags=re.S | re.I)
-    t = re.sub(r"\[/?[a-z0-9]+(?:[= ][^\]]*)?\]", " ", t, flags=re.I)
-    t = re.sub(r"<(script|style)\b.*?</\1>", " ", t, flags=re.S | re.I)
-    t = re.sub(r"<[^>]+>", " ", t)
-    t = re.sub(r"\s+", " ", html.unescape(t)).strip()
-    if limit and len(t) > limit:
-        t = t[:limit].rsplit(" ", 1)[0].rstrip(",.;:") + "…"
-    return t
+    """HTML or Steam BBCode to short plain text."""
+    text = re.sub(r"\[/?(?:\*|list|olist)\]", " ", text or "")
+    text = re.sub(r"\[img\].*?\[/img\]|\{STEAM_CLAN_IMAGE\}\S*", " ", text, flags=re.S | re.I)
+    text = re.sub(r"\[/?[a-z0-9]+(?:[= ][^\]]*)?\]", " ", text, flags=re.I)
+    text = re.sub(r"<(script|style)\b.*?</\1>", " ", text, flags=re.S | re.I)
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = re.sub(r"\s+", " ", html.unescape(text)).strip()
+    if limit and len(text) > limit:
+        text = text[:limit].rsplit(" ", 1)[0].rstrip(",.;:") + "…"
+    return text
 
 
 def notes_text(text: str, limit: int = 4000) -> str:
-    """Patch notes keep their line structure: list items become bullets."""
-    t = text or ""
-    t = re.sub(r"\[/\*\]", "", t)
-    t = re.sub(r"\[\*\]", "\n• ", t)
-    t = re.sub(r"\[/?(?:list|olist|p|h1|h2|h3|hr)(?:[= ][^\]]*)?\]|<br\s*/?>|</?p\b[^>]*>|</?li>|</?h\d>", "\n", t, flags=re.I)
-    t = re.sub(r"\[img\].*?\[/img\]|\{STEAM_CLAN_IMAGE\}\S*", "", t, flags=re.S | re.I)
-    t = re.sub(r"\[/?[a-z0-9]+(?:[= ][^\]]*)?\]", "", t, flags=re.I)
-    t = re.sub(r"<[^>]+>", "", t)
-    t = html.unescape(t)
-    t = "\n".join(line.strip() for line in t.splitlines())
-    t = re.sub(r"•\s*\n+\s*", "• ", t)
-    t = re.sub(r"\n{3,}", "\n\n", t).strip()
-    return t[:limit] + ("…" if len(t) > limit else "")
+    """Patch notes keep their lines. List items become bullets."""
+    text = re.sub(r"\[/\*\]", "", text or "")
+    text = re.sub(r"\[\*\]", "\n• ", text)
+    text = re.sub(
+        r"\[/?(?:list|olist|p|h1|h2|h3|hr)(?:[= ][^\]]*)?\]|<br\s*/?>|</?p\b[^>]*>|</?li>|</?h\d>",
+        "\n",
+        text,
+        flags=re.I,
+    )
+    text = re.sub(r"\[img\].*?\[/img\]|\{STEAM_CLAN_IMAGE\}\S*", "", text, flags=re.S | re.I)
+    text = re.sub(r"\[/?[a-z0-9]+(?:[= ][^\]]*)?\]", "", text, flags=re.I)
+    text = html.unescape(re.sub(r"<[^>]+>", "", text))
+    text = "\n".join(line.strip() for line in text.splitlines())
+    text = re.sub(r"•\s*\n+\s*", "• ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    return text[:limit] + ("…" if len(text) > limit else "")
 
 
-def safe_url(u: str) -> str:
-    u = (u or "").strip()
-    return u if re.match(r"^https?://", u) else ""
+def safe_url(url: str) -> str:
+    url = (url or "").strip()
+    return url if re.match(r"^https?://", url) else ""
 
 
-def ts(s: str) -> int:
-    if not s:
+def timestamp(text: str) -> int:
+    if not text:
         return 0
     try:
-        return int(parsedate_to_datetime(s).timestamp())
+        return int(parsedate_to_datetime(text).timestamp())
     except (TypeError, ValueError):
         pass
     try:
-        return int(datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp())
+        return int(datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp())
     except ValueError:
         return 0
 
 
-# --------------------------------------------------------------------------- #
-# new releases
-# --------------------------------------------------------------------------- #
+def clip(text: str, limit: int) -> str:
+    """Cuts at a word with an ellipsis."""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    return text[:limit].rsplit(" ", 1)[0].rstrip(" ,.;:-") + "…"
+
+
+# New releases.
 DECK = {3: "verified", 2: "playable", 1: "unsupported"}
 FOREIGN = re.compile(r"[Ѐ-ӿ؀-ۿ฀-๿぀-ヿ㐀-鿿가-힯]")
+OUT_DAYS, SOON_DAYS = 14, 28  # Out now: the last 2 weeks. Coming soon: the next 4 weeks.
+BIG_REVIEWS = 500  # A released game with this many reviews counts as a bigger release.
+DATE_FORMATS = ("%d %b, %Y", "%b %d, %Y", "%d %B, %Y", "%B %d, %Y")
 
 
-OUT_DAYS, SOON_DAYS = 14, 28   # "Out now": released in the last 2 weeks; "Coming soon": the next 4 weeks
-BIG_REVIEWS = 500              # a released game with this many reviews counts as a bigger release
-
-
-def _search(filt: str, cc: str, sort: str = "", pages: int = 1, stop_before: float = 0) -> list[dict]:
-    """One Steam store search list: appid, name, the listed release date (parsed when it's a real day)
-    and its position in the list. Stops paging once dates (when sorted by date) pass stop_before."""
-    out = []
-    for page in range(pages):
-        params = {"filter": filt, "category1": 998, "start": page * 100, "count": 100, "infinite": 1, "cc": cc, "l": "english", "os": "win"}
-        if sort:
-            params["sort_by"] = sort
-        d = get_json(f"{backend.STORE}/search/results/", params) or {}
-        h = d.get("results_html", "")
-        got = 0
-        for block in re.split(r"(?=<a [^>]*data-ds-appid=)", h)[1:]:
-            m = re.search(r'data-ds-appid="(\d+)"', block)
-            n = re.search(r'<span class="title">([^<]+)', block)
-            dt = re.search(r'search_released[^>]*>\s*([^<]*)', block)
-            if not (m and n):
-                continue
-            text = (dt.group(1) if dt else "").strip()
-            out.append({"appid": int(m.group(1)), "name": html.unescape(n.group(1)).strip(), "date_text": text,
-                        "day": _day(text), "rank": len(out)})
-            got += 1
-        if got < 100:
-            break
-        if stop_before and sort.endswith("DESC") and out[-1]["day"] and out[-1]["day"] < stop_before:
-            break
-        if stop_before and sort.endswith("ASC") and out[-1]["day"] and out[-1]["day"] > stop_before:
-            break
-    return out
-
-
-def _day(text: str) -> float:
-    """'1 Dec, 2026' / 'Dec 1, 2026' -> timestamp of that day; vague dates ('2027', 'Coming soon') -> 0."""
-    for fmt in ("%d %b, %Y", "%b %d, %Y", "%d %B, %Y", "%B %d, %Y"):
+def day_of(text: str) -> float:
+    """'1 Dec, 2026' or 'Dec 1, 2026' to a timestamp. Vague dates give 0."""
+    for fmt in DATE_FORMATS:
         try:
             return datetime.strptime(text, fmt).replace(tzinfo=timezone.utc).timestamp()
         except ValueError:
@@ -219,107 +199,214 @@ def _day(text: str) -> float:
     return 0
 
 
-_tagnames: dict[int, str] = {}
+def search_list(
+    list_filter: str, cc: str, sort: str = "", pages: int = 1, stop_before: float = 0
+) -> list[dict]:
+    """One Steam store search list. Stops once the dates pass stop_before."""
+    out = []
+    for page in range(pages):
+        params = {
+            "filter": list_filter,
+            "category1": 998,
+            "start": page * 100,
+            "count": 100,
+            "infinite": 1,
+            "cc": cc,
+            "l": "english",
+            "os": "win",
+        }
+        if sort:
+            params["sort_by"] = sort
+        results = (get_json(f"{backend.STORE}/search/results/", params) or {}).get(
+            "results_html", ""
+        )
+        found = 0
+        for block in re.split(r"(?=<a [^>]*data-ds-appid=)", results)[1:]:
+            appid = re.search(r'data-ds-appid="(\d+)"', block)
+            name = re.search(r'<span class="title">([^<]+)', block)
+            date = re.search(r"search_released[^>]*>\s*([^<]*)", block)
+            if not (appid and name):
+                continue
+            date_text = (date.group(1) if date else "").strip()
+            out.append(
+                {
+                    "appid": int(appid.group(1)),
+                    "name": html.unescape(name.group(1)).strip(),
+                    "date_text": date_text,
+                    "day": day_of(date_text),
+                    "rank": len(out),
+                }
+            )
+            found += 1
+        if found < 100:
+            break
+        last_day = out[-1]["day"]
+        if stop_before and last_day:
+            if sort.endswith("DESC") and last_day < stop_before:
+                break
+            if sort.endswith("ASC") and last_day > stop_before:
+                break
+    return out
+
+
+tag_cache: dict[int, str] = {}
 
 
 def tag_names() -> dict[int, str]:
-    if not _tagnames:
-        c = _load().get("tagnames") or {}
-        if c and time.time() - c.get("at", 0) < 30 * 86400:
-            _tagnames.update({int(k): v for k, v in c["names"].items()})
+    if not tag_cache:
+        saved = load().get("tagnames") or {}
+        if saved and time.time() - saved.get("at", 0) < 30 * DAY:
+            tag_cache.update({int(k): v for k, v in saved["names"].items()})
         else:
-            d = get_json(f"{backend.STORE}/tagdata/populartags/english") or []
-            _tagnames.update({int(t["tagid"]): t["name"] for t in d if t.get("tagid") and t.get("name")})
-            if _tagnames:
-                with _lock:
-                    _load()["tagnames"] = {"at": time.time(), "names": {str(k): v for k, v in _tagnames.items()}}
-    return _tagnames
+            tags = get_json(f"{backend.STORE}/tagdata/populartags/english") or []
+            tag_cache.update(
+                {int(t["tagid"]): t["name"] for t in tags if t.get("tagid") and t.get("name")}
+            )
+            if tag_cache:
+                with lock:
+                    load()["tagnames"] = {
+                        "at": time.time(),
+                        "names": {str(k): v for k, v in tag_cache.items()},
+                    }
+    return tag_cache
 
 
-def _clip(text: str, n: int) -> str:
-    """Cut at a word boundary with an ellipsis (not mid-word)."""
-    text = text.strip()
-    if len(text) <= n:
-        return text
-    cut = text[:n].rsplit(" ", 1)[0].rstrip(" ,.;:-")
-    return cut + "…"
+def store_item(item: dict, names: dict[int, str]) -> dict:
+    """One IStoreBrowseService item, the way the UI wants it."""
+    assets = item.get("assets") or {}
+    url_format = assets.get("asset_url_format", "")
+
+    def art(kind):
+        if not (url_format and assets.get(kind)):
+            return ""
+        return backend.CDN + url_format.replace("${FILENAME}", assets[kind])
+
+    release = item.get("release") or {}
+    purchase = item.get("best_purchase_option") or {}
+    summary = (item.get("reviews") or {}).get("summary_filtered") or {}
+    tags = sorted(item.get("tags") or [], key=lambda t: -t.get("weight", 0))
+    final = purchase.get("final_price_in_cents")
+    original = purchase.get("original_price_in_cents")
+    discount = purchase.get("discount_pct")
+    if not discount and final and original and int(original):
+        discount = round(100 - int(final) * 100 / int(original))
+    deck = (item.get("platforms") or {}).get("steam_deck_compat_category") or 0
+    categories = (item.get("categories") or {}).get("feature_categoryids") or []
+    short = (item.get("basic_info") or {}).get("short_description") or ""
+    return {
+        "name": item.get("name", ""),
+        "type": item.get("type", 0),  # 0 = game.
+        "release_ts": release.get("steam_release_date")
+        or release.get("original_release_date")
+        or 0,
+        "coming_soon": bool(release.get("is_coming_soon")),
+        "deck": DECK.get(deck, "unknown"),
+        "has_ach": 22 in categories,
+        "price": purchase.get("formatted_final_price") or ("Free" if item.get("is_free") else ""),
+        "price_orig": purchase.get("formatted_original_price") or "",
+        "discount": discount or 0,
+        "reviews": {
+            "label": summary.get("review_score_label", ""),
+            "score": summary.get("review_score", 0),
+            "count": summary.get("review_count", 0),
+            "pct": summary.get("percent_positive"),
+        }
+        if summary.get("review_count")
+        else None,
+        "tags": [names[t["tagid"]] for t in tags if t.get("tagid") in names],
+        "assets": {
+            "header": art("header"),
+            "capsule": art("main_capsule"),
+            "cover": art("library_capsule"),
+        },
+        "short": clip(html.unescape(short), 220),
+    }
 
 
-def _details(appids: list[int], cc: str) -> dict[int, dict]:
+def details(appids: list[int], cc: str) -> dict[int, dict]:
+    """Store details for many apps, 50 per request."""
     out, names = {}, tag_names()
-    for i in range(0, len(appids), 50):
-        req = {"ids": [{"appid": a} for a in appids[i:i + 50]], "context": {"language": "english", "country_code": cc.upper()},
-               "data_request": {"include_release": True, "include_platforms": True, "include_assets": True, "include_basic_info": True,
-                                "include_reviews": True, "include_tag_count": 10}}
-        d = get_json(f"{backend.STEAM_API}/IStoreBrowseService/GetItems/v1/", {"input_json": json.dumps(req)}) or {}
-        for it in (d.get("response") or {}).get("store_items", []):
-            a = it.get("assets") or {}
-            fmt = a.get("asset_url_format", "")
-            url = (lambda k: backend.CDN + fmt.replace("${FILENAME}", a[k]) if fmt and a.get(k) else "")
-            rel = it.get("release") or {}
-            bp = it.get("best_purchase_option") or {}
-            rv = (it.get("reviews") or {}).get("summary_filtered") or {}
-            tags = [names[t["tagid"]] for t in sorted(it.get("tags") or [], key=lambda t: -t.get("weight", 0)) if t.get("tagid") in names]
-            final, orig = bp.get("final_price_in_cents"), bp.get("original_price_in_cents")
-            out[int(it.get("appid") or it.get("id") or 0)] = {
-                "name": it.get("name", ""), "type": it.get("type", 0),   # 0 = game (not DLC, hardware, music...)
-                "release_ts": rel.get("steam_release_date") or rel.get("original_release_date") or 0,
-                "coming_soon": bool(rel.get("is_coming_soon")),
-                "deck": DECK.get((it.get("platforms") or {}).get("steam_deck_compat_category"), "unknown"),
-                "has_ach": 22 in ((it.get("categories") or {}).get("feature_categoryids") or []),
-                "price": bp.get("formatted_final_price") or ("Free" if it.get("is_free") else ""),
-                "price_orig": bp.get("formatted_original_price") or "",
-                "discount": bp.get("discount_pct") or (round(100 - int(final) * 100 / int(orig)) if final and orig and int(orig) else 0),
-                "reviews": {"label": rv.get("review_score_label", ""), "score": rv.get("review_score", 0),
-                            "count": rv.get("review_count", 0), "pct": rv.get("percent_positive")} if rv.get("review_count") else None,
-                "tags": tags,
-                "assets": {"header": url("header"), "capsule": url("main_capsule"), "cover": url("library_capsule")},
-                "short": _clip(html.unescape((it.get("basic_info") or {}).get("short_description") or ""), 220),
-            }
+    for start in range(0, len(appids), 50):
+        request = {
+            "ids": [{"appid": a} for a in appids[start : start + 50]],
+            "context": {"language": "english", "country_code": cc.upper()},
+            "data_request": {
+                "include_release": True,
+                "include_platforms": True,
+                "include_assets": True,
+                "include_basic_info": True,
+                "include_reviews": True,
+                "include_tag_count": 10,
+            },
+        }
+        answer = get_json(
+            f"{backend.STEAM_API}/IStoreBrowseService/GetItems/v1/",
+            {"input_json": json.dumps(request)},
+        )
+        for item in ((answer or {}).get("response") or {}).get("store_items", []):
+            out[int(item.get("appid") or item.get("id") or 0)] = store_item(item, names)
     return out
 
 
 def releases(cc: str, force: bool = False) -> dict:
-    """Out now (last 2 weeks) and Coming soon (next 4 weeks), each with reviews, top tags, Deck status,
-    price and whether it's a 'bigger' release (top sellers, most wishlisted, or many reviews).
-    Filtering (well reviewed, my genres, bigger, has achievements) happens in the UI."""
+    """Out now and Coming soon, with reviews, tags, Deck status and price. The UI filters them."""
+
     def build():
         now = time.time()
-        today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
-        lo, hi = today - OUT_DAYS * 86400, today + (SOON_DAYS + 1) * 86400
+        midnight = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        today = midnight.timestamp()
+        start, end = today - OUT_DAYS * DAY, today + (SOON_DAYS + 1) * DAY
         lists = {
-            "new": _search("popularnew", cc, "Released_DESC", 2, lo),
-            "top": _search("topsellers", cc, "", 2),
-            "soon": _search("popularcomingsoon", cc, "Released_ASC", 3, hi),
-            "wish": _search("popularwishlist", cc, "", 2),
+            "new": search_list("popularnew", cc, "Released_DESC", 2, start),
+            "top": search_list("topsellers", cc, "", 2),
+            "soon": search_list("popularcomingsoon", cc, "Released_ASC", 3, end),
+            "wish": search_list("popularwishlist", cc, "", 2),
         }
-        big = {x["appid"] for k in ("top", "wish") for x in lists[k]}
-        pool: dict[int, dict] = {}
-        for x in [y for k in ("new", "top", "soon", "wish") for y in lists[k]]:
-            if x["day"] and lo <= x["day"] < hi and x["appid"] not in pool:
-                pool[x["appid"]] = x
-        if not pool:
+        popular = {x["appid"] for kind in ("top", "wish") for x in lists[kind]}
+        candidates: dict[int, dict] = {}
+        for kind in ("new", "top", "soon", "wish"):
+            for x in lists[kind]:
+                if x["day"] and start <= x["day"] < end and x["appid"] not in candidates:
+                    candidates[x["appid"]] = x
+        if not candidates:
             raise RuntimeError("Couldn't reach the Steam store.")
-        det = _details(list(pool), cc)
-        rel, up = [], []
-        for a, x in pool.items():
-            d = det.get(a)
-            if not d:
+        info = details(list(candidates), cc)
+        released, upcoming = [], []
+        for appid, x in candidates.items():
+            game = info.get(appid)
+            if not game:
                 continue
-            item = {**x, **d, "big": a in big or ((d.get("reviews") or {}).get("count") or 0) >= BIG_REVIEWS}
+            reviews = (game.get("reviews") or {}).get("count") or 0
+            item = {**x, **game, "big": appid in popular or reviews >= BIG_REVIEWS}
             item["day_ts"] = x["day"]
-            (up if x["day"] >= today + 86400 or (d["coming_soon"] and x["day"] >= today) else rel).append(item)
-        rel.sort(key=lambda x: (-x["day_ts"], x["rank"]))
-        up.sort(key=lambda x: (x["day_ts"], x["rank"]))
-        return {"released": rel, "upcoming": up, "now": now}
+            later = x["day"] >= today + DAY or (game["coming_soon"] and x["day"] >= today)
+            (upcoming if later else released).append(item)
+        released.sort(key=lambda x: (-x["day_ts"], x["rank"]))
+        upcoming.sort(key=lambda x: (x["day_ts"], x["rank"]))
+        return {"released": released, "upcoming": upcoming, "now": now}
+
     return cached(f"releases2:{cc}", "releases", build, force)
 
 
-# --------------------------------------------------------------------------- #
-# news + patch notes
-# --------------------------------------------------------------------------- #
-NS = {"media": "http://search.yahoo.com/mrss/", "atom": "http://www.w3.org/2005/Atom",
-      "content": "http://purl.org/rss/1.0/modules/content/", "dc": "http://purl.org/dc/elements/1.1/"}
+# News and patch notes.
+NS = {
+    "media": "http://search.yahoo.com/mrss/",
+    "atom": "http://www.w3.org/2005/Atom",
+    "content": "http://purl.org/rss/1.0/modules/content/",
+    "dc": "http://purl.org/dc/elements/1.1/",
+}
+IMAGE_TAGS = (("media:content", "url"), ("media:thumbnail", "url"), ("enclosure", "url"))
+
+
+def feed_image(entry, description: str) -> str:
+    for path, attr in IMAGE_TAGS:
+        element = entry.find(path, NS)
+        if element is None or not element.get(attr):
+            continue
+        if path != "enclosure" or "image" in (element.get("type") or "image"):
+            return element.get(attr)
+    found = re.search(r'<img[^>]+src="([^"]+)"', description or "")
+    return html.unescape(found.group(1)) if found else ""
 
 
 def parse_feed(source: str, body: bytes) -> list[dict]:
@@ -328,117 +415,155 @@ def parse_feed(source: str, body: bytes) -> list[dict]:
     except ET.ParseError:
         return []
     out = []
-    items = root.findall("./channel/item") or root.findall("atom:entry", NS)
-    for it in items[:25]:
-        g = lambda path: (it.findtext(path, default="", namespaces=NS) or "").strip()
-        link = g("link")
+    for entry in (root.findall("./channel/item") or root.findall("atom:entry", NS))[:25]:
+
+        def text(path):
+            return (entry.findtext(path, default="", namespaces=NS) or "").strip()
+
+        link = text("link")
         if not link:
-            el = it.find("atom:link", NS)
-            link = el.get("href", "") if el is not None else ""
-        desc = g("description") or g("atom:summary") or g("content:encoded") or g("atom:content")
-        img = ""
-        for path, attr in (("media:content", "url"), ("media:thumbnail", "url"), ("enclosure", "url")):
-            el = it.find(path, NS)
-            if el is not None and el.get(attr) and (path != "enclosure" or "image" in (el.get("type") or "image")):
-                img = el.get(attr)
-                break
-        if not img:
-            m = re.search(r'<img[^>]+src="([^"]+)"', desc or "")
-            img = html.unescape(m.group(1)) if m else ""
-        title = plain(g("title"), 0)
+            element = entry.find("atom:link", NS)
+            link = element.get("href", "") if element is not None else ""
+        description = (
+            text("description")
+            or text("atom:summary")
+            or text("content:encoded")
+            or text("atom:content")
+        )
+        title = plain(text("title"), 0)
         if title and safe_url(link):
-            out.append({"source": source, "title": title, "url": safe_url(link), "excerpt": plain(desc),
-                        "author": plain(g("dc:creator") or g("atom:author/atom:name") or g("author"), 0)[:80],
-                        "image": safe_url(img), "t": ts(g("pubDate") or g("atom:published") or g("atom:updated"))})
+            author = text("dc:creator") or text("atom:author/atom:name") or text("author")
+            published = text("pubDate") or text("atom:published") or text("atom:updated")
+            out.append(
+                {
+                    "source": source,
+                    "title": title,
+                    "url": safe_url(link),
+                    "excerpt": plain(description),
+                    "author": plain(author, 0)[:80],
+                    "image": safe_url(feed_image(entry, description)),
+                    "t": timestamp(published),
+                }
+            )
     return out
 
 
-# Steam's news API also passes on press articles (PC Gamer, Rock Paper Shotgun, ...). Only those from
-# sources whose own terms allow showing their feeds are kept (see NEWS_GROUPS); the rest are left out.
+# Steam's news API also has press articles. Only allowed sources are kept.
 PRESS_OK = {"pcgamesn"}
+STEAM_HOSTS = ("steamstatic.com", "steampowered.com", "steamusercontent.com")
+STEAM_HOSTS += ("steamcommunity.com", "akamaihd.net")
+PATCH_WORDS = re.compile(r"\b(patch|hotfix|update|changelog|version)\b", re.I)
 
 
-def press_ok(n: dict) -> bool:
-    label = re.sub(r"[^a-z0-9]", "", (n.get("feedlabel") or "").lower())
-    return label in PRESS_OK and not FOREIGN.search(n.get("title", ""))
+def press_ok(news_item: dict) -> bool:
+    label = re.sub(r"[^a-z0-9]", "", (news_item.get("feedlabel") or "").lower())
+    return label in PRESS_OK and not FOREIGN.search(news_item.get("title", ""))
 
 
-STEAM_HOSTS = ("steamstatic.com", "steampowered.com", "steamusercontent.com", "steamcommunity.com", "akamaihd.net")
+def is_official(news_item: dict) -> bool:
+    return news_item.get("feedname") == "steam_community_announcements"
 
 
-def steam_own(it: dict) -> bool:
-    """Steam's news feed also carries press articles reposted by press groups (Game Rant, PC Gamer...):
-    keep developer posts (news/app/...) and groups whose art Steam hosts, leave the press reposts out."""
-    if "/news/app/" in it.get("url", ""):
+def press_label(news_item: dict) -> str:
+    return news_item.get("feedlabel") or news_item.get("author") or "News"
+
+
+def steam_own(item: dict) -> bool:
+    """Keeps developer posts and leaves out press reposts."""
+    if "/news/app/" in item.get("url", ""):
         return True
-    host = urlparse(it.get("image") or "").hostname or ""
+    host = urlparse(item.get("image") or "").hostname or ""
     return bool(host) and host.endswith(STEAM_HOSTS)
 
 
 def steam_news(appids: list[int], names: dict[int, str], patch_only: bool) -> list[dict]:
     def one(appid):
-        params = {"appid": appid, "count": 10 if patch_only else 5, "maxlength": 0 if patch_only else 400}
+        params = {
+            "appid": appid,
+            "count": 10 if patch_only else 5,
+            "maxlength": 0 if patch_only else 400,
+        }
         if patch_only:
             params["feeds"] = "steam_community_announcements"
-        d = get_json(f"{backend.STEAM_API}/ISteamNews/GetNewsForApp/v2/", params) or {}
+        answer = get_json(NEWS_API, params) or {}
         out = []
-        for n in (d.get("appnews") or {}).get("newsitems", []):
-            is_patch = "patchnotes" in (n.get("tags") or []) or bool(re.search(r"\b(patch|hotfix|update|changelog|version)\b", n.get("title", ""), re.I))
-            if patch_only and not is_patch:
+        for news_item in (answer.get("appnews") or {}).get("newsitems", []):
+            tagged = "patchnotes" in (news_item.get("tags") or [])
+            if patch_only and not (tagged or PATCH_WORDS.search(news_item.get("title", ""))):
                 continue
-            if not patch_only and "patchnotes" in (n.get("tags") or []):
-                continue  # patch notes have their own mode
-            official = n.get("feedname") == "steam_community_announcements"
-            if not official and not press_ok(n):
+            if not patch_only and tagged:
+                continue  # Patch notes have their own mode.
+            official = is_official(news_item)
+            if not official and not press_ok(news_item):
                 continue
-            item = {"source": names.get(appid, "") if official else (n.get("feedlabel") or n.get("author") or "News"),
-                    "game": names.get(appid, ""), "appid": appid, "official": official,
-                    "title": plain(n.get("title", ""), 0), "url": safe_url(n.get("url", "")),
-                    "excerpt": plain(n.get("contents", "")), "image": "", "t": int(n.get("date") or 0)}
+            item = {
+                "source": names.get(appid, "") if official else press_label(news_item),
+                "game": names.get(appid, ""),
+                "appid": appid,
+                "official": official,
+                "title": plain(news_item.get("title", ""), 0),
+                "url": safe_url(news_item.get("url", "")),
+                "excerpt": plain(news_item.get("contents", "")),
+                "image": "",
+                "t": int(news_item.get("date") or 0),
+            }
             if patch_only:
-                item["notes"] = notes_text(n.get("contents", ""))
+                item["notes"] = notes_text(news_item.get("contents", ""))
             if item["title"] and item["url"]:
                 out.append(item)
         return out
+
     with ThreadPoolExecutor(max_workers=6) as pool:
-        return [x for chunk in pool.map(one, appids) for x in chunk]
+        return [item for chunk in pool.map(one, appids) for item in chunk]
 
 
-def your_games(b: "backend.Backend", recent_days: int, top_played: int) -> tuple[list[int], dict[int, str]]:
+def your_games(
+    b: "backend.Backend", recent_days: int, top_played: int
+) -> tuple[list[int], dict[int, str]]:
     games = b.lib.get("games", [])
     names = {g["appid"]: g["name"] for g in games}
-    cutoff = time.time() - recent_days * 86400
-    recent = [g["appid"] for g in sorted(games, key=lambda g: -(g.get("last_played") or 0)) if (g.get("last_played") or 0) >= cutoff][:12]
+    cutoff = time.time() - recent_days * DAY
+    by_last_played = sorted(games, key=lambda g: -(g.get("last_played") or 0))
+    recent = [g["appid"] for g in by_last_played if (g.get("last_played") or 0) >= cutoff][:12]
     ids = list(dict.fromkeys(recent + list(b.user.get("tracked", []))))
     if top_played:
-        ids += [g["appid"] for g in sorted(games, key=lambda g: -g["playtime_h"])[:top_played] if g["appid"] not in ids]
+        most_played = sorted(games, key=lambda g: -g["playtime_h"])[:top_played]
+        ids += [g["appid"] for g in most_played if g["appid"] not in ids]
     return ids[:20], names
 
 
 def news(b: "backend.Backend", groups: list[str], force: bool = False) -> dict:
     groups = [g for g in groups if g in NEWS_GROUPS] or list(NEWS_GROUPS)
 
+    def read(source):
+        group, name, url = source
+        return group, parse_feed(name, get_bytes(url) or b"")
+
     def build():
         items = []
-        feeds = [(gname, name, url) for gname in groups for name, url in NEWS_GROUPS[gname][1]]
+        sources = [(group, name, url) for group in groups for name, url in NEWS_GROUPS[group][1]]
         with ThreadPoolExecutor(max_workers=6) as pool:
-            for gname, chunk in pool.map(lambda f: (f[0], parse_feed(f[1], get_bytes(f[2]) or b"")), feeds):
-                items += [{**x, "group": gname} for x in chunk[:12] if gname != "deck" or steam_own(x)]
+            for group, chunk in pool.map(read, sources):
+                items += [
+                    {**x, "group": group} for x in chunk[:12] if group != "deck" or steam_own(x)
+                ]
         if "steam" in groups:
             ids, names = your_games(b, 30, 6)
             items += [{**x, "group": "steam"} for x in steam_news(ids, names, patch_only=False)]
-        seen, per, out = set(), {}, []
-        for it in sorted(items, key=lambda x: -x["t"]):
-            k = it["title"].lower()
-            if k in seen or per.get(it["group"], 0) >= 25:
+        seen, per_group, out = set(), {}, []
+        for item in sorted(items, key=lambda x: -x["t"]):
+            title = item["title"].lower()
+            if title in seen or per_group.get(item["group"], 0) >= 25:
                 continue
-            seen.add(k)
-            per[it["group"]] = per.get(it["group"], 0) + 1
-            out.append(it)
+            seen.add(title)
+            per_group[item["group"]] = per_group.get(item["group"], 0) + 1
+            out.append(item)
         if not out:
             raise RuntimeError("No news could be loaded.")
         return {"items": out, "groups": [[g, NEWS_GROUPS[g][0]] for g in groups]}
-    return cached("news3:" + ",".join(sorted(groups)), "news", build, force)   # news3: Steam's feed without press reposts
+
+    # news3: without press reposts.
+    return cached("news3:" + ",".join(sorted(groups)), "news", build, force)
 
 
 def changelogs(b: "backend.Backend", force: bool = False) -> dict:
@@ -446,170 +571,302 @@ def changelogs(b: "backend.Backend", force: bool = False) -> dict:
         ids, names = your_games(b, 30, 0)
         items = sorted(steam_news(ids, names, patch_only=True), key=lambda x: -x["t"])
         return {"items": items[:40], "games": len(ids)}
-    return cached("changelogs:" + ",".join(map(str, sorted(your_games(b, 30, 0)[0]))), "changelogs", build, force)
+
+    key = "changelogs:" + ",".join(map(str, sorted(your_games(b, 30, 0)[0])))
+    return cached(key, "changelogs", build, force)
 
 
-# --------------------------------------------------------------------------- #
-# per game: news + tips & tricks (game page)
-# --------------------------------------------------------------------------- #
-COMMUNITY = "https://steamcommunity.com"
+# Per game: news and tips (game page).
+GUIDE_LINK = re.compile(
+    r'href="(https://steamcommunity\.com/sharedfiles/filedetails/\?id=(\d+))[^"]*"'
+    r"([\s\S]{0,2500}?)workshopItemTitle[^>]*>([^<]+)<"
+)
 
 
-def _guides(appid: int, search: str = "") -> list[dict]:
-    """Top-rated Steam Community guides for the game, achievement guides first (or guides matching `search`)."""
+def guides(appid: int, search: str = "") -> list[dict]:
+    """Top rated Steam guides for the game, achievement guides first."""
     out, seen = [], set()
-    for tag in (("",) if search else ("Achievements", "")):
-        # Steam tags guides by language; "English" keeps out the Spanish/Russian/... ones
-        params = {"browsefilter": "toprated", "l": "english", "requiredtags[]": ["English", tag] if tag else ["English"]}
+    for tag in ("",) if search else ("Achievements", ""):
+        # Only English guides.
+        params = {
+            "browsefilter": "toprated",
+            "l": "english",
+            "requiredtags[]": ["English", tag] if tag else ["English"],
+        }
         if search:
             params["searchText"] = search
-        body = get_bytes(f"{COMMUNITY}/app/{appid}/guides/", params)
-        h = (body or b"").decode("utf-8", "replace")
-        for m in re.finditer(r'href="(https://steamcommunity\.com/sharedfiles/filedetails/\?id=(\d+))[^"]*"([\s\S]{0,2500}?)workshopItemTitle[^>]*>([^<]+)<', h):
-            gid, title = m.group(2), html.unescape(m.group(4)).strip()
-            if gid in seen or FOREIGN.search(title):
+        for found in GUIDE_LINK.finditer(get_page(f"{COMMUNITY}/app/{appid}/guides/", params)):
+            guide_id, title = found.group(2), html.unescape(found.group(4)).strip()
+            if guide_id in seen or FOREIGN.search(title):
                 continue
-            stars = re.search(r"/(\d)-star", m.group(3))
-            seen.add(gid)
-            out.append({"title": title, "url": m.group(1), "stars": int(stars.group(1)) if stars else None,
-                        "achievement": bool(tag)})
+            stars = re.search(r"/(\d)-star", found.group(3))
+            seen.add(guide_id)
+            out.append(
+                {
+                    "title": title,
+                    "url": found.group(1),
+                    "stars": int(stars.group(1)) if stars else None,
+                    "achievement": bool(tag),
+                }
+            )
         if len(out) >= 8:
             break
     return out[:12]
 
 
-def _discussions(appid: int, q: str = "achievement") -> list[dict]:
-    """Recent achievement-related threads from the game's Steam forum (or threads matching `q`)."""
-    body = get_bytes(f"{COMMUNITY}/app/{appid}/discussions/search/", {"q": q, "gidforum": 0, "l": "english"})
-    h = (body or b"").decode("utf-8", "replace")
+def discussions(appid: int, query: str = "achievement") -> list[dict]:
+    """Recent achievement threads from the game's Steam forum."""
+    page = get_page(
+        f"{COMMUNITY}/app/{appid}/discussions/search/",
+        {"q": query, "gidforum": 0, "l": "english"},
+    )
     out = []
-    for block in re.split(r'(?=class="forum_topic_overlay")', h)[1:]:
-        u = re.search(r'class="forum_topic_overlay" href="([^"]+)"', block)
-        n = re.search(r'<div class="forum_topic_name[^"]*">\s*([\s\S]*?)\s*</div>', block)
-        if not (u and n):
+    for block in re.split(r'(?=class="forum_topic_overlay")', page)[1:]:
+        link = re.search(r'class="forum_topic_overlay" href="([^"]+)"', block)
+        name = re.search(r'<div class="forum_topic_name[^"]*">\s*([\s\S]*?)\s*</div>', block)
+        if not (link and name):
             continue
-        name = plain(n.group(1), 0)
-        if not name or FOREIGN.search(name):
+        title = plain(name.group(1), 0)
+        if not title or FOREIGN.search(title):
             continue
-        r = re.search(r'forum_topic_reply_count">[\s\S]*?</?img[^>]*>\s*(\d[\d,]*)', block)
-        t = re.search(r'data-timestamp="(\d+)"', block)
-        out.append({"title": name, "url": safe_url(u.group(1)), "replies": int(r.group(1).replace(",", "")) if r else 0,
-                    "t": int(t.group(1)) if t else 0})
+        replies = re.search(r'forum_topic_reply_count">[\s\S]*?</?img[^>]*>\s*(\d[\d,]*)', block)
+        posted = re.search(r'data-timestamp="(\d+)"', block)
+        out.append(
+            {
+                "title": title,
+                "url": safe_url(link.group(1)),
+                "replies": int(replies.group(1).replace(",", "")) if replies else 0,
+                "t": int(posted.group(1)) if posted else 0,
+            }
+        )
     return out[:10]
 
 
+def guides_and_threads(appid: int, search: str = "", query: str = "achievement"):
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        guide_job = pool.submit(guides, appid, search)
+        thread_job = pool.submit(discussions, appid, query)
+        return guide_job.result(), thread_job.result()
+
+
 def ach_search(appid: int, name: str, force: bool = False) -> dict:
-    """Steam guides and forum threads that mention one achievement (cached 6 hours)."""
+    """Steam guides and threads about one achievement, cached for 6 hours."""
+
     def build():
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            g, d = pool.submit(_guides, appid, name), pool.submit(_discussions, appid, f'"{name}"')
-            return {"guides": g.result()[:6], "threads": d.result()[:6]}
+        found_guides, threads = guides_and_threads(appid, name, f'"{name}"')
+        return {"guides": found_guides[:6], "threads": threads[:6]}
+
     return cached(f"achsearch:{appid}:{name.lower()}", "game", build, force)
 
 
+# YouTube, through the Data API with your own key.
+YT_API = "https://www.googleapis.com/youtube/v3"
 YT_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 
-def _yt_text(o) -> str:
-    if not isinstance(o, dict):
+def video_length(iso: str) -> str:
+    found = re.match(r"^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$", iso or "")
+    if not found:
         return ""
-    return o.get("simpleText") or "".join(r.get("text", "") for r in o.get("runs", []) if isinstance(r, dict))
+    days, hours, minutes, seconds = (int(x or 0) for x in found.groups())
+    hours += days * 24
+    return f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
 
 
-YT_API = "https://www.googleapis.com/youtube/v3"
+def view_count(views) -> str:
+    views = int(views or 0)
+    if views >= 1e6:
+        return f"{views / 1e6:.1f}M views"
+    if views >= 1e3:
+        return f"{views / 1e3:.0f}K views"
+    return f"{views} views"
 
 
-def _yt_duration(iso: str) -> str:
-    m = re.match(r"^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$", iso or "")
-    if not m:
-        return ""
-    d, h, mi, se = (int(x or 0) for x in m.groups())
-    h += d * 24
-    return f"{h}:{mi:02d}:{se:02d}" if h else f"{mi}:{se:02d}"
-
-
-def _yt_count(n) -> str:
-    n = int(n or 0)
-    return f"{n / 1e6:.1f}M views" if n >= 1e6 else f"{n / 1e3:.0f}K views" if n >= 1e3 else f"{n} views"
-
-
-def _yt_age(iso: str) -> str:
+def age_text(iso: str) -> str:
     try:
-        days = (time.time() - datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()) / 86400
+        posted = datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
     except (ValueError, AttributeError):
         return ""
-    for n, unit in ((365, "year"), (30, "month"), (7, "week"), (1, "day")):
-        if days >= n:
-            k = int(days // n)
-            return f"{k} {unit}{'s' if k > 1 else ''} ago"
+    days = (time.time() - posted) / DAY
+    for size, unit in ((365, "year"), (30, "month"), (7, "week"), (1, "day")):
+        if days >= size:
+            count = int(days // size)
+            return f"{count} {unit}{'s' if count > 1 else ''} ago"
     return "today"
 
 
 def youtube_search(query: str, key: str, limit: int = 12) -> list[dict]:
-    """Videos through the YouTube Data API with the user's own key (YouTube's terms don't allow
-    reading its search pages). Results are shown as YouTube returns them (its terms don't allow
-    changing search results); `videoEmbeddable` only asks for videos the embedded player can play.
-    Uses about 101 of the key's 10,000 daily quota units per search."""
+    """Videos through the YouTube Data API with your own key.
+    Results are shown as YouTube returns them. Uses about 101 quota units per search.
+    """
     try:
-        r = backend.session.get(f"{YT_API}/search", params={"part": "snippet", "type": "video", "q": query, "maxResults": limit,
-                                                              "videoEmbeddable": "true", "relevanceLanguage": "en", "key": key}, timeout=15)
-        if r.status_code in (400, 403):
-            reason = ((r.json().get("error") or {}).get("errors") or [{}])[0].get("reason", "")
-            raise RuntimeError("YouTube's daily limit for your key is used up; try again tomorrow." if "quota" in reason.lower()
-                               else "YouTube didn't accept the API key. Check it in Settings › Refresh & art.")
-        r.raise_for_status()
-        ids = [i["id"]["videoId"] for i in r.json().get("items", []) if YT_ID.match(str((i.get("id") or {}).get("videoId", "")))]
+        found = backend.session.get(
+            f"{YT_API}/search",
+            params={
+                "part": "snippet",
+                "type": "video",
+                "q": query,
+                "maxResults": limit,
+                "videoEmbeddable": "true",
+                "relevanceLanguage": "en",
+                "key": key,
+            },
+            timeout=15,
+        )
+        if found.status_code in (400, 403):
+            errors = (found.json().get("error") or {}).get("errors") or [{}]
+            if "quota" in errors[0].get("reason", "").lower():
+                raise RuntimeError(
+                    "YouTube's daily limit for your key is used up; try again tomorrow."
+                )
+            raise RuntimeError(
+                "YouTube didn't accept the API key. Check it in Settings › Refresh & art."
+            )
+        found.raise_for_status()
+        ids = [
+            item["id"]["videoId"]
+            for item in found.json().get("items", [])
+            if YT_ID.match(str((item.get("id") or {}).get("videoId", "")))
+        ]
         if not ids:
             return []
-        v = backend.session.get(f"{YT_API}/videos", params={"part": "snippet,contentDetails,statistics,status", "id": ",".join(ids), "key": key}, timeout=15)
-        v.raise_for_status()
+        videos_answer = backend.session.get(
+            f"{YT_API}/videos",
+            params={
+                "part": "snippet,contentDetails,statistics,status",
+                "id": ",".join(ids),
+                "key": key,
+            },
+            timeout=15,
+        )
+        videos_answer.raise_for_status()
     except RuntimeError:
         raise
     except Exception:  # noqa: BLE001
         raise RuntimeError("Couldn't reach YouTube right now.")
-    by = {x["id"]: x for x in v.json().get("items", [])}
+    by_id = {video["id"]: video for video in videos_answer.json().get("items", [])}
     out = []
-    for vid in ids:
-        x = by.get(vid)
-        if not x:
+    for video_id in ids:
+        video = by_id.get(video_id)
+        if not video:
             continue
-        sn, cd = x.get("snippet") or {}, x.get("contentDetails") or {}
-        length = _yt_duration(cd.get("duration", ""))
-        if not length or length == "0:00":   # live streams and premieres: shown, labelled
-            length = "Live" if sn.get("liveBroadcastContent") in ("live", "upcoming") else ""
-        out.append({"id": vid, "title": str(sn.get("title", ""))[:200], "channel": str(sn.get("channelTitle", ""))[:80], "length": length,
-                    "views": _yt_count((x.get("statistics") or {}).get("viewCount")), "age": _yt_age(sn.get("publishedAt", "")),
-                    "thumb": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg"})
+        snippet = video.get("snippet") or {}
+        length = video_length((video.get("contentDetails") or {}).get("duration", ""))
+        if not length or length == "0:00":  # Live streams and premieres are labelled.
+            live = snippet.get("liveBroadcastContent") in ("live", "upcoming")
+            length = "Live" if live else ""
+        out.append(
+            {
+                "id": video_id,
+                "title": str(snippet.get("title", ""))[:200],
+                "channel": str(snippet.get("channelTitle", ""))[:80],
+                "length": length,
+                "views": view_count((video.get("statistics") or {}).get("viewCount")),
+                "age": age_text(snippet.get("publishedAt", "")),
+                "thumb": f"https://i.ytimg.com/vi/{video_id}/mqdefault.jpg",
+            }
+        )
     return out
 
 
 def videos(name: str, ach: str = "", force: bool = False, key: str = "") -> dict:
-    """YouTube guide videos for a game or one of its achievements (cached 6 hours). Without the user's
-    own YouTube API key there's only a link that opens YouTube's search in the browser."""
-    q = f'{name} "{ach}" achievement' if ach else f"{name} 100% achievement guide"
-    url = "https://www.youtube.com/results?search_query=" + quote(q)
+    """YouTube guide videos for a game or achievement, cached for 6 hours.
+    Without a key there's only a link to YouTube's search.
+    """
+    query = f'{name} "{ach}" achievement' if ach else f"{name} 100% achievement guide"
+    url = "https://www.youtube.com/results?search_query=" + quote(query)
     if not key:
-        return {"query": q, "items": [], "need_key": True, "url": url}
-    res = cached(f"yt2:{q.lower()}", "game", lambda: {"query": q, "items": youtube_search(q, key)}, force)
-    return {**res, "url": url}
+        return {"query": query, "items": [], "need_key": True, "url": url}
+    found = cached(
+        f"yt2:{query.lower()}",
+        "game",
+        lambda: {"query": query, "items": youtube_search(query, key)},
+        force,
+    )
+    return {**found, "url": url}
 
 
 def game_extras(appid: int, name: str, force: bool = False) -> dict:
-    """News (developer posts, patch notes, and press from allowed sources) plus tips: guides and forum threads."""
+    """News and tips for one game."""
+
     def build():
-        d = get_json(f"{backend.STEAM_API}/ISteamNews/GetNewsForApp/v2/", {"appid": appid, "count": 12, "maxlength": 400}) or {}
-        news = []
-        for n in (d.get("appnews") or {}).get("newsitems", []):
-            official = n.get("feedname") == "steam_community_announcements"
-            if not official and not press_ok(n):
+        answer = get_json(NEWS_API, {"appid": appid, "count": 12, "maxlength": 400}) or {}
+        news_items = []
+        for news_item in (answer.get("appnews") or {}).get("newsitems", []):
+            official = is_official(news_item)
+            if not official and not press_ok(news_item):
                 continue
-            item = {"source": "Developer" if official else (n.get("feedlabel") or n.get("author") or "News"),
-                    "patch": "patchnotes" in (n.get("tags") or []), "title": plain(n.get("title", ""), 0),
-                    "url": safe_url(n.get("url", "")), "excerpt": plain(n.get("contents", "")), "t": int(n.get("date") or 0)}
+            item = {
+                "source": "Developer" if official else press_label(news_item),
+                "patch": "patchnotes" in (news_item.get("tags") or []),
+                "title": plain(news_item.get("title", ""), 0),
+                "url": safe_url(news_item.get("url", "")),
+                "excerpt": plain(news_item.get("contents", "")),
+                "t": int(news_item.get("date") or 0),
+            }
             if item["title"] and item["url"]:
-                news.append(item)
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            g, dsc = pool.submit(_guides, appid), pool.submit(_discussions, appid)
-            guides, threads = g.result(), dsc.result()
-        return {"news": news, "guides": guides, "threads": threads}
-    return cached(f"game2:{appid}", "game", build, force)   # game2: after press sources changed
+                news_items.append(item)
+        found_guides, threads = guides_and_threads(appid)
+        return {"news": news_items, "guides": found_guides, "threads": threads}
+
+    # game2: after the press sources changed.
+    return cached(f"game2:{appid}", "game", build, force)
+
+
+# What the UI calls.
+class FeedsApi:
+    """What the UI calls: home's feeds, news, guides and videos."""
+
+    _b: backend.Backend
+
+    def ach_search(self, appid, name, force=False):
+        """Steam guides and threads about one achievement."""
+
+        return ach_search(int(appid), str(name), bool(force))
+
+    def videos(self, appid, ach="", force=False):
+        """YouTube guide videos for a game or achievement, with your own key.
+        Without a key: a link to YouTube's search.
+        """
+
+        b = self._b
+        name = (
+            (b._games_by_id.get(int(appid)) or {}).get("name")
+            or (b.store.get(str(int(appid))) or {}).get("name")
+            or ""
+        )
+        if not name:
+            return {"items": [], "query": ""}
+        try:
+            return videos(
+                name, str(ach or ""), bool(force), (b.settings.get("yt_key") or "").strip()
+            )
+        except RuntimeError as e:
+            return {
+                "items": [],
+                "query": name,
+                "error": str(e),
+                "url": "https://www.youtube.com/results?search_query="
+                + quote(f"{name} {ach or '100% achievement guide'}"),
+            }
+
+    # Home feeds.
+    def releases(self, force=False):
+
+        return releases(self._b.settings.get("store_region", "nl"), bool(force))
+
+    def home_feed(self, force=False):
+
+        b = self._b
+        if b.settings.get("home_feed") == "changelogs":
+            return {"mode": "changelogs", **changelogs(b, bool(force))}
+        return {"mode": "news", **news(b, b.settings.get("news_sources") or [], bool(force))}
+
+    def game_extras(self, appid, force=False):
+
+        g = self._b._games_by_id.get(int(appid)) or {}
+        return game_extras(int(appid), g.get("name", ""), bool(force))
+
+    def news_groups(self):
+
+        return [[k, v[0], [n for n, _ in v[1]]] for k, v in NEWS_GROUPS.items()]

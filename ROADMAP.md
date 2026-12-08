@@ -1,10 +1,10 @@
 # Popped roadmap
 
-What's planned, in order. There are no dates: each version ships when it's ready.
+What i have planned, in order. There are no dates, each version comes out when it's ready.
 
 ![Popped's roadmap at a glance](docs/images/roadmap.png)
 
-**1.0 is when Shelf, the first look, is feature-complete.** After 1.0, each new look is its own release.
+**1.0 is when Shelf, the first look, is complete.** After 1.0, each new look gets its own release.
 
 ## 0.1: first release ✓
 
@@ -29,8 +29,8 @@ What's planned, in order. There are no dates: each version ships when it's ready
 - [ ] **Community translations:** anyone can add a language through one file and a pull request.
 - [ ] **Setup tour:** a short guided tour after the first launch.
 - [ ] **Keyboard shortcut editor:** change every shortcut yourself.
-- [ ] **Low-resource mode:** use less memory and CPU while a game runs (art downloads and refreshes wait).
-- [ ] **Easier backup and restore:** move everything to another PC in a few clicks. Notes, plans, pins, settings and shelves come along; API keys still never do.
+- [ ] **Low resource mode:** use less memory and CPU while a game runs.
+- [ ] **Easier backup and restore:** move everything to another PC in a few clicks. API keys are never included.
 - [ ] **Export:** your library, progress and achievement history as CSV or JSON.
 
 ### 0.4: Make it yours
@@ -46,7 +46,7 @@ Layout:
 - [ ] **Home panels:** turn panels on or off and drag them into your own order.
 - [ ] **Tabs:** hide, rename or reorder the top tabs.
 - [ ] **Sidebar:** choose the game list's groups, their order and what each row shows.
-- [ ] **Any start page:** start on any page you like (Stats, Calendar, a game...), not just Home or the last page.
+- [ ] **Any start page:** start on any page you like, not just Home or the last page.
 - [ ] **Saved library views:** save a filter and sort as a named view, and pin it to the sidebar or Home.
 - [ ] **Achievement list:** choose what each row shows, and the default sort and grouping.
 
@@ -89,7 +89,7 @@ Everything else:
 - [ ] **Popped XP and levels:** earn XP for unlocks (rarer is worth more) and level up, shown on your profile.
 - [ ] **Popped badges:** milestones like "first ultra rare", "10 perfect games" or "30-day streak".
 - [ ] **Daily and weekly challenges:** small personal challenges, such as "unlock 3 achievements in a game you haven't touched in a year".
-- [ ] **Hunting timeline:** your whole hunting life in one scrollable timeline: first unlock, perfect games, rarest moments.
+- [ ] **Hunting timeline:** your first unlock, perfect games and rarest moments in one timeline.
 - [ ] **Time-to-100% records:** your fastest and slowest perfect games, and hours per achievement.
 - [ ] **Hunter card:** a shareable card that keeps itself up to date, for Discord, forums or a stream.
 - [ ] **Trophy cabinet:** a shelf on your profile showing your perfect games and rarest achievements.
@@ -118,12 +118,12 @@ RetroAchievements:
 
 ## 1.0: Shelf feature-complete
 
-Everything above is done. Popped is ready for anyone to use, with one finished look.
+Everything above is done, with one finished look.
 
 ## After 1.0: the other looks
 
-Each look is a complete layout of its own with every feature, not just new colours. Choosing a look also picks its matching popup style.
-- **Gamepad navigation:** every look after Shelf gets it. It's built once into the shared core, together with Couch.
+Every look has its own layout with every feature, not just new colours. Each look also has its own popup style.
+- **Gamepad navigation:** every look after Shelf gets it, starting with Couch.
 
 | Version | Look | Inspired by | Popup style |
 |---|---|---|---|

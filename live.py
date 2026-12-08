@@ -1,0 +1,379 @@
+"""While you play: the Play button, the live session and its goal, popups and the companion."""
+
+from __future__ import annotations
+
+
+import os
+import sys
+import threading
+import time
+import webbrowser
+
+import backend
+import desktop
+
+
+class LivePart(backend.BackendPart):
+    """The Backend's part for the live session and the companion."""
+
+    def game_started(self, appid: int):
+        """A game with achievements started: open the companion."""
+        cfg = self.settings.get("companion") or {}
+        fn = self.ui_hooks.get("companion_auto")
+        if not fn or not cfg.get("auto_open", True) or int(appid) not in self._games_by_id:
+            return
+        try:
+            fn(int(appid))
+        except Exception:  # noqa: BLE001
+            pass
+
+    def game_ended(self, appid: int):
+        """A game closed: refresh shortly after, so new achievements and playtime show."""
+        if not (
+            self.auto_after_play and self.settings.get("auto_refresh") and self.settings.get("key")
+        ):
+            return
+        if time.time() - self._last_auto < 120:
+            return
+        self._last_auto = time.time()
+
+        def later():
+            time.sleep(20)  # Steam's API takes a moment to catch up on playtime.
+            self.start_refresh()
+
+        threading.Thread(target=later, daemon=True).start()
+
+    # ---------------- Live session ----------------
+    def launch(self, appid: int):
+        url = f"steam://rungameid/{appid}"
+        try:
+            if sys.platform == "win32":
+                os.startfile(url)  # type: ignore[attr-defined]
+            else:
+                webbrowser.open(url)
+        except Exception:
+            webbrowser.open(url)
+        self.begin_session(appid)
+        return {"ok": True}
+
+    def begin_session(self, appid: int, from_steam: bool = False):
+        """Starts the live session timer."""
+        g = self._games_by_id.get(appid)
+        if not g:
+            return
+        s = self.session
+        if s and s.get("active") and s["appid"] == appid:
+            s["seen_running"] = True
+            s["from_steam"] = s.get("from_steam") or from_steam
+            return
+        self.session = {
+            "appid": appid,
+            "name": g["name"],
+            "start": time.time(),
+            "events": [],
+            "active": True,
+            "seen_running": from_steam,
+            "from_steam": from_steam,
+            "missed": 0,
+            "baseline": [a["api"] for a in g["achievements"] if a["achieved"]],
+            "last_check": 0,
+        }
+        threading.Thread(target=self._session_loop, daemon=True).start()
+
+    def session_unlocked(self, appid: int, items: list[dict]):
+        """New unlocks from the popup watcher: add them to the live session."""
+        s = self.session
+        if not s or not s.get("active") or s["appid"] != appid:
+            return
+        have = {e["api"] for e in s["events"]}
+        for it in items:
+            if it["api"] not in have:
+                s["events"].append(it)
+
+    def _session_loop(self):
+        s = self.session
+        if s is None:
+            return
+        key = self.settings["key"]
+        steamid = (self.lib.get("player") or {}).get("steamid")
+        while s is self.session and s["active"]:
+            time.sleep(min(30, int(self.settings.get("session_poll_seconds", 90))))
+            if time.time() - s["last_check"] < int(self.settings.get("session_poll_seconds", 90)):
+                continue
+            s["last_check"] = time.time()
+            if not key or not steamid:
+                continue
+            pa = backend.steam_get(
+                "ISteamUserStats/GetPlayerAchievements/v1/",
+                {"key": key, "steamid": steamid, "appid": s["appid"], "l": "english"},
+            )
+            achs = (((pa or {}).get("playerstats") or {}).get("achievements")) or []
+            have = set(s["baseline"]) | {e["api"] for e in s["events"]}
+            g = self._games_by_id.get(s["appid"])
+            meta = {a["api"]: a for a in (g or {}).get("achievements", [])}
+            for a in achs:
+                if a.get("achieved") and a["apiname"] not in have:
+                    m = meta.get(a["apiname"], {})
+                    s["events"].append(
+                        {
+                            "api": a["apiname"],
+                            "name": m.get("name", a["apiname"]),
+                            "icon": m.get("icon", ""),
+                            "pct": m.get("pct"),
+                            "t": a.get("unlocktime") or int(time.time()),
+                        }
+                    )
+                    if m:
+                        m["achieved"], m["t"] = True, a.get("unlocktime") or int(time.time())
+            if s.get("from_steam") and sys.platform == "win32":
+                continue  # Steam's RunningAppID ends this session. Profiles that hide game details
+                # would end it after 2 minutes otherwise.
+            ps = backend.steam_get(
+                "ISteamUser/GetPlayerSummaries/v2/", {"key": key, "steamids": steamid}
+            )
+            p = (((ps or {}).get("response") or {}).get("players") or [{}])[0]
+            if str(p.get("gameid", "")) == str(s["appid"]):
+                s["seen_running"], s["missed"] = True, 0
+            elif s["seen_running"]:
+                s["missed"] += 1
+                if s["missed"] >= 2:
+                    self.end_session()
+        if s["events"]:
+            backend.save_json(backend.F_LIBRARY, self.lib)
+
+    def ach_progress(self, appid: int, with_mtime: bool = False):
+        """Achievement progress from Steam's stats file, only locked ones with a real counter."""
+        import steamlocal
+
+        try:
+            prog, mt = steamlocal.ach_progress(
+                (self.lib.get("player") or {}).get("steamid"), int(appid)
+            )
+        except Exception:  # noqa: BLE001  odd file: no bars
+            prog, mt = {}, 0.0
+        g = self._games_by_id.get(int(appid)) or {}
+        locked = {a["api"] for a in g.get("achievements", []) if not a.get("achieved")}
+        prog = {k: v for k, v in prog.items() if k in locked and v["max"] > 1}
+        return (prog, mt) if with_mtime else prog
+
+    def end_session(self):
+        if self.session:
+            was_active = self.session.get("active")
+            self.session["active"] = False
+            self.session["ended"] = time.time()
+            if was_active:
+                self.game_ended(self.session["appid"])
+        return self.session_status()
+
+    def session_status(self):
+        s = self.session
+        if not s:
+            return None
+        out = {k: s[k] for k in ("appid", "name", "start", "events", "active")} | {
+            "ended": s.get("ended"),
+            "now": time.time(),
+        }
+        goal = self.user.get("session_goal")
+        if goal and goal.get("appid") == s["appid"]:
+            g = self._games_by_id.get(s["appid"]) or {}
+            meta = {a["api"]: a for a in g.get("achievements", [])}
+            got = {e["api"] for e in s["events"]} | {
+                a for a, m in meta.items() if m.get("achieved")
+            }
+            out["goal"] = [
+                {
+                    "api": a,
+                    "name": meta.get(a, {}).get("name", a),
+                    "icon": meta.get(a, {}).get("icon", ""),
+                    "pct": meta.get(a, {}).get("pct"),
+                    "done": a in got,
+                }
+                for a in goal.get("apis", [])
+            ]
+        return out
+
+
+class LiveApi:
+    """What the UI calls: playing, the live session, popups and the companion."""
+
+    _b: backend.Backend
+
+    def set_session_goal(self, appid, apis):
+        """Your session goal. An empty list clears it."""
+        self._b.user["session_goal"] = (
+            {"appid": int(appid), "apis": [str(a) for a in apis][:12], "t": time.time()}
+            if apis
+            else None
+        )
+        self._b.save_user()
+        return self._b.session_status()
+
+    # Session and misc.
+    def launch(self, appid):
+        return self._b.launch(int(appid))
+
+    def end_session(self):
+        return self._b.end_session()
+
+    def clear_session(self):
+        self._b.session = None
+        return True
+
+    # Notifier.
+    def notifier_status(self):
+        from notifier import steam_path
+
+        n = self._b.notifier
+        return {
+            "status": n.status if n else "not running",
+            "history": (n.history[:20] if n else []),
+            "windows": sys.platform == "win32",
+            "steam_found": bool(steam_path()),
+            "overlay": bool(self._b.window is not None),
+            "startup": bool((sf := desktop.startup_file()) and sf.exists()),
+        }
+
+    def preview_notification(self, style=None, tier=None):
+        n = self._b.notifier
+        return n.preview(style or None, tier or None) if n else None
+
+    # ---------------- in-game companion ----------------
+    def companion_state(self, appid=None):
+        """What the companion shows: the game, progress, session and goal."""
+        b = self._b
+        n = getattr(b, "notifier", None)
+        running = int(getattr(n, "sess_app", 0) or getattr(n, "current", 0) or 0)
+        aid = int(
+            appid
+            or running
+            or ((b.session or {}).get("appid") or 0)
+            or (b.ui_hooks.get("companion_last") or 0)
+        )
+        g = b._games_by_id.get(aid)
+        out = {
+            "appid": aid,
+            "running": running,
+            "known": bool(g),
+            "session": b.session_status(),
+            "settings": {
+                **{"mode": "auto", "hotkey": "Ctrl+Shift+Tab", "auto_open": True},
+                **(b.settings.get("companion") or {}),
+            },
+            "art_base": f"http://127.0.0.1:{b.art_port}" if b.art_port else "",
+            "req": b.ui_hooks.get("companion_req") or [0, 0],
+        }  # [n, appid]: "Open in-game companion" for this game.
+        if g:
+            s = b.summary(g, b.pace_factor()["factor"])
+            out["game"] = {
+                k: s[k]
+                for k in (
+                    "appid",
+                    "name",
+                    "unlocked",
+                    "total_ach",
+                    "pct",
+                    "done",
+                    "est_left_h",
+                    "diff",
+                )
+            }
+            out["prog_v"] = b.ach_progress(aid, with_mtime=True)[1]  # Changes while you play.
+        elif aid:
+            st = b.store.get(str(aid)) or {}
+            out["game"] = {
+                "appid": aid,
+                "name": st.get("name") or f"App {aid}",
+                "unlocked": 0,
+                "total_ach": 0,
+                "pct": 0,
+                "done": False,
+            }
+        return out
+
+    def find_maps(self, appid):
+        """Map links for a game, your saved link and your own pin map."""
+        import maps
+
+        b = self._b
+        aid = int(appid)
+        g = b._games_by_id.get(aid) or {}
+        name = g.get("name") or (b.store.get(str(aid)) or {}).get("name") or ""
+        pm = b.user.get("pinmaps", {}).get(str(aid))
+        chosen = b.user.get("maps", {}).get(str(aid))
+        return {
+            "name": name,
+            "links": maps.links(name or "game"),
+            "chosen": chosen,
+            "pinmap": {**pm, "image_url": f"/mapimg/{aid}?v={int(pm.get('v', 0))}"}
+            if pm and pm.get("image")
+            else None,
+        }
+
+    def set_map(self, appid, choice):
+        """Saves the map for a game: your own pins or a link. None forgets it."""
+        import maps
+
+        m = self._b.user.setdefault("maps", {})
+        choice = choice or {}
+        url = maps.clean_url(choice.get("url", ""))
+        if choice.get("source") == "pins":
+            m[str(int(appid))] = {"source": "pins", "url": "", "title": "Your pins"}
+        elif url:
+            m[str(int(appid))] = {
+                "source": "link",
+                "url": url,
+                "title": str(choice.get("title", "") or "")[:120],
+            }
+        else:
+            m.pop(str(int(appid)), None)
+        self._b.save_user()
+        return True
+
+    def save_map_image(self, appid, data_url):
+        """Your own map: saves the picked image."""
+        import maps
+
+        try:
+            name = maps.save_image(int(appid), data_url)
+        except ValueError as e:
+            return {"ok": False, "message": str(e)}
+        pm = self._b.user.setdefault("pinmaps", {}).setdefault(str(int(appid)), {"markers": []})
+        pm.update(image=name, v=int(time.time()))
+        self._b.save_user()
+        return {"ok": True}
+
+    def save_pins(self, appid, markers):
+        pm = self._b.user.setdefault("pinmaps", {}).setdefault(str(int(appid)), {"markers": []})
+        clean = []
+        for mk in (markers or [])[:1000]:
+            try:
+                clean.append(
+                    {
+                        "x": round(float(mk["x"]), 5),
+                        "y": round(float(mk["y"]), 5),
+                        "label": str(mk.get("label", ""))[:120],
+                        "api": str(mk.get("api") or "")[:200],
+                        "done": bool(mk.get("done")),
+                    }
+                )
+            except (KeyError, TypeError, ValueError):
+                continue
+        pm["markers"] = clean
+        self._b.save_user()
+        return {"ok": True, "count": len(clean)}
+
+    def companion(self, action="toggle", appid=None):
+        """Shows, hides or toggles the companion."""
+        fn = self._b.ui_hooks.get("companion")
+        if not fn:
+            return {"ok": False, "message": "The companion only works in the app."}
+        if appid:
+            self._b.ui_hooks["companion_last"] = int(appid)
+            n = (self._b.ui_hooks.get("companion_req") or [0, 0])[0] + 1
+            self._b.ui_hooks["companion_req"] = [
+                n,
+                int(appid),
+                time.time(),
+            ]  # Switch the open page to it.
+        threading.Thread(target=fn, args=(action,), daemon=True).start()
+        return {"ok": True}

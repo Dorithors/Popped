@@ -1,4 +1,4 @@
-/* Popped in-game companion: Shelf's slate palette, compact, flat. Works as a window and as the overlay panel. */
+/* In-game companion styles. Used by the window and the panel over the game. */
 :root {
   --c-bg: #1b2129; --c-top: #171d25; --c-panel: rgba(0,0,0,.22); --c-row: rgba(255,255,255,.04); --c-line: #2c333d;
   --c-t1: #dcdedf; --c-t2: #b8bcbf; --c-t3: #8b929a; --c-t4: #5f6770; --c-blue: #1a9fff; --c-blue2: #66c0f4; --c-green: #90ba3c; --c-gold: #e5c14a; --c-red: #e2503f;

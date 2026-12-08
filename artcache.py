@@ -1,24 +1,19 @@
-"""Local art cache: game art and achievement icons are downloaded once into data/art and then served
-from a tiny HTTP server on 127.0.0.1, so covers and icons show instantly (and offline).
+"""Local art cache: art is downloaded once into data/art and served on localhost.
 
-  GET /art/<appid>/<kind>   kind = cover | hero | logo | header | icon. The server walks the same
-                            URL chain the UI used to walk (Steam's exact asset paths, the usual CDN
-                            paths, then SteamGridDB) and caches the first hit. A game without that
-                            art gets a ".none" marker so it isn't asked again for a while; the UI then
-                            shows its own fallback (a cover built from the header, the name as text...).
-  GET /img?u=<url>          any other Steam / SteamGridDB image (achievement icons, avatars), cached
-                            by URL. Only those hosts are fetched.
+  GET /art/<appid>/<kind>   kind = cover, hero, logo, header or icon.
+  GET /img?u=<url>          any other Steam or SteamGridDB image.
 
-After each refresh, prefetch() quietly downloads icons, covers, headers and logos for the whole
-library (most recently played first), plus headers, heroes and logos for games you've started.
-Anything else is cached the first time it's shown.
+After each refresh prefetch() downloads art for the whole library in the background.
 """
+
 from __future__ import annotations
 
 import hashlib
-import os
-import sys
 import mimetypes
+import os
+import re
+import shutil
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -27,158 +22,175 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import requests
+from requests.adapters import HTTPAdapter
 
+import appicon
 import backend
+import maps
+import steamlocal
 
-ART = backend.ROOT / "art"   # shared by every account (data/accounts/<steamid>/ use the main folder's cache)
+ART = backend.ROOT / "art"  # Shared by every account.
 KINDS = ("cover", "hero", "logo", "header", "icon")
-MISS_DAYS = 14          # retry art that didn't exist after this long
-ALLOWED_HOSTS = ("steamstatic.com", "steampowered.com", "steamgriddb.com", "steamusercontent.com", "akamaihd.net")
+MISS_DAYS = 14  # Retry missing art after this long.
+ALLOWED_HOSTS = (
+    "steamstatic.com",
+    "steampowered.com",
+    "steamgriddb.com",
+    "steamusercontent.com",
+    "akamaihd.net",
+)
 CDN = "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/"
 AKA = "https://cdn.akamai.steamstatic.com/steam/apps/"
 EXT = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}
 
-_http = requests.Session()   # own pool, sized for many images at once (prefetch + page views)
-_http.headers["User-Agent"] = backend.session.headers["User-Agent"]
-_http.mount("https://", requests.adapters.HTTPAdapter(pool_connections=8, pool_maxsize=32))
-CACHE_V = 2   # bump to drop the ".none" markers (v1 also wrote them for temporary failures)
+http = requests.Session()  # Own pool for many images at once.
+http.headers["User-Agent"] = backend.session.headers["User-Agent"]
+http.mount("https://", HTTPAdapter(pool_connections=8, pool_maxsize=32))
+CACHE_V = 2  # Bump to drop the ".none" markers.
 
-_locks: dict[str, threading.Lock] = {}
-_locks_guard = threading.Lock()
+locks: dict[str, threading.Lock] = {}
+locks_guard = threading.Lock()
 state = {"port": 0, "running": False, "done": 0, "total": 0}
 
 
-def _lock(key: str) -> threading.Lock:
-    with _locks_guard:
-        return _locks.setdefault(key, threading.Lock())
+def lock(key: str) -> threading.Lock:
+    with locks_guard:
+        return locks.setdefault(key, threading.Lock())
 
 
-def _allowed(url: str) -> bool:
+def allowed(url: str) -> bool:
     try:
-        u = urlparse(url)
+        parts = urlparse(url)
     except ValueError:
         return False
-    host = (u.hostname or "").lower()
-    return u.scheme == "https" and any(host == h or host.endswith("." + h) for h in ALLOWED_HOSTS)
+    host = (parts.hostname or "").lower()
+    return parts.scheme == "https" and any(
+        host == h or host.endswith("." + h) for h in ALLOWED_HOSTS
+    )
 
 
-def chain(b: "backend.Backend", appid: int, kind: str) -> list[str]:
-    """Candidate URLs for one game's art, best first (mirrors what the UI used to try)."""
-    st = b.store.get(str(appid)) or {}
-    a, sg = st.get("assets") or {}, st.get("sgdb") or {}
-    g = b._games_by_id.get(appid) or {}
+def art_urls(b, appid: int, kind: str) -> list[str]:
+    """Art URLs for one game, best first."""
+    store = b.store.get(str(appid)) or {}
+    a, sg = store.get("assets") or {}, store.get("sgdb") or {}
+    game = b._games_by_id.get(appid) or {}
     urls = {
-        "cover": [a.get("cover"), f"{CDN}{appid}/library_600x900_2x.jpg", f"{CDN}{appid}/library_600x900.jpg",
-                  f"{AKA}{appid}/library_600x900.jpg", sg.get("cover")],
-        "hero": [a.get("hero"), f"{CDN}{appid}/library_hero.jpg", f"{AKA}{appid}/library_hero.jpg", sg.get("hero")],
+        "cover": [
+            a.get("cover"),
+            f"{CDN}{appid}/library_600x900_2x.jpg",
+            f"{CDN}{appid}/library_600x900.jpg",
+            f"{AKA}{appid}/library_600x900.jpg",
+            sg.get("cover"),
+        ],
+        "hero": [
+            a.get("hero"),
+            f"{CDN}{appid}/library_hero.jpg",
+            f"{AKA}{appid}/library_hero.jpg",
+            sg.get("hero"),
+        ],
         "logo": [f"{CDN}{appid}/logo.png", f"{AKA}{appid}/logo.png", sg.get("logo")],
-        "header": [a.get("header"), st.get("header"), f"{CDN}{appid}/header.jpg", f"{AKA}{appid}/header.jpg"],
-        "icon": [g.get("icon"), a.get("icon"), sg.get("icon")],
+        "header": [
+            a.get("header"),
+            store.get("header"),
+            f"{CDN}{appid}/header.jpg",
+            f"{AKA}{appid}/header.jpg",
+        ],
+        "icon": [game.get("icon"), a.get("icon"), sg.get("icon")],
     }[kind]
-    return [u for u in dict.fromkeys(urls) if u and _allowed(u)]
+    return [url for url in dict.fromkeys(urls) if url and allowed(url)]
 
 
 class Transient(Exception):
-    """Network error, timeout, rate limit or server error: try again later, don't mark as missing."""
+    """A network error, timeout or server error: try again later."""
 
 
-def _download(url: str, tries: int = 3) -> tuple[bytes, str] | None:
-    """The image, None if it doesn't exist (404 and the like), or Transient if it might later.
-    Busy moments (a page asking for dozens of new images at once) get a couple of quick retries."""
+def download(url: str, tries: int = 3) -> tuple[bytes, str] | None:
+    """The image, None if it doesn't exist, or Transient if it might later."""
+    response = None
     for attempt in range(tries):
         try:
-            r = _http.get(url, timeout=15)
+            response = http.get(url, timeout=15)
         except Exception as e:  # noqa: BLE001
-            err = f"{type(e).__name__}: {e}"
+            error = f"{type(e).__name__}: {e}"
         else:
-            if r.status_code != 429 and r.status_code < 500:
+            if response.status_code != 429 and response.status_code < 500:
                 break
-            err = f"HTTP {r.status_code}"
-        if os.environ.get("POPPED_ART_DEBUG"):
-            print("art transient", attempt, err, url[:100], flush=True)
+            error = f"HTTP {response.status_code}"
         if attempt == tries - 1:
-            raise Transient(err)
+            raise Transient(error)
         time.sleep(0.4 * (attempt + 1))
-    ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip().lower()
-    if r.status_code != 200 or not ctype.startswith("image/") or len(r.content) < 64:
+    if response is None:
         return None
-    return r.content, ctype
+    content_type = (response.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+    if (
+        response.status_code != 200
+        or not content_type.startswith("image/")
+        or len(response.content) < 64
+    ):
+        return None
+    return response.content, content_type
 
 
-def _find(base: Path) -> Path | None:
-    for ext in (".jpg", ".png", ".webp", ".gif"):
-        p = base.with_suffix(ext)
-        if p.exists():
-            return p
-    return None
+def find(base: Path) -> Path | None:
+    return next((p for ext in EXT.values() if (p := base.with_suffix(ext)).exists()), None)
 
 
-def get_art(b, appid: int, kind: str) -> Path | None:
-    """Path of the cached image, downloading it first if needed. None if the game has no such art."""
-    base = ART / str(appid) / kind
-    with _lock(f"{appid}/{kind}"):
-        hit = _find(base)
-        if hit:
-            return hit
+def fetch_cached(base: Path, key: str, urls: list[str]) -> Path | None:
+    """The cached image at base, else the first of urls that works, saved there.
+    When none exists, a ".none" marker skips them for MISS_DAYS.
+    """
+    with lock(key):
+        found = find(base)
+        if found:
+            return found
         miss = base.with_suffix(".none")
         if miss.exists() and time.time() - miss.stat().st_mtime < MISS_DAYS * 86400:
             return None
         transient = False
-        for url in chain(b, appid, kind):
+        for url in urls:
             try:
-                got = _download(url)
+                image = download(url)
             except Transient:
                 transient = True
                 continue
-            if got:
-                data, ctype = got
+            if image:
+                data, content_type = image
                 base.parent.mkdir(parents=True, exist_ok=True)
-                out = base.with_suffix(EXT.get(ctype, ".jpg"))
+                out = base.with_suffix(EXT.get(content_type, ".jpg"))
                 out.write_bytes(data)
                 miss.unlink(missing_ok=True)
                 return out
-        if not transient:   # every URL answered "not found": remember, so it isn't asked again soon
+        if not transient:  # Nothing found: remember it.
             base.parent.mkdir(parents=True, exist_ok=True)
             miss.write_bytes(b"")
         return None
 
 
+def get_art(b, appid: int, kind: str) -> Path | None:
+    """Path of the cached image, downloaded first if needed. None if the game has no such art."""
+    return fetch_cached(ART / str(appid) / kind, f"{appid}/{kind}", art_urls(b, appid, kind))
+
+
 def get_url(url: str) -> Path | None:
     url = backend.icon_url(url)
-    if not _allowed(url):
+    if not allowed(url):
         return None
-    h = hashlib.sha1(url.encode()).hexdigest()
-    base = ART / "_url" / h[:2] / h
-    with _lock(h):
-        hit = _find(base)
-        if hit:
-            return hit
-        miss = base.with_suffix(".none")
-        if miss.exists() and time.time() - miss.stat().st_mtime < MISS_DAYS * 86400:
-            return None
-        try:
-            got = _download(url)
-        except Transient:
-            return None
-        base.parent.mkdir(parents=True, exist_ok=True)
-        if not got:
-            miss.write_bytes(b"")
-            return None
-        out = base.with_suffix(EXT.get(got[1], ".jpg"))
-        out.write_bytes(got[0])
-        return out
+    digest = hashlib.sha1(url.encode()).hexdigest()
+    return fetch_cached(ART / "_url" / digest[:2] / digest, digest, [url])
 
 
 def forget(appids: list[int] | None = None):
-    """Drop cached art (all games, or some), e.g. after 'Update art now'."""
-    import shutil
-    targets = [ART / str(a) for a in appids] if appids is not None else [p for p in ART.glob("*") if p.name != "_url"]
-    for p in targets:
-        shutil.rmtree(p, ignore_errors=True)
+    """Removes cached art, for all games or some."""
+    if appids is None:
+        targets = [p for p in ART.glob("*") if p.name != "_url"]
+    else:
+        targets = [ART / str(appid) for appid in appids]
+    for folder in targets:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def prefetch(b, workers: int = 6):
-    """Download art for the whole library in the background (skips what's already cached)."""
+    """Downloads art for the whole library in the background."""
     if state["running"]:
         return
     state["running"] = True
@@ -187,121 +199,140 @@ def prefetch(b, workers: int = 6):
         try:
             games = sorted(b.lib.get("games", []), key=lambda g: -(g.get("last_played") or 0))
             started = [g for g in games if any(a["achieved"] for a in g.get("achievements", []))]
-            jobs = [(g["appid"], k) for k in ("icon", "cover") for g in games]       # library list + grid
-            jobs += [(g["appid"], k) for k in ("header", "hero", "logo") for g in started]   # game pages, Home tiles
+            # Library list and grid, then game pages and Home tiles.
+            jobs = [(g["appid"], kind) for kind in ("icon", "cover") for g in games]
+            jobs += [(g["appid"], kind) for kind in ("header", "hero", "logo") for g in started]
             state.update(done=0, total=len(jobs))
 
             def one(job):
                 try:
                     get_art(b, *job)
-                except Exception:  # noqa: BLE001  one bad image never stops the rest
+                except Exception:  # noqa: BLE001  One bad image never stops the rest.
                     pass
                 state["done"] += 1
+
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 list(pool.map(one, jobs))
         finally:
             state["running"] = False
+
     threading.Thread(target=run, daemon=True).start()
 
 
 def instance_id() -> str:
-    """Identifies this data folder, so only a Popped using the same data answers "show yourself"."""
+    """Identifies this data folder."""
     return hashlib.sha1(str(backend.DATA.resolve()).lower().encode()).hexdigest()[:16]
 
 
 def serve(b) -> int:
-    """Start the art server on a free 127.0.0.1 port and return the port."""
+    """Starts the art server on a free port and returns the port."""
     if state["port"]:
         return state["port"]
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *a):
+        def log_message(self, format, *args):
             pass
 
-        def _file(self, p: Path | None, cors: bool = False):
-            if not p:
+        def send_file(self, path: Path | None, cors: bool = False):
+            if not path:
                 self.send_response(404)
                 self.send_header("Content-Length", "0")
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 return
-            body = p.read_bytes()
+            body = path.read_bytes()
             self.send_response(200)
-            self.send_header("Content-Type", mimetypes.guess_type(p.name)[0] or "image/jpeg")
+            self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "image/jpeg")
             self.send_header("Content-Length", str(len(body)))
-            # already on disk and served in ~3 ms: don't store a second copy in the window's own cache
+            # Already on disk, so no second copy in the window's cache.
             self.send_header("Cache-Control", "no-store")
-            if cors:   # public Steam art only (share cards draw it on a canvas); never your screenshots or maps
+            if cors:  # Only public Steam art, never your screenshots or maps.
                 self.send_header("Access-Control-Allow-Origin", "*")
             self.end_headers()
             self.wfile.write(body)
 
         def do_GET(self):
-            port = self.server.server_address[1]
-            if (self.headers.get("Host") or "").lower() not in (f"127.0.0.1:{port}", f"localhost:{port}"):
-                return self._file(None)   # DNS rebinding: a web page using its own domain for 127.0.0.1
-            u = urlparse(self.path)
-            parts = u.path.strip("/").split("/")
+            port = getattr(self.server, "server_port", 0)
+            if (self.headers.get("Host") or "").lower() not in (
+                f"127.0.0.1:{port}",
+                f"localhost:{port}",
+            ):
+                return self.send_file(None)  # Against DNS rebinding.
+            url = urlparse(self.path)
+            parts = url.path.strip("/").split("/")
+            query = {key: values[0] for key, values in parse_qs(url.query).items()}
+            numbered = len(parts) > 1 and parts[1].isdigit()
             try:
-                if len(parts) == 3 and parts[0] == "art" and parts[1].isdigit() and parts[2] in KINDS:
-                    return self._file(get_art(b, int(parts[1]), parts[2]), cors=True)
-                if parts == ["show"] and callable(getattr(b, "ui_hooks", {}).get("show"))                         and (parse_qs(u.query).get("data") or [""])[0] == instance_id():
-                    # a second copy of Popped (same data folder) was started: bring this one's window forward
-                    b.ui_hooks["show"]()
-                    self.send_response(204); self.send_header("X-Popped", "1"); self.send_header("Content-Length", "0"); self.end_headers()
+                if len(parts) == 3 and parts[0] == "art" and numbered and parts[2] in KINDS:
+                    return self.send_file(get_art(b, int(parts[1]), parts[2]), cors=True)
+                if (
+                    parts == ["show"]
+                    and query.get("data") == instance_id()
+                    and "show" in b.ui_hooks
+                ):
+                    # A second copy of Popped was started: show this one's window.
+                    route = query.get("route", "")
+                    b.ui_hooks["show"](route if re.fullmatch(r"#/[a-z0-9/_-]{1,60}", route) else "")
+                    self.send_response(204)
+                    self.send_header("X-Popped", "1")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
                     return
                 if parts == ["appicon.png"]:
-                    import appicon   # the app icon in use (browser tab, Settings preview); no CORS
-                    return self._file(appicon.current(backend.DATA)[1])
-                if len(parts) == 2 and parts[0] == "mapimg" and parts[1].isdigit():
-                    import maps   # your own map image for the companion's pin map
-                    return self._file(maps.image_path(int(parts[1])))
+                    return self.send_file(appicon.current(backend.DATA)[1])
+                if len(parts) == 2 and parts[0] == "mapimg" and numbered:
+                    return self.send_file(maps.image_path(int(parts[1])))
                 if parts == ["img"]:
-                    return self._file(get_url((parse_qs(u.query).get("u") or [""])[0]), cors=True)
-                if len(parts) == 3 and parts[0] == "shot" and parts[1].isdigit():
-                    # your own Steam screenshots, only from your screenshot folder (steamlocal.shot_path)
-                    import steamlocal
-                    sid = (b.lib.get("player") or {}).get("steamid")
-                    thumb = (parse_qs(u.query).get("thumb") or [""])[0] == "1"
-                    return self._file(steamlocal.shot_path(sid, int(parts[1]), parts[2], thumb))
+                    return self.send_file(get_url(query.get("u", "")), cors=True)
+                if len(parts) == 3 and parts[0] == "shot" and numbered:
+                    steamid = (b.lib.get("player") or {}).get("steamid")
+                    thumb = query.get("thumb") == "1"
+                    return self.send_file(
+                        steamlocal.shot_path(steamid, int(parts[1]), parts[2], thumb)
+                    )
             except (BrokenPipeError, ConnectionResetError):
                 return
             except Exception:  # noqa: BLE001
                 pass
-            self._file(None)
+            self.send_file(None)
 
     class Server(ThreadingHTTPServer):
-        # A page asks for dozens of images at once. Python's default backlog of 5 makes Windows
-        # refuse the rest, and refused images fell back to blank boxes.
+        # Pages ask for many images at once. Python's default backlog of 5 makes Windows refuse the rest.
         request_queue_size = 256
         daemon_threads = True
-        allow_reuse_address = False   # on Windows, reuse would let a second copy bind a port already in use
+        allow_reuse_address = False  # Stops a second copy from using the same port.
 
         def handle_error(self, request, client_address):
-            # the page dropped an image it no longer needs (you left the page): not worth a traceback
-            if isinstance(sys.exc_info()[1], (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+            # The page dropped an image it no longer needs.
+            if isinstance(
+                sys.exc_info()[1], (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)
+            ):
                 return
             super().handle_error(request, client_address)
 
     ART.mkdir(parents=True, exist_ok=True)
-    ver = ART / f".v{CACHE_V}"
-    if not ver.exists():
-        for m in ART.rglob("*.none"):
-            m.unlink(missing_ok=True)
-        ver.write_bytes(b"")
-    # a stable port (when free), so the Home snapshot the window shows at startup keeps working art links
-    srv = None
+    version_file = ART / f".v{CACHE_V}"
+    if not version_file.exists():
+        for marker in ART.rglob("*.none"):
+            marker.unlink(missing_ok=True)
+        version_file.write_bytes(b"")
+    # A stable port, so the startup snapshot keeps working.
+    server = None
     for port in (*range(47823, 47833), 0):
         try:
-            srv = Server(("127.0.0.1", port), Handler)
+            server = Server(("127.0.0.1", port), Handler)
             break
         except OSError:
             continue
-    state["port"] = srv.server_address[1]
-    # tell a second start of Popped where to find this one (popped.already_running reads it)
+    assert server is not None
+    state["port"] = server.server_address[1]
+    # Tells a second start of Popped where to find this one.
     try:
-        backend.save_json(backend.DATA / "instance.json", {"port": state["port"], "pid": os.getpid(), "id": instance_id()})
+        backend.save_json(
+            backend.DATA / "instance.json",
+            {"port": state["port"], "pid": os.getpid(), "id": instance_id()},
+        )
     except OSError:
         pass
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
     return state["port"]
