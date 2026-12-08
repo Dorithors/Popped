@@ -14,7 +14,14 @@ const P = window.Popped = {};
  * =================================================================== */
 // Browser mode (Popped's own server) always serves the UI under /ui/. The app window is
 // pywebview: file:// on older versions, or pywebview's own http server (root = ui/) on 5+/6.
-P.IS_APP = !(location.protocol.startsWith("http") && location.pathname.startsWith("/ui/"));
+// The web demo (GitHub Pages) has no Python at all: web/demo-api.js answers from a recording
+P.IS_WEB = !!window.POPPED_WEB;
+P.IS_APP = !P.IS_WEB && !(location.protocol.startsWith("http") && location.pathname.startsWith("/ui/"));
+P.GET_URL = "https://github.com/Dorithors/Popped/releases/latest";
+/* web demo: what a page that needs live Steam data shows instead */
+P.webNote = what => `<div class="pc-webnote"><b>${what} ${/s$/.test(what) ? "are" : "is"} in the Windows app.</b>
+  <span>This web demo is a read-only recording with made-up games. Popped for Windows reads the live Steam store, news and guides.</span>
+  <a class="pc-webnote-get" href="${P.GET_URL}" target="_blank" rel="noopener">Get Popped for Windows</a></div>`;
 // pywebview creates `window.pywebview.api = {}` before the Python methods are attached.
 const bridgeUp = () => typeof window.pywebview?.api?.bootstrap === "function";
 const ready = new Promise(res => {
@@ -25,6 +32,7 @@ const ready = new Promise(res => {
 P.api = new Proxy({}, {
   get: (_, name) => async (...args) => {
     await ready;
+    if (P.IS_WEB) return window.POPPED_WEB.call(name, args);
     if (P.IS_APP) return window.pywebview.api[name](...args);
     // the custom header makes other websites' requests need a CORS check, which Popped never grants
     const r = await fetch("/api/" + name, { method: "POST", body: JSON.stringify(args), headers: { "Content-Type": "application/json", "X-Popped": "1" } });
@@ -406,7 +414,9 @@ P.on = (ev, fn) => (P._ev[ev] = P._ev[ev] || []).push(fn);
 P._ev = {};
 P.emit = (ev, ...a) => (P._ev[ev] || []).forEach(fn => { try { fn(...a); } catch (e) { console.error(e); } });
 
-P.toast = msg => {
+P.toast = (msg, { web } = {}) => {
+  // web demo: right after "this is read-only", the page's own "Saved" / "Launching…" would be untrue
+  if (P.IS_WEB && !web && Date.now() < (P._webMute || 0)) return;
   let box = P.$("#toasts"); if (!box) { box = document.createElement("div"); box.id = "toasts"; document.body.appendChild(box); }
   const el = document.createElement("div"); el.className = "toast"; el.textContent = msg;
   box.appendChild(el); setTimeout(() => el.remove(), 3400);
@@ -969,6 +979,7 @@ async function poll() {
 /* browser mode: show popups in an iframe over the page */
 let frameQ = [], frameBusy = false;
 function showOverlayInPage(p) { frameQ.push(p); pumpFrame(); }
+P.showPopupInPage = showOverlayInPage;   // the web demo's popup previews
 function pumpFrame() {
   if (frameBusy || !frameQ.length) return;
   let f = P.$("#overlayFrame");

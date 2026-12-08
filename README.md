@@ -6,6 +6,8 @@
 
 <sub>Screenshots use Popped's built-in demo data. Game art comes from Steam.</sub>
 
+**[Try the web demo](https://dorithors.github.io/Popped/)** in your browser: made-up games, read-only, with every popup style to try. The live Steam store, news and guides are only in the Windows app.
+
 - **Knows what's quick to finish:** Steam's global unlock rates for every game you own, plus your own time to 100% for any game.
 - **Looks like a Steam client:** library, game pages, store, profiles and friends, built for achievement hunting.
 - **Popups in seven console styles:** Steam, PS3, PS4, PS5, Xbox 360, Xbox One and Xbox Series.

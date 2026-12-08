@@ -519,6 +519,7 @@ async function drawFeed(el, force) {
   el.innerHTML = `<header><h3>${mode === "news" ? "News" : "Patch notes"}</h3><span class="sh-dim small">${mode === "news" ? "" : "Games you played in the last 30 days and games you track"}</span>
     <button class="sh-ico" id="shFeedRef" title="Reload">${I.refresh}</button></header><div class="sh-feed-b sh-dim small">Loading…</div>`;
   $("#shFeedRef", el).onclick = () => drawFeed(el, true);
+  if (P.IS_WEB) { $(".sh-feed-b", el).innerHTML = P.webNote(mode === "news" ? "News" : "Patch notes"); $("#shFeedRef", el).hidden = true; return; }
   const f = await P.data.homeFeed(force);
   const body = $(".sh-feed-b", el); if (!body) return;
   if (!f.items?.length) { body.innerHTML = `<div class="sh-dim small">${f.error ? esc(f.error) : mode === "news" ? "No news right now." : "No recent patch notes for your recent and tracked games."}</div>`; return; }
@@ -605,6 +606,7 @@ async function drawReleases(el, force) {
     <div class="sh-chips">${REL_CHIPS.map(([k, l, t]) => `<button data-rc="${k}" class="${on.has(k) ? "on" : ""}" title="${esc(t)}">${on.has(k) ? I.check : ""}${l}</button>`).join("")}</div>
     <div class="sh-rel-b sh-dim small">Loading…</div>`;
   $("#shRelRef", el).onclick = () => drawReleases(el, true);
+  if (P.IS_WEB) { $(".sh-rel-b", el).innerHTML = P.webNote("New releases"); $("#shRelRef", el).hidden = true; $$(".sh-tabs2, .sh-chips", el).forEach(x => x.hidden = true); return; }
   const r = await P.data.releases(force);
   const body = $(".sh-rel-b", el); if (!body) return;
   const draw = () => {
@@ -1080,14 +1082,15 @@ async function openAch(g, api) {
       ? `<div class="sh-achp-fr">${have.map(f => `<a href="#/friend/${f.steamid}" title="${esc(f.name)}">${av(f)}<span>${esc(f.name)}</span></a>`).join("")}</div>`
       : `<div class="sh-dim small">${fr.length ? "None of your friends who own this game have it yet." : "None of your loaded friends own this game."}</div>`}`;
   }).catch(() => {});
-  P.data.videos(g.appid, a.name).then(r => {
+  if (P.IS_WEB) { ["#achVids", "#achGuides"].forEach(k => { const el = $(k, ov); if (el) { el.className = "sh-dim small"; el.textContent = "Video guides and Steam guide search are in the Windows app."; } }); }
+  else P.data.videos(g.appid, a.name).then(r => {
     const el = $("#achVids", ov); if (!el) return;
     const items = (r.items || []).slice(0, 4);
     el.className = "sh-vlist";
     el.innerHTML = items.length ? P.videoRows(items, "pc-vrow sh-vrow") : P.videoEmpty(r, "pc-vempty sh-dim small");
     P.wireVideoRows(el, r.items || []);
   }).catch(() => { const el = $("#achVids", ov); if (el) el.textContent = "Couldn't reach YouTube right now."; });
-  P.data.achSearch(g.appid, a.name).then(r => {
+  if (!P.IS_WEB) P.data.achSearch(g.appid, a.name).then(r => {
     const el = $("#achGuides", ov); if (!el) return;
     const items = [...(r.guides || []).map(x => ({ ...x, kind: "Guide" })), ...(r.threads || []).map(x => ({ ...x, kind: "Thread" }))];
     el.className = "";
@@ -1104,6 +1107,7 @@ async function drawGx(g, force) {
   const el = $("#shGx");
   $$("[data-gx]").forEach(b => { b.classList.toggle("on", b.dataset.gx === gxTab); b.onclick = () => { gxTab = b.dataset.gx; drawGx(g); }; });
   $("#shGxRef").onclick = () => { el.innerHTML = "Loading…"; drawGx(g, true); };
+  if (P.IS_WEB) { el.className = ""; el.innerHTML = P.webNote({ news: "News for this game", tips: "Guides and tips", videos: "Video guides" }[gxTab]); $("#shGxRef").hidden = true; return; }
   if (gxTab === "videos") {
     const tab = gxTab;
     const r = await P.data.videos(g.appid, "").catch(() => ({ error: true }));
@@ -1431,6 +1435,7 @@ async function pFriends(main) {
  * ------------------------------------------------------------------ */
 let frGames = "all";
 async function pPlayer(main, q) {
+  if (P.IS_WEB) { main.innerHTML = `<div class="sh-page">${P.webNote("Looking up Steam profiles")}</div>`; return; }
   main.innerHTML = `<div class="sh-page sh-friend"><div class="sh-dim">Looking up this Steam profile…</div></div>`;
   const x = await P.data.playerProfile(q);
   if (P.route.name !== "player" || P.route.arg !== q) return;
@@ -1564,6 +1569,7 @@ function fullRows() {
 addEventListener("resize", P.debounce(fullRows, 150));
 async function pStore(main, arg) {
   clearInterval(featTimer);
+  if (P.IS_WEB) { main.innerHTML = `<div class="sh-page sh-store">${P.webNote("The Steam store")}</div>`; return; }
   if ((arg || "").startsWith("search/")) return pStoreSearch(main, arg.slice(7));
   if ((arg || "").startsWith("browse/")) { const [, kind, ...v] = arg.split("/"); return pStoreBrowse(main, kind, v.join("/")); }
   main.innerHTML = `<div class="sh-page sh-store">${storeSearchBar()}
@@ -1675,6 +1681,11 @@ let mediaI = 0;
 async function pApp(main, arg) {
   clearInterval(featTimer);
   const appid = +arg;
+  if (P.IS_WEB) {
+    const own = Number.isInteger(appid) && (await P.data.lib()).games.some(g => g.appid === appid);
+    main.innerHTML = `<div class="sh-page">${P.webNote("Store pages")}${own ? `<a class="sh-link" href="#/game/${appid}">Your achievements for this game</a>` : ""}</div>`;
+    return;
+  }
   if (!Number.isInteger(appid) || appid <= 0) {   // a hand-typed address like #/app/abc (NaN never equals itself, so the check below would hang)
     main.innerHTML = `<div class="sh-page"><div class="sh-empty">There's no game at this address.</div><a class="sh-link" href="#/store">Back to the store</a></div>`;
     return;
@@ -2443,6 +2454,7 @@ async function meYear(body, year) {
  *  rating, commenting and favouriting stay in Steam)
  * ------------------------------------------------------------------ */
 async function pRead(main, arg) {
+  if (P.IS_WEB) { main.innerHTML = `<div class="sh-page">${P.webNote("Steam guides and discussions")}</div>`; return; }
   const m = /^(\d+)\/(.+)$/.exec(arg || "");
   const page = m ? +m[1] : 1, url = m ? m[2] : arg;
   main.innerHTML = `<div class="sh-page sh-read"><div class="sh-dim small">Loading…</div></div>`;

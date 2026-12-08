@@ -194,3 +194,26 @@ body > *:not(#app) { app-region: no-drag; }
 .pc-vempty a { color: inherit; text-decoration: underline; }
 .pc-vempty .pc-vyt { display: inline-block; padding: 6px 12px; background: rgba(255,255,255,.08); text-decoration: none; color: #dfe3e6; }
 .pc-vempty .pc-vyt:hover { background: rgba(255,255,255,.16); }
+
+/* web demo (GitHub Pages): live-only features and the read-only banner */
+.pc-webnote { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 22px 24px; margin: 8px 0; background: rgba(0,0,0,.2);
+  border-left: 3px solid #66c0f4; color: #c7d5e0; font-size: 13.5px; line-height: 1.45; max-width: 720px; }
+.pc-webnote b { color: #fff; font-size: 15px; }
+.pc-webnote span { color: #8f98a0; }
+.pc-webnote-get { margin-top: 4px; padding: 7px 14px; background: linear-gradient(90deg, #47bfff, #1a44c2); color: #fff !important; border-radius: 2px; text-decoration: none; font-weight: 600; }
+.pc-webnote-get:hover { filter: brightness(1.12); }
+.pc-webbar { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 9000; display: flex; align-items: center; gap: 12px;
+  padding: 7px 8px 7px 14px; background: rgba(23, 26, 33, .96); border: 1px solid #2a475e; color: #c7d5e0; font: 12.5px "Segoe UI", system-ui, sans-serif;
+  box-shadow: 0 6px 22px rgba(0,0,0,.5); border-radius: 3px; white-space: nowrap; }
+.pc-webbar b { color: #fff; }
+.pc-webbar a { padding: 5px 12px; background: linear-gradient(90deg, #47bfff, #1a44c2); color: #fff; text-decoration: none; border-radius: 2px; font-weight: 600; }
+.pc-webbar button { background: none; border: 0; color: #8f98a0; cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 4px; }
+.pc-webbar button:hover { color: #fff; }
+.pc-webbar .pc-webbar-pop { font-size: 12.5px; padding: 4px 10px; border: 1px solid #3d5a73; border-radius: 2px; color: #c7d5e0; }
+.pc-webbar .pc-webbar-pop:hover { border-color: #66c0f4; }
+.pc-webpop { position: fixed; left: 50%; bottom: 58px; transform: translateX(-50%); z-index: 9001; padding: 10px 12px; background: #1b2838; border: 1px solid #2a475e;
+  box-shadow: 0 8px 26px rgba(0,0,0,.6); border-radius: 3px; font: 12.5px "Segoe UI", system-ui, sans-serif; color: #c7d5e0; display: grid; gap: 6px; }
+.pc-webpop div { display: flex; align-items: center; gap: 6px; }
+.pc-webpop b { width: 84px; color: #fff; font-weight: 600; }
+.pc-webpop button { background: #2a3f5a; border: 0; color: #c7d5e0; padding: 4px 9px; border-radius: 2px; cursor: pointer; font: inherit; }
+.pc-webpop button:hover { background: #3d6c8d; color: #fff; }
