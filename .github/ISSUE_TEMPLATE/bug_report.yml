@@ -125,9 +125,10 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: error.log
+      label: Problem report or error.log
       description: |
-        If Popped showed an error or closed, paste the contents of `error.log` from your data folder (`%APPDATA%\Popped`). Leave empty if there's no such file.
+        Popped 0.2 and newer: use **Help › Report a problem › Save report** and drag the file into this box. It leaves out your API keys, Steam ID and names.
+        Older versions: if Popped showed an error or closed, paste the contents of `error.log` from your data folder (`%APPDATA%\Popped`). Leave empty if there's no such file.
       render: text
 
   - type: checkboxes

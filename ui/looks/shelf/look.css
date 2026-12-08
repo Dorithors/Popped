@@ -1059,7 +1059,6 @@ a.sh-tag:hover { background: rgba(102,192,244,.3); color: #fff; }
 .sh-cov-inst { display: inline-flex; align-items: center; gap: 5px; color: #90ba3c; font-size: 11.5px; }
 .sh-cov-inst svg { width: 12px; height: 12px; }
 .sh-search { position: relative; }
-.sh-instbtn { width: 24px; height: 24px; margin-left: auto; flex: none; }
 .sh-instbtn svg { width: 14px; height: 14px; }
 .sh-instbtn.on { color: #90ba3c; background: rgba(144, 186, 60, .14); }
 .sh-row-dl { color: var(--blue-2); display: grid; } .sh-row-dl svg { width: 12px; height: 12px; }
@@ -1272,7 +1271,10 @@ a.sh-alert-r[href]:hover { background: rgba(255,255,255,.07); }
 /* ---------- Steam-style profile (you, friends, looked-up profiles) ---------- */
 /* the background stays put while the page scrolls (sticky inside the scrolling #shMain), so long tabs never run
    past it; overflow: clip, not hidden, because hidden makes .sp the scroll box and sticky would never stick */
-.sp { position: relative; min-height: 100%; overflow: clip; }
+/* the page holding a profile fills the whole scroll area (friend and player pages too, which otherwise keep
+   .sh-friend's width limit), so short tabs still have the background all the way down */
+.sh-mepage, .sh-friend:has(> .sp) { min-height: 100%; max-width: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sp { position: relative; flex: 1 0 auto; overflow: clip; }
 .sp-bg { position: sticky; top: 0; height: 100vh; margin-bottom: -100vh; background: #12161c center top / cover no-repeat; pointer-events: none; }
 .sp-bg video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .sp-bg::after { content: ""; position: absolute; inset: 0; background: rgba(10, 13, 17, .35); }
@@ -1522,3 +1524,33 @@ a.sp-count:hover span { color: #fff; } .sp-count b { color: #fff; font-weight: 3
 /* Home banner: "Next up" sits on the hero art, which can be bright there */
 .sh-cont-next .sh-cont-k, .sh-cont-next .sh-cont-k em { text-shadow: 0 1px 2px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.7); }
 [data-look="shelf"] .sh-connect .sh-connect-store { margin: 18px 0 0; } [data-look="shelf"] .sh-connect .sh-connect-store a { color: var(--blue-2); }
+
+/* ---------- library: Steam-style list tools, grouping and cover size ---------- */
+.sh-sidetools { display: flex; align-items: center; gap: 2px; margin: 2px 8px 2px; }
+.sh-showbtn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; background: none; border: 0; cursor: pointer;
+  color: var(--t3); font: inherit; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; text-align: left; }
+.sh-showbtn span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh-showbtn svg { width: 12px; height: 12px; flex: none; }
+.sh-showbtn:hover, .sh-showbtn.on { color: #fff; }
+.sh-showbtn.on span { color: var(--blue-2); }
+.sh-sidetgl { width: 28px; height: 28px; flex: none; color: var(--t3); }
+.sh-sidetgl svg { width: 15px; height: 15px; }
+.sh-sidetgl:hover { color: #fff; }
+.sh-sidetgl.on { color: var(--blue-2); background: rgba(26, 159, 255, .14); }
+.sh-sidetgl.sh-instbtn.on { color: #90ba3c; background: rgba(144, 186, 60, .14); }
+.sh-showmenu button span { margin-left: auto; padding-left: 18px; color: var(--t3); }
+.sh-row.noach .sh-row-n { color: var(--t3); }
+.sh-row.noach:hover .sh-row-n, .sh-row.noach.on .sh-row-n { color: #fff; }
+.sh-libgrid .sh-grid { grid-template-columns: repeat(auto-fill, var(--cov-w, 150px)); justify-content: space-between; }
+.sh-lgrp { margin-bottom: 10px; }
+.sh-lgrp-h { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; border-bottom: 1px solid rgba(255,255,255,.07); padding: 10px 0 7px; margin-bottom: 14px;
+  cursor: pointer; color: var(--t2); font: inherit; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; text-align: left; }
+.sh-lgrp-h:hover { color: #fff; }
+.sh-lgrp-h svg { width: 13px; height: 13px; transition: transform .12s; }
+.sh-lgrp-h em { font-style: normal; font-weight: 400; color: var(--t3); }
+.sh-lgrp.shut .sh-lgrp-h { margin-bottom: 0; }
+.sh-lgrp.shut .sh-lgrp-h svg { transform: rotate(-90deg); }
+.sh-lgrp-all { font-size: 12px; }
+.sh-covsize { display: flex; align-items: center; gap: 6px; color: var(--t3); }
+.sh-covsize svg { width: 14px; height: 14px; }
+.sh-covsize input { width: 90px; accent-color: var(--blue-2); }

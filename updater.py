@@ -1,7 +1,11 @@
 """Updates for copies installed with the Popped installer, from the GitHub Releases of the repo.
 
 - Checks when Popped starts and once a day after that (GET releases/latest; no account, no token).
-- A release counts when it isn't a draft or prerelease, its tag (v1.2.0) is newer than
+- Beta channel (update_channel "beta"): the newest of every release, GitHub pre-releases included
+  (tags like 0.3-beta.1, asset Popped-Setup-0.3-beta.1.exe). A pre-release sorts below its final
+  version (0.3-beta.2 < 0.3), so beta users move on to the stable 0.3 when it's out. Copies on the
+  stable channel only ever see releases/latest, which GitHub never fills with a pre-release.
+- A release counts when it isn't a draft (or a prerelease, on stable), its tag (v1.2.0) is newer than
   backend.VERSION, and it has a Popped-Setup-<version>.exe asset with a sha256 digest (GitHub
   publishes one for every uploaded asset). The download is checked against that digest; anything
   else is refused, and the release page is offered instead.
@@ -39,7 +43,7 @@ import backend
 REPO = "Dorithors/Popped"
 RELEASES = f"https://github.com/{REPO}/releases"
 API = os.environ.get("POPPED_UPDATE_URL") or f"https://api.github.com/repos/{REPO}/releases/latest"
-ASSET = re.compile(r"^Popped-Setup-(\d+(?:\.\d+){0,3})\.exe$", re.I)
+ASSET = re.compile(r"^Popped-Setup-(\d+(?:\.\d+){0,3}(?:-(?:alpha|beta|rc)\.?\d*)?)\.exe$", re.I)
 RELEASES_API = os.environ.get("POPPED_RELEASES_URL") or f"https://api.github.com/repos/{REPO}/releases?per_page=50"
 CHECK_EVERY = 24 * 3600
 MAX_SIZE = 200 * 1024 * 1024
@@ -52,8 +56,22 @@ RP_REASONS = {"update": "Before updating", "rollback": "Before going back a vers
               "restore": "Before restoring", "manual": "Made by you"}
 
 
+PRE_RANK = {"alpha": 0, "beta": 1, "rc": 2}
+
+
 def vt(v: str) -> tuple:
-    return tuple(int(x) for x in re.findall(r"\d+", str(v or ""))[:4]) or (0,)
+    """A sortable key for a version: "0.2" > "0.2-rc.1" > "0.2-beta.2" > "0.2-beta.1" > "0.1.3"."""
+    main, _, pre = str(v or "").strip().lstrip("vV").partition("-")
+    nums = [int(x) for x in re.findall(r"\d+", main)[:4]] or [0]
+    nums += [0] * (4 - len(nums))
+    if not pre:
+        return (*nums, 1, 0, 0)
+    m = re.match(r"([a-z]+)\.?(\d*)", pre.lower())
+    return (*nums, 0, PRE_RANK.get(m.group(1), 0) if m else 0, int(m.group(2) or 0) if m else 0)
+
+
+def is_pre(v: str) -> bool:
+    return "-" in str(v or "")
 
 
 class Updater:
@@ -78,6 +96,9 @@ class Updater:
 
     def mode(self) -> str:
         return "auto" if self.b.settings.get("update_mode") == "auto" else "ask"
+
+    def channel(self) -> str:
+        return "beta" if self.b.settings.get("update_channel") == "beta" else "stable"
 
     def _save(self):
         backend.save_json(self.f, self.st)
@@ -115,8 +136,9 @@ class Updater:
         lt = self.latest()
         size = ((lt or {}).get("asset") or {}).get("size") or 0
         return {"enabled": self.enabled, "installed": backend.INSTALLED, "mode": self.mode(),
+                "channel": self.channel(), "preview": is_pre(backend.VERSION),
                 "current": backend.VERSION, "checked_at": self.st.get("checked_at"), "error": self.st.get("error"),
-                "latest": lt, "available": self.available(), "ready": self.ready(),
+                "latest": lt, "available": self.enabled and self.available(), "ready": self.ready(),
                 "skipped": self.st.get("skipped"), "busy": self.busy,
                 "progress": round(self.got / size * 100) if self.busy == "downloading" and size else None,
                 "show_notes": self.st.get("show_notes") if self.st.get("show_notes") == backend.VERSION else None,
@@ -137,20 +159,14 @@ class Updater:
         with self.lock:
             self.busy = "checking"
             try:
-                r = requests.get(API, timeout=15, headers={"Accept": "application/vnd.github+json",
-                                                           "User-Agent": "Popped-updater"})
-                if r.status_code == 404:
-                    raise RuntimeError("No releases are published yet.")
-                r.raise_for_status()
-                rel = r.json()
-                if rel.get("draft") or rel.get("prerelease"):
-                    raise RuntimeError("The newest release is a preview.")
+                rel = self._newest_beta() if self.channel() == "beta" else self._newest_stable()
                 ver = str(rel.get("tag_name") or "").lstrip("vV")
                 asset = next((a for a in rel.get("assets") or [] if ASSET.match(a.get("name") or "")), None)
                 digest = str((asset or {}).get("digest") or "")
                 self.st["latest"] = {
                     "version": ver, "name": rel.get("name") or f"Popped {ver}", "notes": rel.get("body") or "",
                     "url": rel.get("html_url") or RELEASES, "published": rel.get("published_at"),
+                    "prerelease": bool(rel.get("prerelease")) or is_pre(ver),
                     "asset": {"name": asset["name"], "url": asset["browser_download_url"], "size": asset.get("size") or 0,
                               "sha256": digest[7:].lower() if digest.lower().startswith("sha256:") else ""} if asset else None}
                 self.st["error"] = None
@@ -163,6 +179,28 @@ class Updater:
         if self.available() and self.mode() == "auto" and not self.ready() and self.st.get("skipped") != self.latest()["version"]:
             threading.Thread(target=self.download, daemon=True).start()
         return self.status()
+
+    @staticmethod
+    def _get(url):
+        r = requests.get(url, timeout=15, headers={"Accept": "application/vnd.github+json", "User-Agent": "Popped-updater"})
+        if r.status_code == 404:
+            raise RuntimeError("No releases are published yet.")
+        r.raise_for_status()
+        return r.json()
+
+    def _newest_stable(self) -> dict:
+        rel = self._get(API)
+        if rel.get("draft") or rel.get("prerelease"):
+            raise RuntimeError("The newest release is a preview.")
+        return rel
+
+    def _newest_beta(self) -> dict:
+        """Every published release, pre-releases too: the one with the highest version that has an installer."""
+        rels = [x for x in self._get(RELEASES_API) if isinstance(x, dict) and not x.get("draft")
+                and any(ASSET.match(a.get("name") or "") for a in x.get("assets") or [])]
+        if not rels:
+            raise RuntimeError("No releases are published yet.")
+        return max(rels, key=lambda x: vt(str(x.get("tag_name") or "")))
 
     # ---------------------------------------------------------------- download
     def download(self) -> dict:

@@ -353,7 +353,10 @@ class Notifier:
                                desc="All achievements unlocked" if completion else desc, icon=icon, pct=pct,
                                completed=completion, is_completion=completion, style=style, tier=tier,
                                appid=sample[0]["appid"] if sample else 0)
-        if not p.get("progress"):
-            p["progress"] = {"unlocked": 40 if completion else 12, "total": 40}
+        if completion:   # the sample game isn't really finished: show the full bar a real completion has
+            total = (p.get("progress") or {}).get("total") or 40
+            p["progress"] = {"unlocked": total, "total": total}
+        elif not p.get("progress"):
+            p["progress"] = {"unlocked": 12, "total": 40}
         self.show(p)
         return p

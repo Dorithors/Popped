@@ -28,7 +28,7 @@
 **Continue hunting** picks your best next game and shows its three easiest achievements left. Below that are your recent games, your own shelves, a to-do list of pinned achievements, deadlines coming up, news and patch notes for your games, and new PC releases with achievements.
 
 ### Library
-Every game you own that has achievements, as a grid of tall covers. Hover a cover for its progress, time left and difficulty. Filter by status, difficulty, time left, playtime, genre, controller support, Steam Deck status, installed games or your Steam collections. **What next?** asks a few quick questions and ranks your unfinished games.
+Every game you own that has achievements (or all of them, if you like), as a grid of tall covers. Hover a cover for its progress, time left and difficulty. Like Steam's library, the list on the left has a dropdown (games with achievements, all games, or one status), an installed-only toggle and a recent-activity toggle, and the grid follows them. Group the grid by status, recent activity, difficulty or your Steam collections, and pick the cover size with the slider. Filter by status, difficulty, time left, playtime, genre, controller support, Steam Deck status, installed games or your Steam collections. **What next?** asks a few quick questions and ranks your unfinished games.
 
 ![The Library: a grid of game covers with a status-grouped game list on the left](docs/images/library.jpg)
 
@@ -85,7 +85,7 @@ Popped needs **Windows 10 or 11** (64-bit). Everything else is included, except 
 
 Popped installs in `%LOCALAPPDATA%\Programs\Popped` and keeps your data in `%APPDATA%\Popped`, so updating or uninstalling never touches it (the uninstaller asks before deleting it).
 
-**Updates:** Popped checks GitHub when it starts and once a day. Choose **Automatic** (downloads in the background and installs when you quit) or **Ask me first** (shows what's new and installs when you press Update now). You can change this in **Settings › Updates**, or check by hand from **Help › Check for updates…**. Each update is checked against GitHub's checksum before it runs.
+**Updates:** Popped checks GitHub when it starts and once a day. Choose **Automatic** (downloads in the background and installs when you quit) or **Ask me first** (shows what's new and installs when you press Update now). You can change this in **Settings › Updates**, or check by hand from **Help › Check for updates…**. Each update is checked against GitHub's checksum before it runs. Want new features early? Set **Release channel** to **Beta** to also get preview versions; they can have bugs, and Popped saves a restore point before every update.
 
 **Try it first:** run `Popped.exe --demo` (or `python popped.py --demo` from source) to explore with fake data. No account or key is needed.
 
@@ -165,11 +165,11 @@ Turn each one on or off in **Settings › Alerts**, and press **Send a test noti
   You can change these thresholds in Settings.
 - **Achievement warnings** (online, missable, grind and so on) are guessed from the descriptions, so they're sometimes wrong.
 - **No time to 100%:** enter your own on the game page (**Time to 100%** › **Use my time**). HowLongToBeat is linked there if you want to look it up.
-- **If something breaks:** check `error.log` in your data folder (`%APPDATA%\Popped`). Running `Popped.exe --browser` opens Popped in your web browser instead of its own window.
+- **If something breaks:** use **Help › Report a problem**. It saves one text file with your Popped and Windows versions, screens, settings and recent errors (no API keys, Steam ID or names), shows you everything in it first, and can open GitHub's bug form for you to attach it to. Nothing is sent by itself. Running `Popped.exe --browser` opens Popped in your web browser instead of its own window.
 
 ## What's next
 
-![Popped's roadmap: 0.1 is out, 0.2 to 0.9 add polish, languages, customisation, stream tools, backlog tools, rewards, RetroAchievements and winget, 1.0 completes Shelf, then seven more looks](docs/images/roadmap.png)
+![Popped's roadmap: 0.1 and 0.2 are out, 0.3 to 0.9 add languages, customisation, stream tools, backlog tools, rewards, RetroAchievements and winget, 1.0 completes Shelf, then seven more looks](docs/images/roadmap.png)
 
 The full plan is in the [roadmap](ROADMAP.md).
 

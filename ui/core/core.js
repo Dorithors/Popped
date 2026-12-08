@@ -354,7 +354,7 @@ P.PLAY_BUCKETS = [["unplayed", "Never played", g => g.playtime_h === 0], ["lt2",
   ["2to10", "2–10 hours", g => g.playtime_h >= 2 && g.playtime_h < 10], ["10to50", "10–50 hours", g => g.playtime_h >= 10 && g.playtime_h < 50],
   ["50p", "50+ hours", g => g.playtime_h >= 50]];
 P.freshFilters = () => ({ q: "", status: new Set(), diff: new Set(), time: new Set(), genres: new Set(), play: new Set(), ctrl: new Set(),
-  deck: new Set(), inst: new Set(), coll: new Set(), noOnline: false, noAch: false, sort: S.settings.default_sort || "left" });
+  deck: new Set(), inst: new Set(), coll: new Set(), noOnline: false, sort: S.settings.default_sort || "left" });
 P.filterGames = (games, F) => {
   const q = (F.q || "").trim().toLowerCase();
   const tb = Object.fromEntries(P.TIME_BUCKETS.map(([k, , fn]) => [k, fn]));
@@ -373,7 +373,7 @@ P.filterGames = (games, F) => {
     (!q || g.name.toLowerCase().includes(q))
   ).sort((P.SORTS[F.sort] || P.SORTS.left)[1]);
 };
-P.filterCount = F => F.status.size + F.diff.size + F.time.size + F.genres.size + F.play.size + F.ctrl.size + F.deck.size + (F.inst?.size || 0) + (F.coll?.size || 0) + (F.noOnline ? 1 : 0) + (F.noAch ? 1 : 0);
+P.filterCount = F => F.status.size + F.diff.size + F.time.size + F.genres.size + F.play.size + F.ctrl.size + F.deck.size + (F.inst?.size || 0) + (F.coll?.size || 0) + (F.noOnline ? 1 : 0);
 P.mins = m => m == null ? "–" : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`;
 /* "12.4 GB" */
 P.bytes = n => !n ? "" : n >= 1e12 ? (n / 1e12).toFixed(2) + " TB" : n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : n >= 1e6 ? Math.round(n / 1e6) + " MB" : Math.round(n / 1e3) + " KB";
@@ -545,6 +545,7 @@ async function onRoute() {
   P.nav = { back: trailAt > 0, forward: trailAt < trail.length - 1 };
   P.emit("nav", P.nav);
   if (!["connect"].includes(P.route.name)) try { localStorage.setItem("popped.lastPage", hash); } catch (e) { /* ignore */ }
+  if (!LOOK) return;   // the look picker is still open: the chosen look draws this route once it mounts
   try {
     if (kept && (kind === "back" || kind === "forward") && Date.now() - kept.t < PAGE_TTL && LOOK.restore) await LOOK.restore(P.route, kept.saved);
     else await LOOK.render(P.route);
@@ -675,6 +676,7 @@ P.showUpdate = st => {
   const when = lt.published ? new Date(lt.published).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }) : "";
   const ov = overlay(`<div class="pc-ask pc-updd"><h3>${esc(lt.name || `Popped ${lt.version}`)}</h3>
     <p class="pc-ask-dim">You have ${esc(st.current)}${when ? ` · released ${esc(when)}` : ""} · <a href="${esc(lt.url || st.releases)}">Release page</a></p>
+    ${lt.prerelease ? `<p class="pc-ask-dim">This is a preview from the beta channel: it can have bugs. Help › Report a problem collects what's needed to fix them.</p>` : ""}
     <div class="pc-notes">${P.md(lt.notes) || "<p>No release notes.</p>"}</div>
     <p class="pc-ask-dim pc-upd-msg">${st.installed ? "Popped closes, installs the update and opens again. Your data isn't touched." : "This copy runs from source: get the update from the release page."}</p>
     <div class="pc-ask-b">${st.mode === "ask" ? `<button class="pc-upd-skip">Skip this version</button>` : ""}<button class="pc-upd-later">Later</button>
@@ -714,11 +716,56 @@ P.showAbout = () => {
     <p class="pc-ask-dim">Popped isn't affiliated with or endorsed by Valve. Steam is a trademark of Valve Corporation. Other names are used only to say where data comes from or which style something is inspired by.</p>
     <p class="pc-ask-dim">Everything Popped stores stays on this PC, and nothing is sent to Popped's developer. <a href="${gh}/blob/main/PRIVACY.md">Privacy</a> lists what goes where.</p>
     <p class="pc-ask-dim">Video guides use YouTube API Services. By using them you agree to the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>; see also the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>.</p>
+    <p class="pc-ask-dim">Something wrong? <a href="#" class="pc-about-r">Report a problem</a>.</p>
     <div class="pc-ask-b"><button class="pc-about-n">Third-party notices</button><button class="pc-about-g">GitHub</button><button class="pc-ask-t pc-about-ok">OK</button></div></div>`, "pc-ask-ov");
   ov.querySelector(".pc-about-ok").onclick = () => closeOverlay();
   ov.querySelector(".pc-about-g").onclick = () => P.actions.openUrl(gh);
   ov.querySelector(".pc-about-n").onclick = () => api.open_notices();
+  ov.querySelector(".pc-about-r").onclick = e => { e.preventDefault(); closeOverlay(); P.reportProblem(); };
 };
+/* Help › Report a problem (report.py): one text file to attach to a GitHub issue. Nothing is sent. */
+P.reportProblem = () => {
+  const ov = overlay(`<div class="pc-ask pc-report"><h3>Report a problem</h3>
+    <p>Popped puts what's needed to fix it into one text file: your Popped and Windows versions, screens, settings and recent errors.</p>
+    <p class="pc-ask-dim">API keys, your Steam ID, profile names and your Windows user name are left out. Nothing is sent: you attach the file to a GitHub issue yourself.</p>
+    <label class="pc-rep-l" for="pc-rep-note">What happened? <span>Optional, you can also write it in the issue</span></label>
+    <textarea id="pc-rep-note" class="pc-rep-note" rows="3" maxlength="4000" placeholder="The popup didn't show when I unlocked an achievement in…"></textarea>
+    <details class="pc-rep-d"><summary>See everything in the report</summary><pre class="pc-rep-pre">Loading…</pre></details>
+    <p class="pc-ask-dim pc-rep-msg" aria-live="polite"></p>
+    <div class="pc-ask-b"><button class="pc-rep-close">Close</button><button class="pc-rep-gh">Open a GitHub issue</button><button class="pc-ask-t pc-rep-save">Save report</button></div></div>`, "pc-ask-ov");
+  const $ = s => ov.querySelector(s), note = $(".pc-rep-note"), pre = $(".pc-rep-pre"), msg = $(".pc-rep-msg");
+  let t = 0, saved = null;
+  const preview = async () => { if ($(".pc-rep-d").open) pre.textContent = (await api.report_preview(note.value)).text; };
+  $(".pc-rep-d").ontoggle = preview;
+  note.oninput = () => { clearTimeout(t); t = setTimeout(preview, 400); };
+  $(".pc-rep-close").onclick = () => closeOverlay();
+  const save = async () => {
+    const btns = ov.querySelectorAll(".pc-rep-save, .pc-rep-gh");
+    btns.forEach(b => b.disabled = true);
+    try {
+      const r = await api.report_save(note.value);
+      if (!r.ok) { msg.textContent = r.message; return false; }
+      saved = r.path;
+      msg.innerHTML = `Saved to <b>${esc(r.path)}</b> <button class="pc-rep-show">Show</button>`;
+      msg.querySelector(".pc-rep-show").onclick = () => api.show_file(r.path);
+      return true;
+    } finally { btns.forEach(b => b.disabled = false); }
+  };
+  $(".pc-rep-save").onclick = save;
+  $(".pc-rep-gh").onclick = async () => {
+    if (!saved && !await save()) return;   // the issue needs the file, so save it first
+    await api.report_issue();
+    if (!msg.querySelector(".pc-rep-ghmsg")) msg.insertAdjacentHTML("beforeend", `<span class="pc-rep-ghmsg"><br>GitHub's bug form is open in your browser. Drag the report file into it, and fill in the rest.</span>`);
+  };
+  note.focus();
+};
+/* errors in this page go to error.log too, so a problem report includes them (a few per session) */
+{
+  let sent = 0;
+  const log = (m, where) => { if (sent++ < 20 && P.api) P.api.log_client_error(String(m).slice(0, 4000), where).catch(() => {}); };
+  window.addEventListener("error", e => log(`${e.message}\n  at ${e.filename}:${e.lineno}:${e.colno}${e.error?.stack ? "\n" + e.error.stack : ""}`, location.hash || "page"));
+  window.addEventListener("unhandledrejection", e => log(e.reason?.stack || e.reason?.message || e.reason, `${location.hash || "page"} (promise)`));
+}
 /* a yes/no question in the app's own dialog style; resolves true on the main button */
 P.confirmAsk = (title, html, yes, no = "Cancel") => new Promise(res => {
   const ov = overlay(`<div class="pc-ask"><h3>${esc(title)}</h3>${html}
@@ -1170,7 +1217,10 @@ P.settingsModel = () => {
     ] },
     { id: "updates", group: "Data", title: "Updates", lead: S.installed ? "" : "This copy runs from source. Updates are for copies installed with the Popped installer; new versions are on GitHub.", rows: [
       ...(S.installed ? [{ type: "select", label: "When there's a new version", sub: "Popped checks GitHub when it starts and once a day", path: "update_mode", value: s.update_mode || "ask",
-        options: [["ask", "Show what's new and ask me first"], ["auto", "Update automatically when I quit Popped"]] }] : []),
+        options: [["ask", "Show what's new and ask me first"], ["auto", "Update automatically when I quit Popped"]] },
+        { type: "select", label: "Release channel", sub: "Beta gets previews of the next version early, so you can try new things and report problems. Previews can have bugs; Popped still saves a restore point before every update. Back on Stable, you stay on the preview until the next stable version is out.", path: "update_channel", value: s.update_channel || "stable",
+          options: [["stable", "Stable"], ["beta", "Beta (previews)"]],
+          changed: async v => { await P.saveNow({ update_channel: v }); const st = await P.checkForUpdates(); if (P._updDraw) P._updDraw(st); } }] : []),
       { type: "custom", id: "updateStatus", label: "Version", sub: "Check now to see the newest release and its changes" },
       head("Restore points"),
       { type: "custom", id: "restorePoints", label: "Restore points", sub: `Popped saves your data before every update and keeps the last 5. Art and other caches aren't included; they fill up again by themselves.` },

@@ -17,10 +17,10 @@ What's planned, in order. There are no dates: each version ships when it's ready
 
 ## Toward 1.0: finishing Shelf
 
-### 0.2: Polish and reporting problems
-- [ ] **Report a problem:** collects `error.log` and system details into one file to attach to a GitHub issue. Nothing is sent by itself.
-- [ ] **Beta channel:** a Settings option to get preview releases early.
-- [ ] Fixes and polish across Shelf.
+### 0.2: Polish and reporting problems ✓
+- [x] **Report a problem:** collects `error.log` and system details into one file to attach to a GitHub issue. Nothing is sent by itself.
+- [x] **Beta channel:** a Settings option to get preview releases early.
+- [x] Fixes and polish across Shelf.
 
 ### 0.3: Comfort, languages and your data
 - [ ] **Text size:** make the whole interface bigger or smaller.

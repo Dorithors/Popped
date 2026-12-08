@@ -31,7 +31,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.1.3"   # shown by the installer (installer/build.ps1 reads it from here)
+VERSION = "0.2"   # shown by the installer (installer/build.ps1 reads it from here)
 # Installed with the Popped installer (it puts installed.txt next to popped.py): data lives in
 # %APPDATA%\Popped, so updating or uninstalling never touches it. A copy run from its own folder
 # keeps data\ next to it.
@@ -143,8 +143,9 @@ DEFAULT_SETTINGS = {
     "shelves": [],              # Shelf home: user-added shelves after "Recent games", e.g. {"type": "quick"}
     "nav_sounds": False,        # menu navigation sounds (each look has its own set)
     "companion": {"mode": "auto", "hotkey": "Ctrl+Shift+Tab", "auto_open": True},   # in-game companion (Map/Checklist/Guides/Notes)
-    "native_titlebar": False,
-    "update_mode": "ask",       # installed copies: "ask" (show what's new, you press Update) or "auto"; chosen on first launch   # True: Windows' own title bar instead of the look's (takes effect on the next start)
+    "native_titlebar": False,   # True: Windows' own title bar instead of the look's (takes effect on the next start)
+    "update_channel": "stable",  # installed copies: "stable" or "beta" (GitHub pre-releases too)
+    "update_mode": "ask",       # installed copies: "ask" (show what's new, you press Update) or "auto"; chosen on first launch
     "close_action": "ask",      # closing the window: "ask" (once), "tray" (keep running) or "quit"
     "alerts": {"sales": True, "friends": True, "streak": True, "patches": True, "streak_time": "20:00"},
     "hide_spoilers": True,      # blur hidden achievements you haven't unlocked yet
@@ -661,6 +662,8 @@ class Backend:
 
             prev = {} if full else {g["appid"]: g for g in self.lib.get("games", [])}
             prev_nostats = set() if full else set(self.lib.get("no_achievements", []))
+            prev_owned = {} if full else {g["appid"]: g for g in self.lib.get("owned", []) if isinstance(g, dict) and "appid" in g}
+            noach_at = {} if full else {k: v for k, v in (self.lib.get("no_ach_at") or {}).items() if isinstance(v, (int, float))}
             basics = []
             for g in games_raw:
                 icon = (f"https://media.steampowered.com/steamcommunity/public/images/apps/"
@@ -683,8 +686,15 @@ class Backend:
                         due.append((old.get("fetched_at", 0), b, old))
                     else:
                         keep.append({**old, **b})
-                elif not old and b["appid"] in prev_nostats and b["playtime_h"] == 0:
-                    continue  # known to have no achievements and still unplayed
+                elif not old and b["appid"] in prev_nostats:
+                    # known to have no achievements: ask Steam again only after you played it, or about once
+                    # a month (a developer can add achievements). It used to ask about every played one on
+                    # every refresh: 83 extra Steam calls, ~20 s, at each start and after each game.
+                    po = prev_owned.get(b["appid"]) or {}
+                    unchanged = b["playtime_h"] == 0 or po.get("last_played") == b["last_played"]
+                    if unchanged and time.time() - noach_at.get(str(b["appid"]), 0) < (30 + b["appid"] % 7) * day:
+                        continue
+                    todo.append(b)
                 else:
                     todo.append(b)
             due.sort(key=lambda x: x[0])
@@ -721,11 +731,18 @@ class Backend:
                         if res.get("_failed"):
                             if b["appid"] in prev:   # Steam didn't answer: keep what we had, retry next refresh
                                 results.append(prev[b["appid"]])
+                            elif b["appid"] in no_ach:
+                                # A known game without achievements that Steam errors on: some always
+                                # answer "Internal server error" (~20 s of retries each), so it's
+                                # checked again only once played or after the usual month
+                                noach_at[str(b["appid"])] = time.time()
                         elif res.get("total_ach"):
                             results.append(res)
                             no_ach.discard(res["appid"])
+                            noach_at.pop(str(res["appid"]), None)
                         else:
                             no_ach.add(res["appid"])
+                            noach_at[str(res["appid"])] = time.time()
             finally:
                 pool.shutdown(wait=False, cancel_futures=True)
             games = keep + results
@@ -734,7 +751,8 @@ class Backend:
             # (store details and art) are still filling in.
             # The UI notices progress["lib_at"] change and reloads.
             self.lib = {"player": player, "games": games, "owned": basics, "recent": recent,
-                        "no_achievements": sorted(no_ach), "refreshed_at": time.time()}
+                        "no_achievements": sorted(no_ach), "refreshed_at": time.time(),
+                        "no_ach_at": {k: v for k, v in noach_at.items() if str(k).isdigit() and int(k) in no_ach}}
             save_json(F_LIBRARY, self.lib)
             self._index()
             self.progress["lib_at"] = time.time()
@@ -755,7 +773,8 @@ class Backend:
                 self.after_refresh()   # art paths are known now: start caching art
 
             self.lib = {"player": player, "games": games, "owned": basics, "recent": recent,
-                        "no_achievements": sorted(no_ach), "refreshed_at": time.time()}
+                        "no_achievements": sorted(no_ach), "refreshed_at": time.time(),
+                        "no_ach_at": {k: v for k, v in noach_at.items() if str(k).isdigit() and int(k) in no_ach}}
             save_json(F_LIBRARY, self.lib)
             self._index()
             try:
@@ -1789,12 +1808,21 @@ class Backend:
 
 def _pictures_dir() -> Path:
     """Your Pictures folder (also when Windows moved it, e.g. into OneDrive)."""
+    return _known_dir("33E28130-4E1E-4676-835A-98395C3BC3BB", "Pictures")   # FOLDERID_Pictures
+
+
+def downloads_dir() -> Path:
+    """Your Downloads folder (also when Windows moved it)."""
+    return _known_dir("374DE290-123F-4565-9164-39C4925E467B", "Downloads")   # FOLDERID_Downloads
+
+
+def _known_dir(folder_id: str, fallback: str) -> Path:
     if sys.platform.startswith("win"):
         try:
             import ctypes
             from ctypes import wintypes
             import uuid
-            guid = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID("33E28130-4E1E-4676-835A-98395C3BC3BB").bytes_le)   # FOLDERID_Pictures
+            guid = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(folder_id).bytes_le)
             out = ctypes.c_wchar_p()
             sh = ctypes.windll.shell32
             sh.SHGetKnownFolderPath.argtypes = (ctypes.c_void_p, wintypes.DWORD, wintypes.HANDLE, ctypes.POINTER(ctypes.c_wchar_p))
@@ -1804,7 +1832,44 @@ def _pictures_dir() -> Path:
                 return p
         except Exception:  # noqa: BLE001
             pass
-    return Path.home() / "Pictures"
+    return Path.home() / fallback
+
+
+NOTE_MAX = 100_000   # characters in one note (about 50 pages); user.json is rewritten on every change
+
+
+# ------------------------------------------------------------------ error log (Help > Report a problem)
+LOG_MAX = 256 * 1024
+_log_lock = threading.Lock()
+_log_seen: dict = {}
+
+
+def log_error(where: str, detail: str):
+    """Append an error to <data>/error.log (kept under 256 KB). The same error is written at most
+    once a minute, so a loop that keeps failing can't fill the file."""
+    import traceback
+    detail = str(detail or "").strip() or traceback.format_exc().strip()
+    sig = (where, detail[-300:])
+    now = time.time()
+    if now - _log_seen.get(sig, 0) < 60:
+        return
+    if len(_log_seen) > 500:   # Popped runs for days: forget errors older than a minute
+        for k in [k for k, t in _log_seen.items() if now - t >= 60]:
+            _log_seen.pop(k, None)
+        if len(_log_seen) > 2000:   # a storm of different errors: start over rather than grow
+            _log_seen.clear()
+    _log_seen[sig] = now
+    f = DATA / "error.log"
+    try:
+        with _log_lock:
+            if f.exists() and f.stat().st_size > LOG_MAX:
+                keep = f.read_bytes()[-LOG_MAX // 2:]
+                cut = keep.find(b"\n[")   # start at a whole entry, never inside one (or inside a character)
+                f.write_bytes(keep[cut + 1:] if cut >= 0 else keep)
+            with open(f, "a", encoding="utf-8") as out:
+                out.write(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] Popped {VERSION} · {where}\n{detail}\n\n")
+    except OSError:
+        pass
 
 
 def _clipboard_png(data: bytes) -> bool:
@@ -1865,6 +1930,28 @@ def fmt_h(h):
 # The API the UI talks to. Every public method takes/returns JSON-able values.
 # --------------------------------------------------------------------------- #
 class Api:
+    # Help > Report a problem (report.py): nothing is sent anywhere
+    def report_preview(self, note=""):
+        import report
+        return {"text": report.build(self._b, str(note or "")[:4000])}
+
+    def report_save(self, note=""):
+        import report
+        try:
+            path = report.save(report.build(self._b, str(note or "")[:4000]))
+        except OSError as e:
+            return {"ok": False, "message": f"Couldn't save the report ({e.strerror or e})."}
+        return {"ok": True, "path": str(path)}
+
+    def report_issue(self):
+        import report
+        return self.open_url(report.issue_url(self._b))
+
+    def log_client_error(self, message="", where="page"):
+        """Errors in Popped's own page (window.onerror / unhandled promise rejections)."""
+        log_error(f"page: {str(where)[:80]}", str(message)[:4000])
+        return True
+
     def __init__(self, backend: Backend):
         self._b = backend
 
@@ -2291,8 +2378,8 @@ class Api:
 
     def save_ach_note(self, appid, api, text):
         notes = self._b.user.setdefault("ach_notes", {}).setdefault(str(int(appid)), {})
-        if (text or "").strip():
-            notes[str(api)] = text.strip()
+        if str(text or "").strip():
+            notes[str(api)] = str(text).strip()[:NOTE_MAX]
         else:
             notes.pop(str(api), None)
         self._b.save_user()
@@ -2361,7 +2448,7 @@ class Api:
                     "url": "https://www.youtube.com/results?search_query=" + requests.utils.quote(f"{name} {ach or '100% achievement guide'}")}
 
     def save_note(self, appid, text, working):
-        self._b.user["notes"][str(int(appid))] = {"text": text or "", "working": list(working or [])}
+        self._b.user["notes"][str(int(appid))] = {"text": str(text or "")[:NOTE_MAX], "working": [str(x) for x in list(working or [])[:500]]}
         self._b.save_user()
         return True
 
@@ -2486,7 +2573,11 @@ class Api:
 
     def store_app(self, appid, force=False):
         import store
-        return store.app(self._b, int(appid), self._b.settings.get("store_region", "nl"), bool(force))
+        try:
+            appid = int(appid)
+        except (TypeError, ValueError):   # a hand-typed address like #/app/abc (or #/game/abc, which lands here)
+            return {"error": "There's no game at this address."}
+        return store.app(self._b, appid, self._b.settings.get("store_region", "nl"), bool(force))
 
     def store_browse(self, kind, value, force=False):
         import store

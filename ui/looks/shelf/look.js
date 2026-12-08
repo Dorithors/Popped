@@ -36,6 +36,7 @@ const I = {
   eyeOff: sv('<path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A9.8 9.8 0 0 1 12 5c5 0 9 4.5 10 7a12 12 0 0 1-3 4.2M6.2 6.2A12.4 12.4 0 0 0 2 12c1 2.5 5 7 10 7a9.6 9.6 0 0 0 4.3-1"/>'),
   look: sv('<rect x="3" y="4" width="18" height="14"/><path d="M3 9h18M9 9v9"/>'),
   download: sv('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),
+  clock: sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
   flag: sv('<path d="M5 21V4h11l-1.5 4L16 12H5"/>'),
   grip: sv('<path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01"/>'),
   pin: sv('<path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/>'),
@@ -95,7 +96,25 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenu();
  *  Frame: top bar + left list + main
  * ------------------------------------------------------------------ */
 const TABS = [["home", "Home"], ["store", "Store"], ["library", "Library"], ["wishlist", "Wishlist"], ["stats", "Stats"], ["friends", "Friends"]];
-let side = { q: "", installed: localStorage.getItem("shelf.installedOnly") === "1", collapsed: new Set(JSON.parse(localStorage.getItem("shelf.collapsed") || "[]")) };
+let side = { q: "", installed: localStorage.getItem("shelf.installedOnly") === "1", collapsed: new Set(JSON.parse(localStorage.getItem("shelf.collapsed") || "[]")),
+  show: localStorage.getItem("shelf.show") || "ach", recent: localStorage.getItem("shelf.recent") === "1" };
+/* Steam's library dropdown: which games the left list and Library show (the installed toggle narrows both too) */
+const SHOW = [["ach", "Games with achievements"], ["all", "All games"], ["tracking", "Tracking"], ["progress", "In progress"], ["new", "Not started"], ["perfect", "Perfect"]];
+if (!SHOW.some(([k]) => k === side.show)) side.show = "ach";
+const statusOf = g => g.no_ach ? "noach" : P.status(g);
+const STATUS_GROUPS = () => [...P.GROUPS, ["noach", "No achievements"]];
+function shownGames(L) {
+  const base = side.show === "all" ? [...L.games, ...(L.noach || [])] : L.games;
+  return base.filter(g => (side.show === "ach" || side.show === "all" || statusOf(g) === side.show) && (!side.installed || g.installed));
+}
+/* "Today", "Yesterday", "This week", "This month", then the month, then the year (like Steam's recent groups) */
+function recentLabel(t) {
+  if (!t) return "Never played";
+  const now = new Date(), day = 86400e3, start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime(), ms = t * 1000, d = new Date(ms);
+  return ms >= start ? "Today" : ms >= start - day ? "Yesterday" : ms >= start - 6 * day ? "This week" : ms >= start - 29 * day ? "This month"
+    : d.getFullYear() === now.getFullYear() ? d.toLocaleDateString(undefined, { month: "long" }) : String(d.getFullYear());
+}
+let libDraw = null;   // redraws Library's grid when the left list's dropdown or toggles change
 
 /* Title row like the Steam client: menus at the left, window buttons at the right. The empty part
    (and the empty part of the tab row) drags the window: CSS app-region, handled by Windows itself,
@@ -149,6 +168,7 @@ const TITLE_MENUS = () => ({
     { label: "Check for updates…", on: () => P.checkForUpdates() },
     { label: "Update settings", on: () => P.go("settings/updates") },
     { sep: true },
+    { label: "Report a problem…", on: () => P.reportProblem() },
     { label: "About Popped", on: () => P.showAbout() },
   ],
 });
@@ -189,16 +209,17 @@ async function mount(root) {
     <div class="sh-body">
       <aside class="sh-side">
         <a class="sh-homebtn" href="#/library">${I.home}<span>All games</span></a>
-        <div class="sh-search">${I.search}<input id="shQ" placeholder="Search" spellcheck="false"><button class="sh-ico sh-instbtn" id="shInstOnly" title="Show installed games only">${I.download}</button></div>
+        <div class="sh-sidetools"><button class="sh-showbtn" id="shShow" title="Which games to show"><span id="shShowL"></span>${I.down}</button>
+          <button class="sh-ico sh-sidetgl" id="shRecent" title="Sort by recent activity">${I.clock}</button>
+          <button class="sh-ico sh-sidetgl sh-instbtn" id="shInstOnly" title="Show installed games only">${I.download}</button></div>
+        <div class="sh-search">${I.search}<input id="shQ" placeholder="Search" spellcheck="false"></div>
         <div class="sh-list" id="shList"></div>
       </aside>
       <main class="sh-main" id="shMain"></main>
     </div></div>`;
   wireTitle();
   $("#shQ").oninput = P.debounce(e => { side.q = e.target.value.trim().toLowerCase(); drawSide(); }, 100);
-  $("#shInstOnly").classList.toggle("on", side.installed);
-  $("#shInstOnly").onclick = e => { side.installed = !side.installed; localStorage.setItem("shelf.installedOnly", side.installed ? "1" : "0");
-    e.currentTarget.classList.toggle("on", side.installed); drawSide(); };
+  wireSideTools();
   $("#shMe").onclick = e => menu(e.currentTarget, [
     { label: "Profile", on: () => P.go("me") },
     { label: "Achievement history", on: () => P.go("me/history") },
@@ -312,29 +333,66 @@ async function drawSide() {
   if (!S.has_data) { el.innerHTML = `<div class="sh-side-empty">Your games appear here after the first refresh.</div>`; return; }
   const L = await P.data.lib();
   sideDirty = false;
-  const games = L.games.filter(g => (!side.q || g.name.toLowerCase().includes(side.q)) && (!side.installed || g.installed));
-  const by = { tracking: [], progress: [], new: [], perfect: [] };
-  games.forEach(g => by[P.status(g)].push(g));
-  by.progress.sort((a, b) => b.pct - a.pct); by.tracking.sort((a, b) => b.pct - a.pct);
-  by.new.sort((a, b) => a.name.localeCompare(b.name)); by.perfect.sort((a, b) => a.name.localeCompare(b.name));
-  const cur = P.route.name === "game" ? +P.route.arg : 0, top = el.scrollTop;
-  el.innerHTML = P.GROUPS.map(([k, label]) => {
-    const list = by[k]; if (!list.length) return "";
+  sideToolsState();
+  const games = shownGames(L).filter(g => !side.q || g.name.toLowerCase().includes(side.q));
+  let groups;
+  if (side.recent) {   // newest first, under Today / Yesterday / ... headers
+    groups = [];
+    [...games].sort((a, b) => (b.last_played || 0) - (a.last_played || 0)).forEach(g => {
+      const l = recentLabel(g.last_played); if (!groups.length || groups.at(-1)[1] !== l) groups.push(["r:" + l, l, []]); groups.at(-1)[2].push(g);
+    });
+  } else {
+    const by = Object.fromEntries(STATUS_GROUPS().map(([k]) => [k, []]));
+    games.forEach(g => by[statusOf(g)].push(g));
+    by.progress.sort((a, b) => b.pct - a.pct); by.tracking.sort((a, b) => b.pct - a.pct);
+    ["new", "perfect", "noach"].forEach(k => by[k].sort((a, b) => a.name.localeCompare(b.name)));
+    groups = STATUS_GROUPS().map(([k, l]) => [k, l, by[k]]);
+  }
+  const cur = P.route.name === "game" || P.route.name === "app" ? +P.route.arg : 0, top = el.scrollTop;
+  el.innerHTML = groups.map(([k, label, list]) => {
+    if (!list.length) return "";
     const shut = side.collapsed.has(k) && !side.q;
-    return `<div class="sh-grp ${shut ? "shut" : ""}"><button class="sh-grp-h" data-grp="${k}">${I.down}<span>${label}</span><em>(${list.length})</em></button>
-      ${shut ? "" : `<div class="sh-grp-b">${list.map(g => `<a class="sh-row ${g.appid === cur ? "on" : ""}" href="#/game/${g.appid}" data-appid="${g.appid}">
+    return `<div class="sh-grp ${shut ? "shut" : ""}"><button class="sh-grp-h" data-grp="${esc(k)}">${I.down}<span>${esc(label)}</span><em>(${list.length})</em></button>
+      ${shut ? "" : `<div class="sh-grp-b">${list.map(g => `<a class="sh-row ${g.appid === cur ? "on" : ""} ${g.no_ach ? "noach" : ""}" href="#/${g.no_ach ? "app" : "game"}/${g.appid}" data-appid="${g.appid}">
         ${P.img(g, "icon", { cls: "sh-row-ico", fallback: "letter" })}
         <span class="sh-row-n">${esc(g.name)}</span>${g.inst_state === "downloading" ? `<i class="sh-row-dl" title="Downloading">${I.download}</i>` : ""}
-        ${ring(g)}</a>`).join("")}</div>`}</div>`;
-  }).join("") || `<div class="sh-side-empty">No games match.</div>`;
+        ${g.total_ach ? ring(g) : ""}</a>`).join("")}</div>`}</div>`;
+  }).join("") || `<div class="sh-side-empty">${side.installed || side.show !== "ach" ? "No games match. Try the dropdown or the installed toggle above." : "No games match."}</div>`;
   el.scrollTop = top;
   $$(".sh-grp-h", el).forEach(b => b.onclick = () => {
     const k = b.dataset.grp; side.collapsed.has(k) ? side.collapsed.delete(k) : side.collapsed.add(k);
     localStorage.setItem("shelf.collapsed", JSON.stringify([...side.collapsed])); drawSide();
   });
 }
+/* the dropdown and the two toggles above the left list (like Steam's: which games, recent activity, installed only) */
+function sideToolsState() {
+  const l = $("#shShowL"); if (!l) return;
+  l.textContent = side.show === "ach" ? "With achievements" : SHOW.find(([k]) => k === side.show)[1];
+  $("#shShow").classList.toggle("on", side.show !== "ach");
+  $("#shRecent").classList.toggle("on", side.recent);
+  $("#shRecent").title = side.recent ? "Sorted by recent activity (click for status groups)" : "Sort by recent activity";
+  $("#shInstOnly").classList.toggle("on", side.installed);
+  $("#shInstOnly").title = side.installed ? "Showing installed games only (click to show all)" : "Show installed games only";
+}
+function sideChange(patch) {
+  Object.assign(side, patch);
+  localStorage.setItem("shelf.show", side.show);
+  localStorage.setItem("shelf.recent", side.recent ? "1" : "0");
+  localStorage.setItem("shelf.installedOnly", side.installed ? "1" : "0");
+  sideToolsState(); drawSide(); libDraw?.();
+}
+function wireSideTools() {
+  sideToolsState();
+  $("#shRecent").onclick = () => sideChange({ recent: !side.recent });
+  $("#shInstOnly").onclick = () => sideChange({ installed: !side.installed });
+  $("#shShow").onclick = async e => {
+    const btn = e.currentTarget, L = S.has_data ? await P.data.lib() : { games: [], noach: [] };
+    const n = k => { const keep = side.show; side.show = k; const c = shownGames(L).length; side.show = keep; return c; };
+    menu(btn, SHOW.map(([k, l]) => ({ label: l, hint: String(n(k)), checked: side.show === k, on: () => sideChange({ show: k }) })), { cls: "sh-showmenu" });
+  };
+}
 function markSide() {
-  const cur = P.route.name === "game" ? +P.route.arg : 0;
+  const cur = P.route.name === "game" || P.route.name === "app" ? +P.route.arg : 0;
   $$(".sh-row").forEach(r => r.classList.toggle("on", +r.dataset.appid === cur));
   const on = $(".sh-row.on"); if (on) on.scrollIntoView({ block: "nearest" });
 }
@@ -647,6 +705,33 @@ function tilt(root) {
 }
 const LIB_STEP = 20;
 let gridObs = null;
+/* Library's "Group by" (like Steam's collapsible sections in All games) */
+const LIB_GROUPBY = [["none", "Nothing"], ["status", "Status"], ["recent", "Recent activity"], ["diff", "Difficulty"], ["coll", "Steam collections"]];
+let libGroup = localStorage.getItem("shelf.libGroup") || "none";
+const libShut = new Set(JSON.parse(localStorage.getItem("shelf.libShut") || "[]"));
+const COV_MIN = 110, COV_MAX = 240;
+let covW = Math.max(COV_MIN, Math.min(COV_MAX, +localStorage.getItem("shelf.coverW") || 150));
+/* [key, label, games] sections of an already filtered and sorted list; a game can be in several collections */
+function libSections(list, L, by) {
+  if (by === "status") return STATUS_GROUPS().map(([k, l]) => [k, l, list.filter(g => statusOf(g) === k)]).filter(x => x[2].length);
+  if (by === "diff") {
+    const order = ["easy", "moderate", "hard", "brutal", "unknown", "done", "none"];
+    const key = g => g.no_ach ? "none" : g.done ? "done" : order.includes(g.diff) ? g.diff : "unknown";
+    return order.map(k => [k, k === "none" ? "No achievements" : P.DIFF[k], list.filter(g => key(g) === k)]).filter(x => x[2].length);
+  }
+  if (by === "recent") {
+    const order = [], seen = new Set();
+    [...list].sort((a, b) => (b.last_played || 0) - (a.last_played || 0)).forEach(g => { const l = recentLabel(g.last_played); if (!seen.has(l)) { seen.add(l); order.push(l); } });
+    return order.map(l => [l, l, list.filter(g => recentLabel(g.last_played) === l)]);
+  }
+  if (by === "coll") {
+    const colls = (L.collections || []).filter(c => !c.dynamic).sort((a, b) => a.name.localeCompare(b.name));
+    const inAny = new Set(colls.flatMap(c => c.appids));
+    return [...colls.map(c => { const ids = new Set(c.appids); return [c.id, c.name, list.filter(g => ids.has(g.appid))]; }),
+      ["_none", "Not in a collection", list.filter(g => !inAny.has(g.appid))]].filter(x => x[2].length);
+  }
+  return [["all", "", list]];
+}
 async function pLibrary(main) {
   if (!S.has_data) return pConnect(main);
   const L = await P.data.lib();
@@ -656,52 +741,90 @@ async function pLibrary(main) {
   const timed = L.games.some(g => g.est_left_h != null || g.c100_h != null);
   const sorts = Object.entries(P.SORTS).filter(([k]) => timed || !["left", "c100"].includes(k));
   if (!sorts.some(([k]) => k === F.sort)) F.sort = "recent";
+  const hasColl = (L.collections || []).some(c => !c.dynamic);
+  const groupBys = LIB_GROUPBY.filter(([k]) => k !== "coll" || hasColl);
+  if (!groupBys.some(([k]) => k === libGroup)) libGroup = "none";
   main.innerHTML = `<div class="sh-page sh-libpage">
-    <div class="sh-lib-head"><h2>All games <span class="sh-count" id="shCnt"></span></h2>
+    <div class="sh-lib-head"><h2><span id="shLibT"></span> <span class="sh-count" id="shCnt"></span></h2>
       <a class="sh-btn ghost small" href="#/next" title="A few quick choices, then a ranked pick">${I.flag}What next?</a>
       <button class="sh-fbtn sh-ftoggle ${filtersOpen ? "open" : ""}" id="shFOpen">${I.filter}Filters<b id="shFN" hidden></b>${I.down}</button>
       <label class="sh-fsearch">${I.search}<input id="shLQ" placeholder="Search by name" value="${esc(F.q)}"></label>
-      <label class="sh-sortby">Sort by <select class="sh-select" id="shSort">${sorts.map(([k, [l]]) => `<option value="${k}" ${F.sort === k ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
+      <label class="sh-sortby">Sort by <select class="sh-select" id="shSort">${sorts.map(([k, [l]]) => `<option value="${k}" ${F.sort === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <label class="sh-sortby">Group by <select class="sh-select" id="shGroup">${groupBys.map(([k, l]) => `<option value="${k}" ${libGroup === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+      <button class="sh-link sh-lgrp-all" id="shShutAll" hidden></button>
+      <label class="sh-covsize" title="Cover size">${I.stack}<input type="range" id="shCovW" min="${COV_MIN}" max="${COV_MAX}" step="10" value="${covW}" aria-label="Cover size"></label></div>
     <div class="sh-fpanel" id="shFPanel" ${filtersOpen ? "" : "hidden"}>
       ${groups.map(([k, l, opts]) => `<div class="sh-fgrp ${k === "genres" ? "wide" : ""}"><h4>${l}</h4><div class="sh-fopts">${opts.map(([v, lab, n]) =>
         `<label><input type="checkbox" data-k="${k}" value="${esc(v)}" ${F[k].has(v) ? "checked" : ""}><span>${esc(lab)}</span>${n != null ? `<em>${n}</em>` : ""}</label>`).join("")}</div></div>`).join("")}
-      <div class="sh-fgrp"><h4>Achievements</h4><div class="sh-fopts"><label><input type="checkbox" id="shNoOnline" ${F.noOnline ? "checked" : ""}><span>Hide games with online achievements left</span></label>
-        ${(L.noach || []).length ? `<label><input type="checkbox" id="shNoAch" ${F.noAch ? "checked" : ""}><span>Show games without achievements</span><em>${L.noach.length}</em></label>` : ""}</div></div>
+      <div class="sh-fgrp"><h4>Achievements</h4><div class="sh-fopts"><label><input type="checkbox" id="shNoOnline" ${F.noOnline ? "checked" : ""}><span>Hide games with online achievements left</span></label></div>
+        <p class="sh-dim small">Games without achievements: pick <b>All games</b> in the list's dropdown at the top left.</p></div>
     </div>
     <div class="sh-fchips" id="shFChips"></div>
-    <div class="sh-grid" id="shGrid"></div></div>`;
+    <div class="sh-libgrid" id="shGrid" style="--cov-w:${covW}px"></div></div>`;
   const label = (k, v) => ((groups.find(g => g[0] === k) || [, , []])[2].find(o => o[0] === v) || [v, v])[1];
   const draw = () => {
-    const list = P.filterGames(F.noAch ? [...L.games, ...(L.noach || [])] : L.games, F), n = P.filterCount(F);
+    if (P.route.name !== "library" || !$("#shGrid")) return;   // left the page (Back/Forward can bring it back)
+    const list = P.filterGames(shownGames(L), F), n = P.filterCount(F);
+    $("#shLibT").textContent = side.show === "ach" ? "All games" : SHOW.find(([k]) => k === side.show)[1];
     $("#shCnt").textContent = `(${list.length})`;
     $("#shFN").hidden = !n; $("#shFN").textContent = n;
-    const chips = [...groups.flatMap(([k]) => [...F[k]].map(v => [k, v, label(k, v)])), ...(F.noOnline ? [["noOnline", "", "No online achievements"]] : []),
-      ...(F.noAch ? [["noAch", "", "Including games without achievements"]] : [])];
+    // the left list's dropdown and installed toggle narrow this page too: shown as chips you can remove
+    const chips = [...(side.show !== "ach" ? [["show", "", `Showing: ${SHOW.find(([k]) => k === side.show)[1]}`]] : []),
+      ...(side.installed ? [["installed", "", "Installed only"]] : []),
+      ...groups.flatMap(([k]) => [...F[k]].map(v => [k, v, label(k, v)])), ...(F.noOnline ? [["noOnline", "", "No online achievements"]] : [])];
     $("#shFChips").innerHTML = chips.length ? chips.map(([k, v, l]) => `<button data-ck="${k}" data-cv="${esc(v)}">${esc(l)}${I.x}</button>`).join("") + `<button class="sh-link" id="shClear">Clear all</button>` : "";
     $$("[data-ck]", main).forEach(b => b.onclick = () => {
-      if (b.dataset.ck === "noOnline") F.noOnline = false; else if (b.dataset.ck === "noAch") F.noAch = false; else F[b.dataset.ck].delete(b.dataset.cv);
-      const box = b.dataset.ck === "noOnline" ? $("#shNoOnline") : b.dataset.ck === "noAch" ? $("#shNoAch") : $$(`#shFPanel input[data-k="${b.dataset.ck}"]`).find(i => i.value === b.dataset.cv);
+      const k = b.dataset.ck;
+      if (k === "show") return sideChange({ show: "ach" });
+      if (k === "installed") return sideChange({ installed: false });
+      if (k === "noOnline") F.noOnline = false; else F[k].delete(b.dataset.cv);
+      const box = k === "noOnline" ? $("#shNoOnline") : $$(`#shFPanel input[data-k="${k}"]`).find(i => i.value === b.dataset.cv);
       if (box) box.checked = false; draw();
     });
-    const clr = $("#shClear"); if (clr) clr.onclick = () => { LF = P.freshFilters(); LF.q = F.q; LF.sort = F.sort; pLibrary(main); };
-    // 20 covers at a time: the next 20 are added when you scroll near the end of the grid
-    const grid = $("#shGrid"); let shown = 0;
+    const clr = $("#shClear"); if (clr) clr.onclick = () => { LF = P.freshFilters(); LF.q = F.q; LF.sort = F.sort; side.show = "ach"; side.installed = false; sideChange({}); pLibrary(main); };
+    const secs = libSections(list, L, libGroup), grouped = libGroup !== "none";
+    const sa = $("#shShutAll"); sa.hidden = !grouped || !list.length;
+    const allShut = secs.every(([k]) => libShut.has(libGroup + ":" + k));
+    sa.textContent = allShut ? "Expand all" : "Collapse all";
+    sa.onclick = () => { secs.forEach(([k]) => allShut ? libShut.delete(libGroup + ":" + k) : libShut.add(libGroup + ":" + k)); saveShut(); draw(); };
+    // 20 covers at a time across the sections: more are added when you scroll near the end
+    const root = $("#shGrid");
     if (gridObs) gridObs.disconnect();
+    root.innerHTML = list.length ? "" : `<div class="sh-empty">No games match${side.installed || side.show !== "ach" ? " (the list's dropdown or installed toggle at the top left also narrows this)" : " these filters"}.</div>`;
+    if (!list.length) return;
+    let si = 0, gi = 0, grid = null;
     const more = () => {
-      const next = list.slice(shown, shown + LIB_STEP); shown += next.length;
-      $(".sh-grid-more", grid)?.remove();
-      grid.insertAdjacentHTML("beforeend", next.map(g => cover(g)).join("") + (shown < list.length ? `<div class="sh-grid-more"></div>` : ""));
-      const s = $(".sh-grid-more", grid); if (s) gridObs.observe(s);
+      $(".sh-grid-more", root)?.remove();
+      let budget = LIB_STEP;
+      while (budget > 0 && si < secs.length) {
+        const [k, l, gs] = secs[si], shut = grouped && libShut.has(libGroup + ":" + k);
+        if (!grid) {
+          if (grouped) root.insertAdjacentHTML("beforeend", `<section class="sh-lgrp ${shut ? "shut" : ""}"><button class="sh-lgrp-h" data-lg="${esc(k)}">${I.down}<span>${esc(l)}</span><em>(${gs.length})</em></button><div class="sh-grid"></div></section>`);
+          else root.insertAdjacentHTML("beforeend", `<div class="sh-grid"></div>`);
+          grid = root.lastElementChild.matches(".sh-grid") ? root.lastElementChild : $(".sh-grid", root.lastElementChild);
+        }
+        if (shut) { si++; gi = 0; grid = null; continue; }
+        const next = gs.slice(gi, gi + budget);
+        grid.insertAdjacentHTML("beforeend", next.map(g => cover(g)).join(""));
+        gi += next.length; budget -= next.length;
+        if (gi >= gs.length) { si++; gi = 0; grid = null; }
+      }
+      $$(".sh-lgrp-h", root).forEach(h => h.onclick = () => {
+        const id = libGroup + ":" + h.dataset.lg; libShut.has(id) ? libShut.delete(id) : libShut.add(id); saveShut(); draw();
+      });
+      if (si < secs.length) { root.insertAdjacentHTML("beforeend", `<div class="sh-grid-more"></div>`); gridObs.observe($(".sh-grid-more", root)); }
     };
     gridObs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) more(); }, { rootMargin: "600px 0px" });
-    grid.innerHTML = list.length ? "" : `<div class="sh-empty">No games match these filters.</div>`;
-    if (list.length) more();
+    more();
   };
+  const saveShut = () => localStorage.setItem("shelf.libShut", JSON.stringify([...libShut].slice(-300)));
+  libDraw = draw;
   $("#shFOpen").onclick = () => { filtersOpen = !filtersOpen; $("#shFPanel").hidden = !filtersOpen; $("#shFOpen").classList.toggle("open", filtersOpen); };
   $$("#shFPanel input[data-k]").forEach(i => i.onchange = () => { const s = F[i.dataset.k]; i.checked ? s.add(i.value) : s.delete(i.value); draw(); });
   $("#shNoOnline").onchange = e => { F.noOnline = e.target.checked; draw(); };
-  $("#shNoAch")?.addEventListener("change", e => { F.noAch = e.target.checked; draw(); });
   $("#shSort").onchange = e => { F.sort = e.target.value; draw(); };
+  $("#shGroup").onchange = e => { libGroup = e.target.value; localStorage.setItem("shelf.libGroup", libGroup); draw(); };
+  $("#shCovW").oninput = e => { covW = +e.target.value; $("#shGrid").style.setProperty("--cov-w", covW + "px"); localStorage.setItem("shelf.coverW", covW); };
   $("#shLQ").oninput = P.debounce(e => { F.q = e.target.value; draw(); }, 120);
   tilt($("#shGrid"));
   draw();
@@ -743,7 +866,7 @@ async function pGame(main, arg) {
       </div>
       <div class="sh-colside">
         <section class="sh-panel"><header><h3>Notes</h3></header>
-          <textarea class="sh-input sh-notes" id="shNote" rows="5" placeholder="Routes, reminders, which save to use…">${esc(g.note.text || "")}</textarea>
+          <textarea class="sh-input sh-notes" id="shNote" rows="5" maxlength="100000" placeholder="Routes, reminders, which save to use…">${esc(g.note.text || "")}</textarea>
           <div id="shWorking"></div></section>
         <section class="sh-panel sh-time" id="shTimeP"></section>
         <section class="sh-panel sh-fc-p" id="shFcP"></section>
@@ -925,7 +1048,7 @@ async function openAch(g, api) {
       <button class="sh-btn ${pinned() ? "" : "primary"}" id="achPin">${I.pin}${pinned() ? "Unpin from Home" : "Pin to Home"}</button>
       ${a.achieved ? "" : `<button class="sh-btn ghost" id="achWork">${working() ? I.star : I.starO}${working() ? "Working on it" : "Mark as working on it"}</button>
         <button class="sh-btn ghost" id="achDl">${I.cal}${(g.deadlines || []).some(d => d.api === api && !d.done) ? "Deadline set" : "Set a deadline"}</button>`}</div>
-    <section><h4>Your note</h4><textarea class="sh-input sh-achp-note" id="achNote" placeholder="Tips, where you left off, what's left…">${esc(g.ach_notes?.[api] || "")}</textarea></section>
+    <section><h4>Your note</h4><textarea class="sh-input sh-achp-note" id="achNote" maxlength="100000" placeholder="Tips, where you left off, what's left…">${esc(g.ach_notes?.[api] || "")}</textarea></section>
     <section id="achFr"></section>
     <section><h4>Video guides from YouTube</h4><div id="achVids" class="sh-dim small">Searching YouTube…</div></section>
     <section><h4>Steam guides and threads for “${esc(a.name)}”</h4><div class="sh-dim small sh-achp-hint">Steam's own search results; guides may cover more than this achievement.</div><div id="achGuides" class="sh-dim small">Searching Steam…</div>
@@ -1552,6 +1675,10 @@ let mediaI = 0;
 async function pApp(main, arg) {
   clearInterval(featTimer);
   const appid = +arg;
+  if (!Number.isInteger(appid) || appid <= 0) {   // a hand-typed address like #/app/abc (NaN never equals itself, so the check below would hang)
+    main.innerHTML = `<div class="sh-page"><div class="sh-empty">There's no game at this address.</div><a class="sh-link" href="#/store">Back to the store</a></div>`;
+    return;
+  }
   main.innerHTML = `<div class="sh-page sh-dim small">Loading…</div>`;
   const a = await P.data.storeApp(appid);
   if (P.route.name !== "app" || +P.route.arg !== appid) return;
@@ -1727,7 +1854,7 @@ function control(r) {
 function wire(r, el) {
   const inp = el.querySelector("input, select");
   if (r.type === "toggle") inp.onchange = () => P.setSetting(r.path, inp.checked);
-  else if (r.type === "text" || r.type === "select") inp.onchange = () => P.setSetting(r.path, inp.value);
+  else if (r.type === "text" || r.type === "select") inp.onchange = () => { P.setSetting(r.path, inp.value); if (r.changed) r.changed(inp.value); };
   else if (r.type === "number") inp.onchange = () => {   // typed values skip min/max: empty or out of range goes back / is clamped
     let v = inp.value.trim() === "" ? NaN : +inp.value;
     if (!isFinite(v)) { inp.value = r.value; return P.toast("Enter a number"); }
@@ -1814,7 +1941,8 @@ const CUSTOM = {
   async updateStatus(el) {
     const draw = st => {
       const lt = st.latest, when = st.checked_at ? new Date(st.checked_at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
-      el.innerHTML = `<span class="sh-dim">Popped ${esc(st.current || S.version)}${st.available ? ` · <b class="sh-upd-new">${esc(lt.version)} is available</b>`
+      if (!el.isConnected) return;
+      el.innerHTML = `<span class="sh-dim">Popped ${esc(st.current || S.version)}${st.preview ? " (preview)" : ""}${st.available ? ` · <b class="sh-upd-new">${esc(lt.version)}${lt.prerelease ? " (preview)" : ""} is available</b>`
           : st.enabled && lt ? " · up to date" : ""}${st.error ? ` · ${esc(st.error)}` : when ? ` · checked ${esc(when)}` : ""}</span>
         ${st.available ? `<button class="sh-btn" data-a="show">What's new…</button>` : ""}
         ${st.previous ? `<button class="sh-btn ghost" data-a="back">Go back to ${esc(st.previous)}…</button>` : ""}
@@ -1823,6 +1951,7 @@ const CUSTOM = {
       const sh = el.querySelector("[data-a=show]"); if (sh) sh.onclick = () => P.showUpdate(st);
       const bk = el.querySelector("[data-a=back]"); if (bk) bk.onclick = () => P.rollback(st);
     };
+    P._updDraw = draw;   // the Release channel row redraws this after its check
     draw(await P.settingsApi.updateStatus());
   },
   async restorePoints(el) {

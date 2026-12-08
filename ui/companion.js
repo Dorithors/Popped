@@ -307,8 +307,8 @@ function drawNotes(body) {
   const goal = st.session?.goal?.map(x => x.api) || g.session_goal || [];
   const next = P.planOrder(g).filter(a => !by[a]?.achieved).slice(0, 5);
   const list = [...new Set([...goal, ...next])].filter(a => by[a]);
-  body.innerHTML = `<section class="cp-sec"><h3>Game notes</h3><textarea class="cp-input cp-notes" id="cpNote" placeholder="Routes, reminders, which save to use…">${esc(g.note?.text || "")}</textarea></section>
-    <section class="cp-sec"><h3>Achievement notes</h3>${list.map(a => `<div class="cp-anote"><b>${esc(by[a].name)}</b><textarea class="cp-input" data-an="${esc(a)}" rows="2" placeholder="Tips, where you left off…">${esc(g.ach_notes?.[a] || "")}</textarea></div>`).join("")}</section>`;
+  body.innerHTML = `<section class="cp-sec"><h3>Game notes</h3><textarea class="cp-input cp-notes" id="cpNote" maxlength="100000" placeholder="Routes, reminders, which save to use…">${esc(g.note?.text || "")}</textarea></section>
+    <section class="cp-sec"><h3>Achievement notes</h3>${list.map(a => `<div class="cp-anote"><b>${esc(by[a].name)}</b><textarea class="cp-input" data-an="${esc(a)}" maxlength="100000" rows="2" placeholder="Tips, where you left off…">${esc(g.ach_notes?.[a] || "")}</textarea></div>`).join("")}</section>`;
   g.note = g.note || { text: "", working: [] };
   $("#cpNote").oninput = e => { g.note.text = e.target.value; P.actions.saveNote(g.appid, g.note.text, g.note.working || []); };
   $$("[data-an]", body).forEach(t => t.oninput = () => { g.ach_notes = { ...(g.ach_notes || {}), [t.dataset.an]: t.value }; P.actions.saveAchNote(g.appid, t.dataset.an, t.value); });

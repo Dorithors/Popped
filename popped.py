@@ -566,12 +566,20 @@ def run_browser(b: backend.Backend, port: int = 0, open_tab: bool = True):
             except Exception as e:
                 import traceback
                 traceback.print_exc()   # browser mode: show API errors in the console instead of hiding them
+                backend.log_error(f"api.{name}", traceback.format_exc())
                 self._send(500, json.dumps({"error": f"{type(e).__name__}: {e}"}).encode())
 
     start_art(b)
     b.auto_after_play = True
-    ThreadingHTTPServer.request_queue_size = 256   # many parallel requests per page (default backlog: 5)
-    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    class Server(ThreadingHTTPServer):
+        request_queue_size = 256   # many parallel requests per page (default backlog: 5)
+
+        def handle_error(self, request, client_address):
+            # the page dropped a request it no longer needs (you left the page): not worth a traceback
+            if isinstance(sys.exc_info()[1], (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+                return
+            super().handle_error(request, client_address)
+    srv = Server(("127.0.0.1", port), Handler)
     url = f"http://127.0.0.1:{srv.server_address[1]}/ui/index.html"
     print(f"Popped is running at {url}  (Ctrl+C to stop)")
     if b.settings.get("auto_refresh") and b.settings.get("key") and b.settings.get("user"):
@@ -589,6 +597,29 @@ def run_browser(b: backend.Backend, port: int = 0, open_tab: bool = True):
 _MUTEX = None
 
 
+def log_errors():
+    """Errors while Popped runs go to <data>/error.log too (Help > Report a problem includes them):
+    failed calls from the page (pywebview logs them), and uncaught errors in background threads."""
+    import logging
+    import traceback
+
+    class ToLog(logging.Handler):
+        def emit(self, rec):
+            try:
+                backend.log_error(f"{rec.name}", self.format(rec))
+            except Exception:  # noqa: BLE001
+                pass
+    h = ToLog(logging.ERROR)
+    logging.getLogger("pywebview").addHandler(h)
+
+    def thread_hook(a):
+        if a.exc_type is not SystemExit:
+            backend.log_error(f"thread {getattr(a.thread, 'name', '?')}",
+                              "".join(traceback.format_exception(a.exc_type, a.exc_value, a.exc_traceback)))
+        threading.__excepthook__(a)
+    threading.excepthook = thread_hook
+
+
 def main():
     global _MUTEX
     args = parse_args()
@@ -603,6 +634,8 @@ def main():
         if not args.browser and not args.notifier and already_running():
             return   # the running copy brought its window forward
     b = backend.Backend()
+    log_errors()
+    b.browser_mode = bool(args.browser)
     import updater
     b.updater = updater.Updater(b)
     if not args.demo and not args.browser and b.updater.on_start():
@@ -623,7 +656,7 @@ def report_crash(exc: BaseException):
     import traceback
     log = backend.DATA / "error.log"
     try:
-        log.write_text(traceback.format_exc(), encoding="utf-8")
+        backend.log_error("crash (Popped closed)", traceback.format_exc())
     except Exception:
         pass
     msg = f"Popped hit an error and had to close:\n\n{exc}\n\nDetails were saved to:\n{log}"
