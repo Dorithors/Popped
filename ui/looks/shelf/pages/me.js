@@ -1,7 +1,7 @@
 /* Shelf: your profile. */
 import { pConnect } from "./connect.js";
 import { openShots, sessRow, shotUrl } from "./game.js";
-import { spFill, spRecent, spShell } from "./profile.js";
+import { drawShUser, spFill, spRecent, spShell } from "./profile.js";
 import { I, ME_TABS, pctBar } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
@@ -21,9 +21,11 @@ export async function pMe(main, arg) {
     main: tab ? `<div id="shMeBody"></div>` : `<div id="spShow"></div><section class="sp-sec" id="spRecent"><h3>Recent activity</h3><div class="sh-dim small">Loading…</div></section><section class="sp-sec" id="spComments"></section>`,
     side: `<div class="sp-box sp-status"><span><b>${o.unlocked ? P.nf.format(o.unlocked) : 0}</b> achievements · <b>${o.perfect}</b> perfect · <b>${o.avg}%</b> average</span></div>
       <div class="sp-box"><div class="sp-count"><span>Member for</span><b>${o.years != null ? P.plural(o.years, "year") : "–"}</b></div><div class="sp-count"><span>Hours played</span><b>${P.nf.format(o.hours)}</b></div>
-        <div class="sp-count"><span>Games played</span><b>${P.nf.format(o.games_played)}</b></div></div>`,
+        <div class="sp-count"><span>Games played</span><b>${P.nf.format(o.games_played)}</b></div></div>
+      <div class="sp-box sp-shu" id="spShu" hidden></div>`,
   });
   spFill(el, o.steamid, { comments: !tab, side: !tab });
+  drawShUser($("#spShu", el), null, "Your profile");
   $("#spShare", el)?.addEventListener("click", () => P.shareCard("profile", o, `${o.name || "My"} profile`));
   if (!tab) {
     drawShowcases($("#spShow", el), o);

@@ -31,7 +31,7 @@ export async function pGame(main, arg) {
       <section class="sh-panel sh-achs"><header><div class="sh-tabs2 sh-achview"><button data-av="list">Achievements</button><button data-av="plan">Hunt plan</button></div>
         <span class="sh-dim">You've unlocked ${g.unlocked}/${g.total_ach} (${g.pct.toFixed(0)}%)</span>
         <select class="sh-select small" id="shAchSort"><option value="easy">Easiest first</option><option value="rare">Rarest first</option><option value="name">Name</option></select></header>
-        ${pctBar(g.pct, "wide " + (g.done ? "gold" : ""))}${g.online?.n && !g.online.only ? `<div class="sh-onlrow"><button class="sh-onl ${g.online.skip ? "" : "on"}" id="shOnline" title="${g.online.skip ? "Online achievements are skipped. Click to count them" : "Click to skip online achievements in this game"}">${I.online}Online achievements <b>${g.online.skip ? `Skipped (${g.skipped_left} left)` : "Counted"}</b></button></div>` : ""}${(g.set_list || []).length ? `<div class="sh-sets" id="shSets"></div>` : ""}<div id="shAchList"></div></section>
+        ${pctBar(g.pct, "wide " + (g.done ? "gold" : ""))}${g.unobtainable_left ? `<div class="sh-unob">${I.danger}<div><b>${P.plural(g.unobtainable_left, "achievement")} can't be unlocked any more</b><span>Steam Hunters lists ${g.unobtainable_left === 1 ? "it" : "them"} as unobtainable, so a real 100% isn't possible. ${g.unobtainable_left === 1 ? "It's" : "They're"} left out of difficulty, your hunt plan and the checklist. <a class="sh-link" href="https://steamhunters.com/apps/${g.appid}/achievements">See why on Steam Hunters</a></span></div></div>` : ""}${g.online?.n && !g.online.only ? `<div class="sh-onlrow"><button class="sh-onl ${g.online.skip ? "" : "on"}" id="shOnline" title="${g.online.skip ? "Online achievements are skipped. Click to count them" : "Click to skip online achievements in this game"}">${I.online}Online achievements <b>${g.online.skip ? `Skipped (${g.skipped_left} left)` : "Counted"}</b></button></div>` : ""}${(g.set_list || []).length ? `<div class="sh-sets" id="shSets"></div>` : ""}<div id="shAchList"></div></section>
       <section class="sh-panel sh-gx"><header><div class="sh-tabs2"><button data-gx="news">News</button><button data-gx="tips">Tips &amp; tricks</button><button data-gx="videos">Videos</button></div>
         <button class="sh-ico" id="shGxRef" title="Reload">${I.refresh}</button></header><div id="shGx" class="sh-dim small">Loading…</div></section>
       </div>
@@ -244,7 +244,7 @@ function achRow(a, working, g) {
     ${pinned || noted ? `<div class="sh-ach-marks">${pinned ? `<i title="Pinned to Home">${I.pin}</i>` : ""}${noted ? `<i title="Has a note">${I.note}</i>` : ""}</div>` : ""}
     <div class="sh-ach-ico ${a.achieved ? "" : "gray"}" ${ico ? `style="background-image:url('${esc(P.cached(ico))}')"` : ""}>${ico ? "" : a.achieved ? I.trophy : I.lock}</div>
     <div class="sh-ach-t">${spoiler(a) ? `<em class="sh-spoil-l">Hidden achievement · hover to reveal</em>` : ""}<b>${esc(a.name)}</b><span>${esc(a.desc || (a.hidden ? "Hidden achievement" : ""))}</span>${progBar(a)}
-      ${(a.flags || []).length || setOf(a, g) || (a.skip && a.skip !== "online") ? `<div class="sh-ach-f">${setOf(a, g) ? `<span class="sh-flag set" title="Achievement set">${I.stack}${esc(P.setName(setOf(a, g).name, g.name))}</span>` : ""}${a.skip && a.skip !== "online" && !a.achieved ? `<span class="sh-flag warn">${P.SKIP_WHY[a.skip]}</span>` : ""}${(a.flags || []).map(f => `<span class="sh-flag" title="${esc(P.FLAG_HINT[f] || "")}">${I[f] || ""}${P.FLAGS[f] || f}</span>`).join("")}</div>` : ""}</div>
+      ${(a.flags || []).length || setOf(a, g) || (a.skip && a.skip !== "online") ? `<div class="sh-ach-f">${setOf(a, g) ? `<span class="sh-flag set" title="Achievement set">${I.stack}${esc(P.setName(setOf(a, g).name, g.name))}</span>` : ""}${a.skip && a.skip !== "online" && !a.achieved ? `<span class="sh-flag warn">${a.skip === "unobtainable" ? I.danger : ""}${P.SKIP_WHY[a.skip]}</span>` : ""}${(a.flags || []).map(f => `<span class="sh-flag" title="${esc(P.FLAG_HINT[f] || "")}">${I[f] || ""}${P.FLAGS[f] || f}</span>`).join("")}</div>` : ""}</div>
     ${a.achieved && a.t ? `<div class="sh-ach-when">Unlocked ${P.fmtDate(a.t)}</div>` : ""}
     <div class="sh-ach-p"><b>${a.pct == null ? "–" : a.pct + "%"}</b><span>of players</span>${pctBar(a.pct, a.pct == null ? "" : a.pct < 1 ? "r4" : a.pct < 5 ? "r3" : a.pct < 20 ? "r2" : "r1")}</div>
     ${a.achieved ? "" : `<button class="sh-wk ${working.has(a.api) ? "on" : ""}" data-api="${esc(a.api)}" title="${working.has(a.api) ? "Working on it" : "Mark as working on it"}">${working.has(a.api) ? I.star : I.starO}</button>`}</div>`;
@@ -289,7 +289,7 @@ export function drawAchs(g) {
   const open = el.querySelector("details.got")?.open, openSk = el.querySelector("details.skip")?.open;
   el.innerHTML = `${locked.length ? `<div class="sh-ach-h">Locked <em>(${locked.length})</em></div>${locked.map(a => achRow(a, working, g)).join("")}`
       : `<div class="sh-ach-h done">${I.trophy}${skipped.length ? "Everything you're hunting is unlocked" : "Every achievement unlocked"}</div>`}
-    ${skipped.length ? `<details class="skip" ${openSk ? "open" : ""}><summary class="sh-ach-h">${I.down}${skipped.every(a => a.skip === "online") ? "Skipped online" : skipped.every(a => a.skip === "archived") ? "Archived by the developer" : "Not hunting"} <em>(${skipped.length})</em></summary>${skipped.map(a => achRow(a, working, g)).join("")}</details>` : ""}
+    ${skipped.length ? `<details class="skip" ${openSk ? "open" : ""}><summary class="sh-ach-h">${I.down}${skipped.every(a => a.skip === "online") ? "Skipped online" : skipped.every(a => a.skip === "archived") ? "Archived by the developer" : skipped.every(a => a.skip === "unobtainable") ? "Can't be unlocked any more" : "Not hunting"} <em>(${skipped.length})</em></summary>${skipped.map(a => achRow(a, working, g)).join("")}</details>` : ""}
     ${got.length ? `<details class="got" ${open ? "open" : ""}><summary class="sh-ach-h">${I.down}Unlocked <em>(${got.length})</em></summary>${got.map(a => achRow(a, working, g)).join("")}</details>` : ""}`;
   const onl = $("#shOnline");
   if (onl) onl.onclick = async () => {
@@ -322,13 +322,16 @@ async function drawFriends(g) {
 /* Game page: your time to 100%. */
 function drawGameTime(g) {
   const el = $("#shTimeP"); if (!el) return;
-  const src = g.time_src === "own" ? "Your own time." : "No time yet. Set your own below.";
+  const pace = S.pace && S.pace.factor !== 1 && g.time_src === "sh" ? ` (×${S.pace.factor} for your pace)` : "";
+  const src = g.time_src === "own" ? "Your own time."
+    : g.time_src === "sh" ? `Median of the players who perfected it on <a class="sh-link" href="https://steamhunters.com/apps/${g.appid}">Steam Hunters</a>.`
+    : S.settings.steamhunters !== false ? "Steam Hunters has no median for this game yet. Set your own time below." : "No time yet. Set your own below.";
   el.innerHTML = `<header><h3>Time to 100%</h3><a class="sh-link" href="${esc(P.hltbUrl(g.name))}" title="Look it up on HowLongToBeat">HowLongToBeat ${I.ext}</a></header>
     <div class="sh-time-big">${g.c100_h != null ? P.fmtH(g.c100_h) : "–"}</div>
-    <div class="sh-dim small">${src}${!g.done && g.est_left_h != null ? ` About ${P.fmtH(g.est_left_h)} left.` : ""}</div>
+    <div class="sh-dim small">${src}${!g.done && g.est_left_h != null ? ` About ${P.fmtH(g.est_left_h)} left${pace}.` : ""}</div>
     <div class="sh-time-own"><input class="sh-input small" id="shTimeIn" type="number" min="0.5" max="10000" step="0.5" placeholder="Hours" value="${g.time_src === "own" ? g.c100_h : ""}">
       <button class="sh-btn small" id="shTimeSave">${g.time_src === "own" ? "Change" : "Use my time"}</button>
-      ${g.time_src === "own" ? `<button class="sh-link" id="shTimeClr">Clear my time</button>` : ""}</div>`;
+      ${g.time_src === "own" ? `<button class="sh-link" id="shTimeClr">${g.sh_median_h != null ? "Use Steam Hunters' time" : "Clear my time"}</button>` : ""}</div>`;
   const save = v => P.actions.setTime(g.appid, v);   // Redraws the page.
   $("#shTimeSave", el).onclick = () => { const v = parseFloat($("#shTimeIn", el).value); if (v > 0 && v <= 10000) save(v); else P.toast("Enter a number up to 10,000"); };
   $("#shTimeIn", el).onkeydown = e => { if (e.key === "Enter") $("#shTimeSave", el).click(); };

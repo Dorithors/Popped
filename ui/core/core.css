@@ -213,3 +213,28 @@ body > *:not(#app) { app-region: no-drag; }
 .pc-webpop b { width: 84px; color: #fff; font-weight: 600; }
 .pc-webpop button { background: #2a3f5a; border: 0; color: #c7d5e0; padding: 4px 9px; border-radius: 2px; cursor: pointer; font: inherit; }
 .pc-webpop button:hover { background: #3d6c8d; color: #fff; }
+
+/* ---------- Tour (tour.js) ---------- */
+.pc-tour { position: fixed; inset: 0; z-index: 8500; app-region: no-drag; font-family: "Segoe UI", system-ui, sans-serif; }
+[data-frame="custom"] .pc-tour { top: 30px; }
+.pc-tour.dim { background: rgba(5, 8, 12, .7); }
+.pc-tour-hole { position: absolute; border: 2px solid #e5c14a; border-radius: 4px; box-shadow: 0 0 0 200vmax rgba(5, 8, 12, .7);
+  transition: left .2s, top .2s, width .2s, height .2s; pointer-events: none; }
+.pc-tour-card { position: absolute; width: 340px; max-width: calc(100% - 24px); padding: 16px 18px 14px; background: #1b2838; color: #c7d5e0;
+  border: 1px solid #2a475e; border-radius: 4px; transition: left .2s, top .2s; font-size: 13.5px; line-height: 1.45; }
+.pc-tour-part { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: #e5c14a; margin-bottom: 4px; }
+.pc-tour-card h3 { margin: 0 0 6px; font-size: 17px; font-weight: 600; color: #fff; }
+.pc-tour-text p { margin: 0 0 8px; }
+.pc-tour-text b { color: #fff; font-weight: 600; }
+.pc-tour-card kbd { display: inline-block; min-width: 16px; padding: 0 5px; background: #2a3f55; color: #fff; font: 11.5px Consolas, monospace; text-align: center; border-radius: 2px; }
+.pc-tour-keys { color: #8f98a0; font-size: 12.5px; }
+.pc-tour-extra { margin: 2px 0 8px; padding: 6px 12px; background: #2a475e; color: #fff; border: 0; border-radius: 2px; font: inherit; cursor: pointer; }
+.pc-tour-extra:hover { background: #3d6c8d; }
+.pc-tour-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.pc-tour-n { color: #8f98a0; font-size: 12px; margin-right: auto; }
+.pc-tour-skip { background: none; border: 0; color: #8f98a0; font: inherit; font-size: 12.5px; cursor: pointer; padding: 4px; }
+.pc-tour-skip:hover { color: #fff; text-decoration: underline; }
+.pc-tour-btn { padding: 6px 16px; background: #1a9fff; color: #fff; border: 0; border-radius: 2px; font: inherit; font-weight: 600; cursor: pointer; }
+.pc-tour-btn:hover, .pc-tour-btn:focus-visible { background: #47b2ff; outline: none; }
+.pc-tour-btn.ghost { background: #2a3f55; font-weight: 400; }
+.pc-tour-btn.ghost:hover { background: #3d5a78; }

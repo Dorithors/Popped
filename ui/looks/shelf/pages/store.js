@@ -1,63 +1,149 @@
 /* Shelf: the store. Buying and wishlisting open in Steam. */
-import { av, DECK_ICON, DECK_PLAY, diffTag, I, pctBar, revClass } from "../shared.js";
+import { achOnly, setAchOnly, learnCurrency, kindName, listHref, parseQ, pList, pCharts, chartRows, pQueue, rememberViewed, viewed, clearViewed } from "./storelists.js";
+import { av, dangerTag, DECK_ICON, DECK_PLAY, diffTag, I, pctBar, revClass } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 let mediaStop = null;
 /* Stops a trailer when leaving the page. */
 export function stopMedia() { mediaStop?.(); mediaStop = null; }
 
-const STEAM_STORE = id => `steam://store/${id}`;
-const browseHref = (kind, v) => `#/store/browse/${kind}/${encodeURIComponent(v)}`;
-const tagLinks = (tags, n) => (tags || []).slice(0, n).map(t => `<a class="sh-tag" href="${browseHref("tag", t)}">${esc(t)}</a>`).join("");
-const ownTags = x => `${x.owned ? `<span class="sh-own">In library</span>` : ""}${x.wished ? `<span class="sh-wish-b">On wishlist</span>` : ""}`;
-const priceBox = (x, cls = "sm") => `<div class="sh-price ${cls}">${x.discount && (x.price_orig || x.price_initial) ? `<span class="sh-disc">-${x.discount}%</span><div><s>${esc(x.price_orig || x.price_initial)}</s><b>${esc(x.price)}</b></div>`
+export const STEAM_STORE = id => `steam://store/${id}`;
+const browseHref = (kind, v) => listHref("all", kind === "tag" ? { tags: [v] } : { [kind]: v });
+export const tagLinks = (tags, n) => (tags || []).slice(0, n).map(t => `<a class="sh-tag" href="${browseHref("tag", t)}">${esc(t)}</a>`).join("");
+export const ownTags = x => `${x.owned ? `<span class="sh-own">In library</span>` : ""}${x.wished ? `<span class="sh-wish-b">On wishlist</span>` : ""}`;
+export const priceBox = (x, cls = "sm") => `<div class="sh-price ${cls}">${x.discount && (x.price_orig || x.price_initial) ? `<span class="sh-disc">-${x.discount}%</span><div><s>${esc(x.price_orig || x.price_initial)}</s><b>${esc(x.price)}</b></div>`
   : x.price ? `<div><b>${esc(x.price)}</b></div>` : ""}</div>`;
-const deckBadge = x => x.deck === "verified" ? `<span class="sh-deckb v" title="Steam Deck Verified">${DECK_ICON}Verified</span>`
+export const deckBadge = x => x.deck === "verified" ? `<span class="sh-deckb v" title="Steam Deck Verified">${DECK_ICON}Verified</span>`
   : x.deck === "playable" ? `<span class="sh-deckb p" title="Steam Deck Playable">${DECK_PLAY}Playable</span>` : "";
-function revSpan(r) { return r ? `<span class="sh-rel-rev ${revClass(r)}">${esc(r.label)}${r.score ? ` <em>(${P.nf.format(r.count)})</em>` : ""}</span>` : ""; }
-function storeRow(x, extra = "") {
+export function revSpan(r) { return r ? `<span class="sh-rel-rev ${revClass(r)}">${esc(r.label)}${r.score ? ` <em>(${P.nf.format(r.count)})</em>` : ""}</span>` : ""; }
+/* Steam Hunters numbers on store rows: rows draw at once, the numbers follow in one batch. */
+const shKnown = new Map(), shWant = new Set();
+let shTimer = 0;
+const shText = v => v ? `${v.n ? `<span title="Achievements">${I.trophy}${v.n}</span>` : ""}${v.median_h != null ? `<span title="Median time to 100% (Steam Hunters)">~${P.fmtH(v.median_h)} to 100%</span>` : ""}${v.unob ? `<span class="sh-danger" title="${P.plural(v.unob, "achievement")} can't be unlocked any more (Steam Hunters)">${I.danger}</span>` : ""}` : "";
+function shPaint(id) {
+  document.querySelectorAll(`[data-shrow="${id}"]`).forEach(el => { el.innerHTML = shText(shKnown.get(id)); });
+}
+function shAsk(id) {
+  if (S.settings.steamhunters === false || P.IS_WEB) return;
+  if (shKnown.has(id)) { setTimeout(() => shPaint(id)); return; }
+  shWant.add(id);
+  clearTimeout(shTimer);
+  shTimer = setTimeout(async () => {
+    const ids = [...shWant]; shWant.clear();
+    const got = await P.api.store_sh(ids).catch(() => ({}));
+    ids.forEach(id => { shKnown.set(id, got[id] || null); shPaint(id); });
+  }, 60);
+}
+export function storeRow(x, extra = "", sh = !extra) {
+  if (sh) shAsk(x.appid);
   return `<a class="sh-rel sh-srow2" href="#/app/${x.appid}" title="${esc(x.name)}">
     <div class="sh-rel-img">${P.img(x, "header", { alt: x.name, fallback: "built" })}</div>
-    <div class="sh-rel-t"><b>${esc(x.name)}${x.has_ach ? `<i class="sh-rel-ach" title="Has Steam achievements">${I.trophy}</i>` : ""}${ownTags(x)}</b>
-      <span class="sh-rel-tags">${(x.tags || []).slice(0, 3).map(esc).join(" · ")}</span>${extra || revSpan(x.reviews)}</div>
+    <div class="sh-rel-t"><b><span class="sh-rel-n">${esc(x.name)}</span>${x.has_ach ? `<i class="sh-rel-ach" title="Has Steam achievements">${I.trophy}</i>` : ""}${ownTags(x)}</b>
+      <span class="sh-rel-tags">${(x.tags || []).slice(0, 3).map(esc).join(" · ")}</span>${sh ? `<span class="sh-rowsh" data-shrow="${x.appid}">${shText(shKnown.get(x.appid))}</span>` : ""}${extra || revSpan(x.reviews)}</div>
     <div class="sh-rel-deck">${deckBadge(x)}</div>${priceBox(x)}</a>`;
 }
-let storeTab = "top", featI = 0, featTimer = null;
-/* Special offers only fill whole rows. */
+let storeTab = "top", huntTab = "most", featI = 0, featTimer = null;
+/* Tile grids only fill whole rows. */
 function fullRows() {
-  const el = $("#shSpec"); if (!el) return;
-  const items = [...el.children]; items.forEach(x => x.hidden = false);
-  const cols = getComputedStyle(el).gridTemplateColumns.split(" ").filter(Boolean).length || 1;
-  const keep = Math.max(cols, items.length - items.length % cols);
-  items.forEach((x, i) => x.hidden = i >= keep);
+  $$(".sh-specials").forEach(el => {
+    const items = [...el.children]; items.forEach(x => x.hidden = false);
+    const cols = getComputedStyle(el).gridTemplateColumns.split(" ").filter(Boolean).length || 1;
+    const keep = Math.min(Math.max(cols, items.length - items.length % cols), cols * (+el.dataset.rows || 99));
+    items.forEach((x, i) => x.hidden = i >= keep);
+  });
 }
 addEventListener("resize", P.debounce(fullRows, 150));
+const TABS = [["top", "Top sellers"], ["new", "New & trending"], ["upcoming", "Popular upcoming"], ["free", "Free to play"], ["under5", ""], ["under10", ""]];
+const CATS = [["free", "Free to play"], ["earlyaccess", "Early Access"], ["demos", "Demos"], ["deck", "Steam Deck verified"],
+  ...["Action", "Adventure", "RPG", "Strategy", "Simulation", "Puzzle", "Roguelike", "Horror", "Survival", "Open World", "Platformer", "Racing", "Sports", "Co-op"].map(t => ["all", t, t])];
+const tile = (x, extra = "") => `<a class="sh-spec" href="#/app/${x.appid}" title="${esc(x.name)}">
+      <div class="sh-spec-img">${P.img(x, "header", { alt: x.name, fallback: "built" })}</div>
+      <div class="sh-spec-t"><b>${esc(x.name)}</b>${ownTags(x)}</div>${extra}${priceBox(x)}</a>`;
 export async function pStore(main, arg) {
   clearInterval(featTimer);
   if (P.IS_WEB) { main.innerHTML = `<div class="sh-page sh-store">${P.webNote("The Steam store")}</div>`; return; }
-  if ((arg || "").startsWith("search/")) return pStoreSearch(main, arg.slice(7));
-  if ((arg || "").startsWith("browse/")) { const [, kind, ...v] = arg.split("/"); return pStoreBrowse(main, kind, v.join("/")); }
+  arg = arg || "";
+  if (arg.startsWith("search/")) return pList(main, "all", { term: arg.slice(7) });
+  if (arg.startsWith("browse/")) {   // Older links: games by a developer, publisher or tag.
+    const [, kind, ...v] = arg.split("/"), val = v.join("/");
+    return pList(main, "all", kind === "dev" ? { dev: val } : kind === "pub" ? { pub: val } : { tags: [val] });
+  }
+  if (arg.startsWith("list/")) { const [, kind, ...rest] = arg.split("/"); return pList(main, kind, parseQ(rest.join("/"))); }
+  if (arg === "charts") return pCharts(main);
+  if (arg === "queue") return pQueue(main);
+  const ach = achOnly(), seen = viewed();
   main.innerHTML = `<div class="sh-page sh-store">${storeSearchBar()}
+    <div class="sh-chips sh-store-opts"><button id="shAchOnly" class="${ach ? "on" : ""}" title="Store lists show only games with Steam achievements">${I.trophy}Only games with achievements</button></div>
     <section class="sh-feat" id="shFeat"><div class="sh-dim small">Loading the store…</div></section>
-    <section class="sh-sec"><header><h2>Special offers</h2></header><div class="sh-specials" id="shSpec"></div></section>
-    <section class="sh-sec"><header><div class="sh-tabs2">${[["top", "Top sellers"], ["new", "New & trending"]].map(([k, l]) => `<button data-st2="${k}" class="${storeTab === k ? "on" : ""}">${l}</button>`).join("")}</div></header>
-      <div id="shStoreList"></div></section>
+    <section class="sh-sec" id="shForYou" hidden><header><h2>Recommended for you</h2><a class="sh-link" href="#/store/queue">Discovery queue ${I.right}</a></header>
+      <div class="sh-dim small sh-fy-why" id="shFyWhy"></div><div class="sh-specials" id="shFy" data-rows="2"></div></section>
+    <section class="sh-sec"><header><h2>Special offers</h2><a class="sh-link" href="${listHref("specials")}">See more</a></header><div class="sh-specials" id="shSpec"><div class="sh-dim small">Loading…</div></div></section>
+    ${S.settings.steamhunters !== false ? `<section class="sh-sec" id="shHuntSec"><header><h2>Popular with achievement hunters</h2>
+      <div class="sh-tabs2">${[["most", "Most hunted"], ["easy", "Easiest 100%"], ["fast", "Fastest 100%"]].map(([k, l]) => `<button data-ht="${k}" class="${huntTab === k ? "on" : ""}">${l}</button>`).join("")}</div>
+      <a class="sh-link" href="https://steamhunters.com/">Data: Steam Hunters ${I.ext}</a></header>
+      <div id="shHunt" class="sh-dim small">Ranking today's Steam charts by achievement hunters…</div></section>` : ""}
+    <section class="sh-sec"><header><h2>Browse by category</h2></header><div class="sh-cats">${CATS.map(([k, l, tag]) => `<a class="sh-cat" href="${listHref(k, tag ? { tags: [tag] } : {})}">${esc(l)}</a>`).join("")}</div></section>
+    <section class="sh-sec"><header><div class="sh-tabs2" id="shSTabs"></div><a class="sh-link" id="shTabMore" href="#">See more</a></header>
+      <div id="shStoreList"><div class="sh-dim small">Loading…</div></div></section>
+    <section class="sh-sec"><header><h2>Most played right now</h2><a class="sh-link" href="#/store/charts">See the top 100</a></header><div id="shChartTop" class="sh-dim small">Loading…</div></section>
+    ${seen.length ? `<section class="sh-sec" id="shSeen"><header><h2>Recently viewed</h2><button class="sh-link" id="shSeenClear">Clear</button></header>
+      <div class="sh-specials sm">${seen.map(x => `<a class="sh-spec" href="#/app/${x.appid}" title="${esc(x.name)}"><div class="sh-spec-img">${P.img(x, "header", { alt: x.name, fallback: "built" })}</div>
+        <div class="sh-spec-t"><b>${esc(x.name)}</b></div></a>`).join("")}</div></section>` : ""}
     <div class="sh-dim small sh-store-note">Buying and wishlisting opens in Steam. Popped never handles payments or passwords.</div></div>`;
   wireStoreSearch(main);
-  const f = await P.data.storeFront();
-  if (P.route.name !== "store") return;
-  if (f.error && !f.featured) { $("#shFeat").innerHTML = `<div class="sh-empty">${esc(f.error)}</div>`; return; }
-  drawFeat(f.featured || []);
-  $("#shSpec").innerHTML = (f.specials || []).slice(0, 12).map(x => `<a class="sh-spec" href="#/app/${x.appid}" title="${esc(x.name)}">
-      <div class="sh-spec-img">${P.img(x, "header", { alt: x.name, fallback: "built" })}</div>
-      <div class="sh-spec-t"><b>${esc(x.name)}</b>${ownTags(x)}</div>${priceBox(x)}</a>`).join("") || `<div class="sh-dim small">No special offers right now.</div>`;
-  fullRows();
-  const drawList = () => {
-    $$("[data-st2]").forEach(b => b.classList.toggle("on", b.dataset.st2 === storeTab));
-    $("#shStoreList").innerHTML = (f[storeTab] || []).map(x => storeRow(x)).join("") || `<div class="sh-dim small">Nothing here.</div>`;
-  };
-  $$("[data-st2]").forEach(b => b.onclick = () => { storeTab = b.dataset.st2; drawList(); });
-  drawList();
+  $("#shAchOnly").onclick = () => { setAchOnly(!ach); pStore(main, ""); };
+  if ($("#shSeenClear")) $("#shSeenClear").onclick = () => { clearViewed(); $("#shSeen").remove(); };
+  const here = () => P.route.name === "store" && !P.route.arg && document.contains(main.querySelector(".sh-store"));
+  // Everything loads at the same time; each part draws when it's ready.
+  P.data.storeFront().then(f => {
+    if (!here()) return;
+    if (f.error && !f.featured) { $("#shFeat").innerHTML = `<div class="sh-empty">${esc(f.error)}</div>`; return; }
+    drawFeat(f.featured || []);
+  });
+  const specials = P.api.store_list({ kind: "specials", ach }, 0).catch(e => ({ items: [], error: String(e) }));
+  specials.then(r => {
+    if (!here()) return;
+    learnCurrency(r.items); drawTabs();
+    $("#shSpec").innerHTML = r.items.slice(0, 12).map(x => tile(x)).join("") || `<div class="sh-dim small">${esc(r.error || "No special offers right now.")}</div>`;
+    fullRows();
+  });
+  P.api.store_for_you(ach).then(r => {
+    if (!here() || !r.items?.length) return;
+    $("#shForYou").hidden = false;
+    $("#shFyWhy").textContent = `Popular games in what you play most: ${r.tags.join(", ")}.`;
+    $("#shFy").innerHTML = r.items.map(x => tile(x, x.why?.length ? `<div class="sh-spec-why">${esc(x.why.join(" · "))}</div>` : "")).join("");
+    fullRows();
+  }).catch(() => {});
+  P.api.store_charts().then(r => {
+    if (!here()) return;
+    $("#shChartTop").className = "";
+    $("#shChartTop").innerHTML = chartRows((r.played || []).slice(0, 10)) || `<div class="sh-dim small">${esc(r.error || "Steam Charts didn't answer.")}</div>`;
+  }).catch(() => {});
+  if ($("#shHuntSec")) P.data.storeHunt().then(h => {
+    if (!here()) return;
+    const draw = () => {
+      $$("[data-ht]").forEach(b => b.classList.toggle("on", b.dataset.ht === huntTab));
+      $("#shHunt").className = "";
+      $("#shHunt").innerHTML = (h[huntTab] || []).slice(0, 10).map((x, i) => storeRow(x, `<span class="sh-hunt-n"><em>${i + 1}</em>
+          ${P.nf.format(x.sh.hunters)} hunters · ${x.sh.perfect_rate ?? "–"}% perfect it · ${x.sh.median_h != null ? `~${P.fmtH(x.sh.median_h)} to 100%` : "no median yet"} · ${x.sh.ach_count} achievements</span>`)).join("")
+        || `<div class="sh-dim small">${esc(h.error || "Nothing to show.")}</div>`;
+    };
+    $$("[data-ht]").forEach(b => b.onclick = () => { huntTab = b.dataset.ht; draw(); });
+    draw();
+  }).catch(() => { if (here()) $("#shHunt").textContent = "Steam Hunters didn't answer."; });
+  let tabTok = 0;
+  function drawTabs() {
+    $("#shSTabs").innerHTML = TABS.map(([k, l]) => `<button data-st2="${k}" class="${storeTab === k ? "on" : ""}">${esc(l || kindName(k))}</button>`).join("");
+    $$("[data-st2]").forEach(b => b.onclick = () => { storeTab = b.dataset.st2; drawTabs(); });
+    $("#shTabMore").href = listHref(storeTab);
+    const tok = ++tabTok, el = $("#shStoreList");
+    el.style.minHeight = el.offsetHeight + "px";   // No jump while the next tab loads.
+    P.api.store_list({ kind: storeTab, ach }, 0).catch(e => ({ items: [], error: String(e) })).then(r => {
+      if (tok !== tabTok || !here()) return;
+      el.innerHTML = r.items.slice(0, 10).map(x => storeRow(x)).join("") || `<div class="sh-dim small">${esc(r.error || "Nothing here.")}</div>`;
+      el.style.minHeight = "";
+    });
+  }
 }
 function drawFeat(list) {
   const el = $("#shFeat");
@@ -79,11 +165,11 @@ function drawFeat(list) {
   clearInterval(featTimer);
   featTimer = setInterval(() => { if (P.route.name === "store" && !el.matches(":hover")) go(featI + 1); else if (P.route.name !== "store") clearInterval(featTimer); }, 8000);
 }
-function storeSearchBar(q = "") {
+export function storeSearchBar(q = "") {
   return `<div class="sh-ssearch"><label>${I.search}<input id="shSQ" placeholder="Search the Steam store" value="${esc(q)}" autocomplete="off" spellcheck="false"></label>
     <div class="sh-ssug" id="shSSug" hidden></div></div>`;
 }
-function wireStoreSearch(main) {
+export function wireStoreSearch(main) {
   const inp = $("#shSQ", main), sug = $("#shSSug", main);
   const run = P.debounce(async () => {
     const q = inp.value.trim();
@@ -101,30 +187,6 @@ function wireStoreSearch(main) {
   if (!storeSugWired) { storeSugWired = true; document.addEventListener("mousedown", e => { if (storeSug && !e.target.closest(".sh-ssearch")) storeSug.hidden = true; }); }
 }
 let storeSug = null, storeSugWired = false;
-async function pStoreSearch(main, q) {
-  main.innerHTML = `<div class="sh-page sh-store">${storeSearchBar(q)}<section class="sh-sec"><header><h2>Results for “${esc(q)}”</h2>
-    <a class="sh-link" href="#/store">Back to the store</a></header><div id="shSRes" class="sh-dim small">Searching…</div></section></div>`;
-  wireStoreSearch(main);
-  const r = await P.data.storeSearch(q).catch(e => ({ items: [], error: String(e) }));
-  if (P.route.name !== "store" || !$("#shSRes")) return;   // Left the page.
-  $("#shSRes").className = "";
-  $("#shSRes").innerHTML = (r.items || []).map(x => `<a class="sh-rel sh-srow2" href="#/app/${x.appid}"><div class="sh-rel-img sm"><img src="${esc(x.tiny)}" alt=""></div>
-      <div class="sh-rel-t"><b>${esc(x.name)}${ownTags(x)}</b></div>${priceBox(x)}</a>`).join("") || `<div class="sh-empty">No games found.</div>`;
-}
-
-/* Games by a developer, publisher or tag. */
-async function pStoreBrowse(main, kind, value) {
-  const title = { dev: `Games by ${esc(value)}`, pub: `Published by ${esc(value)}`, tag: `Top games tagged ${esc(value)}` }[kind] || esc(value);
-  main.innerHTML = `<div class="sh-page sh-store">${storeSearchBar()}<section class="sh-sec"><header><h2>${title} <span class="sh-count" id="shBCnt"></span></h2>
-    <a class="sh-link" href="#/store">Back to the store</a></header><div id="shBRes" class="sh-dim small">Loading…</div></section></div>`;
-  wireStoreSearch(main);
-  const r = await P.api.store_browse(kind, value);
-  if (P.route.name !== "store") return;
-  $("#shBCnt").textContent = r.total ? `(${P.nf.format(r.total)})` : "";
-  $("#shBRes").className = "";
-  $("#shBRes").innerHTML = (r.items || []).map(x => storeRow(x)).join("") || `<div class="sh-empty">${esc(r.error || "No games found.")}</div>`;
-}
-
 /* Most helpful reviews. */
 async function drawReviews(appid) {
   const r = await P.data.storeReviews(appid);
@@ -160,6 +222,7 @@ export async function pApp(main, arg) {
   if (P.route.name !== "app" || +P.route.arg !== appid) return;
   if (!a.appid) { main.innerHTML = `<div class="sh-page"><div class="sh-empty">${esc(a.error || "Something went wrong when loading this game.")}</div><a class="sh-link" href="#/store">Back to the store</a></div>`; return; }
   mediaI = 0;
+  rememberViewed(a);
   const media = [...a.movies.map(m => ({ kind: "movie", thumb: m.thumb, full: m.thumb, name: m.name, dash: m.dash })), ...a.screenshots.map(s => ({ kind: "shot", thumb: s.thumb, full: s.full }))];
   main.innerHTML = `<div class="sh-app">${a.background ? `<div class="sh-app-bg" style="background-image:url('${esc(a.background)}')"></div>` : ""}
    <div class="sh-page">
@@ -199,10 +262,11 @@ export async function pApp(main, arg) {
       <section class="sh-panel sh-hunt"><header><h3>Achievement hunting</h3></header>
         ${a.ach_total ? `<div class="sh-hunt-big"><div><label>Achievements</label><b>${a.ach_total}</b></div>
             <div><label>Difficulty</label>${diffTag(a)}</div><div><label>Rarest</label><b>${a.rarest_pct ?? "–"}%</b></div></div>
-          <div class="sh-dim small">Difficulty from the rarest achievement: ${a.rarest_pct ?? "–"}% of players have it. Half of the achievements are owned by at least ${a.median_pct ?? "–"}% of players.</div>
+          <div class="sh-dim small">The rarest achievement is unlocked by ${a.rarest_pct ?? "–"}% of players. Difficulty leaves out the rarest 5% and counts only players who started the game. Half of the achievements are unlocked by at least ${a.median_pct ?? "–"}% of players.</div>
           ${a.ach_highlight.length ? `<div class="sh-ach-strip">${a.ach_highlight.map(h => `<i title="${esc(h.name)}" style="background-image:url('${esc(P.cached(h.icon))}')"></i>`).join("")}</div>` : ""}`
           : `<div class="sh-dim small">This game has no Steam achievements.</div>`}
-        <h4>Time to 100%</h4><div class="sh-dim small">${a.own_h != null ? `Your own time: <b>${P.fmtH(a.own_h)}</b>. ` : ""}<a class="sh-link" href="${esc(P.hltbUrl(a.name))}">Look it up on HowLongToBeat ${I.ext}</a></div>
+        <div id="shAppSh"></div>
+        <h4>Time to 100%</h4><div class="sh-dim small">${a.own_h != null ? `Your own time: <b>${P.fmtH(a.own_h)}</b>. ` : ""}<span id="shAppMed"></span><a class="sh-link" href="${esc(P.hltbUrl(a.name))}">HowLongToBeat ${I.ext}</a></div>
         <h4>Steam Deck</h4><div>${deckBadge(a) || `<span class="sh-dim small">${a.deck === "unsupported" ? "Unsupported" : "Not tested yet"}</span>`}</div>
       </section>
       ${S.settings.friends?.enabled !== false ? `<section class="sh-panel sh-appfr" id="shAppFr" hidden></section>` : ""}</div></div>
@@ -260,9 +324,11 @@ let appAchAll = false;
 async function drawAppExtras(a) {
   const x = await P.data.storeExtras(a.appid).catch(() => null);
   if (P.route.name !== "app" || +P.route.arg !== a.appid || !x) return;
+  drawAppSh(a, x.sh);
   // Editions and DLC.
   const ed = $("#shEdSec");
-  const note = "";
+  const note = { paid: `<div class="sh-dlcnote paid">${I.trophy}<div><b>The 100% needs paid DLC.</b><span>${x.sh_base_completed != null ? `${P.nf.format(x.sh_base_completed)} hunters finished the base game, ${P.nf.format(x.sh_completed)} finished everything (Steam Hunters). ` : ""}Steam doesn't say which DLC adds which achievements.</span></div></div>`,
+    free: `<div class="sh-dlcnote">${I.trophy}<div><b>Some achievements come from free updates or DLC.</b><span>You don't need to buy anything for the 100% (Steam Hunters).</span></div></div>` }[x.dlc_note] || "";
   if ((x.editions || []).length > 1 || (x.dlc || []).length || note) {
     ed.hidden = false;
     ed.innerHTML = `<header><h2>${(x.dlc || []).length ? "Editions & DLC" : "Editions"}</h2></header>${note}
@@ -278,7 +344,8 @@ async function drawAppExtras(a) {
     const hideSp = S.settings.hide_spoilers !== false;
     const row = h => `<div class="sh-ach sh-sach ${h.hidden && hideSp ? "spoiler" : ""}">
       <div class="sh-ach-ico" ${h.icon ? `style="background-image:url('${esc(P.cached(h.icon))}')"` : ""}>${h.icon ? "" : I.trophy}</div>
-      <div class="sh-ach-t">${h.hidden && hideSp ? `<em class="sh-spoil-l">Hidden achievement · hover to reveal</em>` : ""}<b>${esc(h.name)}</b><span>${esc(h.desc || (h.hidden ? "Hidden achievement" : ""))}</span></div>
+      <div class="sh-ach-t">${h.hidden && hideSp ? `<em class="sh-spoil-l">Hidden achievement · hover to reveal</em>` : ""}<b>${esc(h.name)}</b><span>${esc(h.desc || (h.hidden ? "Hidden achievement" : ""))}</span>
+        ${h.unobtainable ? `<div class="sh-ach-f"><span class="sh-flag warn" title="Steam Hunters lists it as unobtainable">${I.danger}Can't be unlocked any more</span></div>` : ""}</div>
       <div class="sh-ach-p"><b>${h.pct == null ? "–" : h.pct + "%"}</b><span>${P.rarity(h.pct)}</span>${pctBar(h.pct, h.pct == null ? "" : h.pct < 1 ? "r4" : h.pct < 5 ? "r3" : h.pct < 20 ? "r2" : "r1")}</div></div>`;
     const draw = () => {
       const shown = appAchAll ? list : list.slice(0, 12);
@@ -295,8 +362,19 @@ async function drawAppExtras(a) {
   if ((x.similar || []).length) {
     sim.hidden = false;
     sim.innerHTML = `<header><h2>More like this</h2><span class="sh-dim small">Recommended by Steam</span></header>
-      <div class="sh-simgrid">${x.similar.map(g => storeRow(g, `<span class="sh-sim-h">${g.rarest_pct != null ? `${diffTag(g)}<em>rarest ${g.rarest_pct}%</em>` : `<em>No achievements</em>`}</span>`)).join("")}</div>`;
+      <div class="sh-simgrid">${x.similar.map(g => storeRow(g, `<span class="sh-sim-h">${g.rarest_pct != null ? `${diffTag(g)}<em>rarest ${g.rarest_pct}%</em>` : `<em>No achievements</em>`}${g.sh?.median_h != null ? `<em>~${P.fmtH(g.sh.median_h)} to 100%</em>` : ""}</span>`)).join("")}</div>`;
   }
+}
+/* Store page: Steam Hunters numbers, drawn once the extras arrive. */
+function drawAppSh(a, sh) {
+  const box = $("#shAppSh"); if (!box || !sh) return;
+  box.innerHTML = `${sh.unobtainable ? `<div class="sh-unob">${I.danger}<div><b>${P.plural(sh.unobtainable, "achievement")} can't be unlocked any more</b><span>So a real 100% isn't possible. They're marked in the list below.</span></div></div>` : ""}
+    <h4>Steam Hunters</h4><div class="sh-hunt-big"><div><label>Hunters</label><b>${P.nf.format(sh.hunters)}</b></div>
+      <div><label>Perfected</label><b>${sh.perfect_rate ?? "–"}%</b></div><div><label>Median 100%</label><b>${sh.median_h != null ? P.fmtH(sh.median_h) : "–"}</b></div></div>
+    <a class="sh-link" href="https://steamhunters.com/apps/${a.appid}">Data: Steam Hunters ${I.ext}</a>`;
+  if (sh.median_h != null) $("#shAppMed").textContent = `Median of the players who perfected it: ${P.fmtH(sh.median_h)} (Steam Hunters). `;
+  const diff = $(".sh-hunt .sh-diff");
+  if (diff && sh.unobtainable && !diff.nextElementSibling?.classList.contains("sh-danger")) diff.insertAdjacentHTML("afterend", dangerTag({ sh }));
 }
 /* Friends who own the game. */
 async function drawAppFriends(a) {

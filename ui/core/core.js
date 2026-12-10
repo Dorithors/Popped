@@ -86,17 +86,18 @@ P.presence = f => !f ? "" : f.state === "ingame" ? `In-game${f.game?.name ? ": "
   ? (f.lastlogoff ? `Last online ${P.ago(f.lastlogoff)}` : "Offline") : f.state === "busy" ? "Busy" : f.state === "away" ? "Away" : "Online";
 
 /* Labels. */
-P.DIFF = { easy: "Easy", moderate: "Moderate", hard: "Hard", brutal: "Brutal", unknown: "Unknown", done: "Perfect" };
+P.DIFF = { easy: "Easy", moderate: "Moderate", hard: "Hard", brutal: "Brutal", unknown: "Unknown", done: "Perfect", maxed: "Maxed out" };
+/* Difficulty: nearly all achievements left (the rarest 5% aside), counted among players who started the game. */
 P.diffHint = d => {
-  const t = P.state.settings.diff || { easy: 20, moderate: 5, hard: 1 };
-  return { easy: `The hardest achievement left is unlocked by ${t.easy}%+ of players`, moderate: `The hardest achievement left is unlocked by ${t.moderate}–${t.easy}% of players`,
-    hard: `The hardest achievement left is unlocked by ${t.hard}–${t.moderate}% of players`, brutal: `The hardest achievement left is unlocked by under ${t.hard}% of players`,
-    unknown: "No unlock data from Steam", done: "All achievements unlocked" }[d] || "";
+  const t = P.state.settings.diff || { easy: 10, moderate: 3, hard: 1 }, of = "of the players who started";
+  return { easy: `Nearly everything left is unlocked by ${t.easy}%+ ${of}`, moderate: `Nearly everything left is unlocked by ${t.moderate}–${t.easy}% ${of}`,
+    hard: `Nearly everything left is unlocked by ${t.hard}–${t.moderate}% ${of}`, brutal: `Some of what's left is unlocked by under ${t.hard}% ${of}`,
+    unknown: "No unlock data from Steam", done: "All achievements unlocked", maxed: "Everything that can still be unlocked is unlocked. The rest can't be any more." }[d] || "";
 };
 P.autoPlan = g => {
   const rank = a => (a.flags || []).includes("missable") ? 0 : (a.flags || []).includes("grind") ? 3 : (a.flags || []).includes("online") ? 2 : 1;
   return g.achievements.filter(a => !a.skip).sort((a, b) => rank(a) - rank(b) || (b.pct ?? -1) - (a.pct ?? -1)).map(a => a.api);
-};   // a.skip: online, set or archived.
+};   // a.skip: online, set, archived or unobtainable.
 /* A set's name without the game's name. */
 P.setName = (name, game) => {
   const clean = x => String(x || "").replace(/[®™]/g, "").trim();
@@ -104,7 +105,7 @@ P.setName = (name, game) => {
   if (gn && n.toLowerCase().startsWith(gn.toLowerCase()) && n.length > gn.length + 2) n = n.slice(gn.length).replace(/^[\s:–-]+/, "");
   return n || "Base game";
 };
-P.SKIP_WHY = { online: "Online, skipped", set: "In a set you skipped", archived: "Removed by the developer" };
+P.SKIP_WHY = { online: "Online, skipped", set: "In a set you skipped", archived: "Removed by the developer", unobtainable: "Can't be unlocked any more" };
 /* The game's plan order: the saved one plus any new achievements. */
 P.planOrder = g => {
   const auto = P.autoPlan(g), saved = (g.plan || []).filter(a => auto.includes(a));
@@ -114,7 +115,7 @@ P.planOrder = g => {
 /* Rarity words for a global unlock %. */
 P.rarity = pct => {
   if (pct == null) return "Unknown rarity";
-  const t = S.settings.diff || { easy: 20, moderate: 5, hard: 1 };
+  const t = S.settings.diff || { easy: 10, moderate: 3, hard: 1 };
   return pct >= t.easy ? "Common" : pct >= t.moderate ? "Uncommon" : pct >= t.hard ? "Rare" : "Ultra rare";
 };
 P.FLAGS = { missable: "Missable", online: "Online", grind: "Grind", difficulty: "Skill", seasonal: "Seasonal" };
@@ -289,6 +290,8 @@ P.data = {
   homeFeed: force => api.home_feed(!!force),
   newsGroups: () => api.news_groups(),
   storeFront: force => api.store_front(!!force),
+  storeHunt: force => remember("shunt", 30 * MIN, () => api.store_hunt(!!force)),
+  shUser: sid => remember(`shu:${sid || "me"}`, 30 * MIN, () => api.steamhunters_user(sid || null)),
   storeSearch: q => api.store_search(q),
   storeApp: (appid, force) => {
     if (force) memo.delete(`app:${appid}`);
@@ -329,6 +332,7 @@ document.addEventListener("mouseover", e => {
 });
 
 /* Game status groups. */
+P.finished = g => !!(g.done || g.maxed);
 P.status = g => g.done ? "perfect" : g.tracked ? "tracking" : g.unlocked ? "progress" : "new";
 P.GROUPS = [["tracking", "Tracking"], ["progress", "In progress"], ["new", "Not started"], ["perfect", "Perfect"]];
 
@@ -337,11 +341,11 @@ P.GROUPS = [["tracking", "Tracking"], ["progress", "In progress"], ["new", "Not 
  * =================================================================== */
 P.hltbUrl = name => `https://howlongtobeat.com/?q=${encodeURIComponent(name || "")}`;
 P.SORTS = {
-  left: ["Hours left to 100%", (a, b) => (a.done - b.done) || ((a.est_left_h ?? 1e9) - (b.est_left_h ?? 1e9)) || (a.left - b.left)],
-  easiest: ["Easiest remaining", (a, b) => (a.done - b.done) || ((b.rarest_pct ?? -1) - (a.rarest_pct ?? -1))],
+  left: ["Hours left to 100%", (a, b) => (P.finished(a) - P.finished(b)) || ((a.est_left_h ?? 1e9) - (b.est_left_h ?? 1e9)) || (a.left - b.left)],
+  easiest: ["Easiest remaining", (a, b) => (P.finished(a) - P.finished(b)) || ((b.diff_pct ?? -1) - (a.diff_pct ?? -1))],
   pct: ["% complete", (a, b) => b.pct - a.pct || a.left - b.left],
-  remaining: ["Achievements left", (a, b) => (a.done - b.done) || a.left - b.left],
-  c100: ["Time to 100%", (a, b) => (a.c100_h ?? 1e9) - (b.c100_h ?? 1e9)],
+  remaining: ["Achievements left", (a, b) => (P.finished(a) - P.finished(b)) || a.left - b.left],
+  c100: ["Time to 100%", (a, b) => (P.finished(a) - P.finished(b)) || (a.c100_h ?? 1e9) - (b.c100_h ?? 1e9)],
   played: ["Hours played", (a, b) => b.playtime_h - a.playtime_h],
   recent: ["Last played", (a, b) => (b.last_played || 0) - (a.last_played || 0)],
   name: ["Alphabetical", (a, b) => a.name.localeCompare(b.name)],
@@ -354,7 +358,7 @@ P.PLAY_BUCKETS = [["unplayed", "Never played", g => g.playtime_h === 0], ["lt2",
   ["2to10", "2–10 hours", g => g.playtime_h >= 2 && g.playtime_h < 10], ["10to50", "10–50 hours", g => g.playtime_h >= 10 && g.playtime_h < 50],
   ["50p", "50+ hours", g => g.playtime_h >= 50]];
 P.freshFilters = () => ({ q: "", status: new Set(), diff: new Set(), time: new Set(), genres: new Set(), play: new Set(), ctrl: new Set(),
-  deck: new Set(), inst: new Set(), coll: new Set(), noOnline: false, sort: S.settings.default_sort || "left" });
+  deck: new Set(), inst: new Set(), coll: new Set(), can: new Set(), noOnline: false, sort: S.settings.default_sort || "left" });
 P.filterGames = (games, F) => {
   const q = (F.q || "").trim().toLowerCase();
   const tb = Object.fromEntries(P.TIME_BUCKETS.map(([k, , fn]) => [k, fn]));
@@ -369,11 +373,12 @@ P.filterGames = (games, F) => {
     (!F.deck.size || F.deck.has(g.deck)) &&
     (!F.inst?.size || F.inst.has(g.installed ? "yes" : "no")) &&
     (!F.coll?.size || [...F.coll].some(id => P.collSets?.[id]?.has(g.appid))) &&
+    (!F.can?.size || F.can.has(g.unobtainable_left ? "no" : "yes")) &&
     (!F.noOnline || !(g.flags_left || {}).online) &&
     (!q || g.name.toLowerCase().includes(q))
   ).sort((P.SORTS[F.sort] || P.SORTS.left)[1]);
 };
-P.filterCount = F => F.status.size + F.diff.size + F.time.size + F.genres.size + F.play.size + F.ctrl.size + F.deck.size + (F.inst?.size || 0) + (F.coll?.size || 0) + (F.noOnline ? 1 : 0);
+P.filterCount = F => F.status.size + F.diff.size + F.time.size + F.genres.size + F.play.size + F.ctrl.size + F.deck.size + (F.inst?.size || 0) + (F.coll?.size || 0) + (F.can?.size || 0) + (F.noOnline ? 1 : 0);
 P.mins = m => m == null ? "–" : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`;
 /* "12.4 GB" */
 P.bytes = n => !n ? "" : n >= 1e12 ? (n / 1e12).toFixed(2) + " TB" : n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : n >= 1e6 ? Math.round(n / 1e6) + " MB" : Math.round(n / 1e3) + " KB";
@@ -384,17 +389,17 @@ P.bytes = n => !n ? "" : n >= 1e12 ? (n / 1e12).toFixed(2) + " TB" : n >= 1e9 ? 
 const quickH = () => +S.settings.quick_hours || 5;
 P.SHELVES = {
   recent: { title: "Recent games", games: (L, H) => H.recent || [] },
-  closest: { title: "Closest to 100%", games: L => L.games.filter(g => !g.done && g.unlocked).sort((a, b) => (b.tracked - a.tracked) || b.pct - a.pct || a.left - b.left) },
-  quick: { title: "Quick wins", games: L => L.games.filter(g => !g.done && g.est_left_h != null && g.est_left_h <= quickH() && ["easy", "moderate"].includes(g.diff)).sort(P.SORTS.left[1]) },
+  closest: { title: "Closest to 100%", games: L => L.games.filter(g => !P.finished(g) && g.unlocked).sort((a, b) => (b.tracked - a.tracked) || b.pct - a.pct || a.left - b.left) },
+  quick: { title: "Quick wins", games: L => L.games.filter(g => !P.finished(g) && g.est_left_h != null && g.est_left_h <= quickH() && ["easy", "moderate"].includes(g.diff)).sort(P.SORTS.left[1]) },
   suggested: { title: "Suggested for you", games: (L, H) => H.suggestions || [] },
   tracking: { title: "Tracking", games: L => L.games.filter(g => g.tracked) },
-  easiest: { title: "Easiest remaining", games: L => L.games.filter(g => !g.done && g.rarest_pct != null).sort(P.SORTS.easiest[1]) },
+  easiest: { title: "Easiest remaining", games: L => L.games.filter(g => !P.finished(g) && g.diff_pct != null).sort(P.SORTS.easiest[1]) },
   unplayed: { title: "Never played", games: L => L.games.filter(g => g.playtime_h === 0).sort(P.SORTS.c100[1]) },
   perfect: { title: "Perfect games", games: L => L.games.filter(g => g.done).sort((a, b) => b.completed_at - a.completed_at) },
-  deck: { title: "Deck Verified", games: L => L.games.filter(g => g.deck === "verified" && !g.done).sort(P.SORTS.left[1]) },
+  deck: { title: "Deck Verified", games: L => L.games.filter(g => g.deck === "verified" && !P.finished(g)).sort(P.SORTS.left[1]) },
   collection: { title: s => s.name, games: (L, H, s) => [...L.games, ...(L.noach || [])].filter(g => P.collSets?.[s.id]?.has(g.appid))
     .sort((a, b) => (b.last_played || 0) - (a.last_played || 0)) },
-  genre: { title: s => s.genre, games: (L, H, s) => L.games.filter(g => g.genres.includes(s.genre) && !g.done).sort(P.SORTS.left[1]) },
+  genre: { title: s => s.genre, games: (L, H, s) => L.games.filter(g => g.genres.includes(s.genre) && !P.finished(g)).sort(P.SORTS.left[1]) },
 };
 P.shelfTitle = s => { const d = P.SHELVES[s.type]; return !d ? s.type : typeof d.title === "function" ? d.title(s) : d.title; };
 P.shelfGames = (s, L, H) => (P.SHELVES[s.type]?.games(L, H, s) || []);
@@ -498,6 +503,7 @@ P.setLook = async id => {
 };
 let LOOK = null;
 P.registerLook = look => { LOOK = look; };
+P.currentLook = () => LOOK;
 function loadLook(id) {
   return new Promise((res, rej) => {
     const css = document.createElement("link"); css.rel = "stylesheet"; css.href = `looks/${id}/look.css`; document.head.appendChild(css);
@@ -552,6 +558,7 @@ async function onRoute() {
     if (kept && (kind === "back" || kind === "forward") && Date.now() - kept.t < PAGE_TTL && LOOK.restore) await LOOK.restore(P.route, kept.saved);
     else await LOOK.render(P.route);
   } catch (e) { console.error(e); P.toast("Something went wrong when loading this page."); }
+  P.emit("routed", hash);   // The page is drawn (the tour waits for this).
 }
 P.nav = { back: false, forward: false };
 P.back = () => { if (P.nav.back) history.back(); };
@@ -1075,7 +1082,7 @@ document.addEventListener("click", e => { if (e.target.closest("button, a, [data
    { type: "head" } rows are subheadings. Old section ids still open (P.SETTINGS_ALIAS). */
 P.SETTINGS_ALIAS = { accounts: "account", hide: "library", pace: "difficulty", tray: "look" };
 P.settingsModel = () => {
-  const s = S.settings, n = s.notify || {}, al = s.alerts || {}, dc = s.discord || {}, cp = s.companion || {};
+  const s = S.settings, n = s.notify || {}, pace = S.pace || {}, al = s.alerts || {}, dc = s.discord || {}, cp = s.companion || {};
   const pct = v => Math.round(v * 100) + "%", x = v => "×" + (+v).toFixed(2), raw = v => (+v).toFixed(1);
   const head = label => ({ type: "head", label });
   return [
@@ -1095,6 +1102,7 @@ P.settingsModel = () => {
       ...(P.IS_APP ? [{ type: "toggle", path: "native_titlebar", label: "Use the Windows title bar", sub: "Instead of the look's own. Changes the next time Popped starts.", value: !!s.native_titlebar }] : []),
       { type: "custom", id: "appIcon", label: "App icon", sub: "Window, taskbar, tray, notifications and shortcuts. Use your own .ico or .png (square, up to 2 MB)." },
       ...(P.IS_APP ? [{ type: "custom", id: "shortcuts", label: "Shortcuts", sub: "Popped on your desktop and in the Start menu" }] : []),
+      { type: "custom", id: "tour", label: "Tour", sub: "A short walk through Popped, pointing at each part" },
       head("Starting and closing"),
       { type: "select", path: "start_page", label: "When Popped opens", value: s.start_page || "home",
         options: [["home", "Show Home"], ["last", "Show the page I was last on"]] },
@@ -1119,11 +1127,15 @@ P.settingsModel = () => {
       { type: "toggle", path: "hide_online_heavy", label: "Mostly online games", sub: "30% or more of the achievements are online or multiplayer. Guessed based on the description.", value: s.hide_online_heavy },
       { type: "custom", id: "hiddenGames", label: "Games you hid" },
     ] },
-    { id: "difficulty", group: "Hunting", title: "Difficulty & time", lead: "Difficulty is based on the rarest achievement you still need. Time to 100% is your own estimate, set on each game's page.", rows: [
-      { type: "number", path: "diff.easy", label: "Easy", sub: "Unlocked by at least this % of players", value: s.diff.easy, min: 0, max: 100, step: .5 },
+    { id: "difficulty", group: "Hunting", title: "Difficulty & time", lead: "Difficulty looks at the achievements you still need, leaving out the rarest 5%, and counts only players who started the game (Steam's numbers include everyone who owns it). The rarest ones show as \"ultra rare left\". Time to 100% is your own time if you set one on the game's page, else the median of the players who perfected it on Steam Hunters.", rows: [
+      { type: "number", path: "diff.easy", label: "Easy", sub: "Unlocked by at least this % of players who started", value: s.diff.easy, min: 0, max: 100, step: .5 },
       { type: "number", path: "diff.moderate", label: "Moderate", sub: "% of players", value: s.diff.moderate, min: 0, max: 100, step: .5 },
-      { type: "number", path: "diff.hard", label: "Hard", sub: "% of players. Anything rarer is Brutal.", value: s.diff.hard, min: 0, max: 100, step: .1 },
+      { type: "number", path: "diff.hard", label: "Hard", sub: "% of players who started. Anything rarer is Brutal, and counts as ultra rare.", value: s.diff.hard, min: 0, max: 100, step: .1 },
       { type: "number", path: "quick_hours", label: "Quick win", sub: "Hours left that count as a quick win", value: s.quick_hours, min: .5, max: 100, step: .5 },
+      head("Your pace"),
+      { type: "select", path: "pace.mode", label: "Steam Hunters times", value: s.pace.mode, options: [["manual", "Use my factor"], ["auto", "Learn from my games"]],
+        sub: pace.learned ? `Learned from ${pace.samples} of your perfect games: ×${pace.learned}` : `Learning needs 3 perfect games with a Steam Hunters time (you have ${pace.samples || 0})` },
+      { type: "range", path: "pace.factor", label: "My factor", sub: "×1.00 = the average hunter, ×1.25 = you take 25% longer. Your own times aren't changed.", value: s.pace.factor, min: .5, max: 2, step: .05, fmt: x },
     ] },
     { id: "suggestions", group: "Hunting", title: "Suggestions", lead: "What matters most when Popped suggests a game.", rows: [
       { type: "range", path: "weights.genre", label: "Similar genres", value: s.weights.genre, min: 0, max: 2, step: .1, fmt: raw },
@@ -1189,6 +1201,7 @@ P.settingsModel = () => {
       { type: "toggle", path: "alerts.sales", label: "Wishlist sales", sub: "A game on your wishlist goes on sale", value: al.sales !== false },
       { type: "toggle", path: "alerts.friends", label: "Friends", sub: "A friend 100%s a game you both own, or passes you in one", value: al.friends !== false },
       { type: "toggle", path: "alerts.challenges", label: "Friend challenges", sub: "Last week's results on Monday, and when someone wins a race to 100%", value: al.challenges !== false },
+      { type: "toggle", path: "alerts.unobtainable", label: "Achievements that can't be unlocked any more", sub: "Steam Hunters marks an achievement you still need in a game you're hunting", value: al.unobtainable !== false },
       { type: "toggle", path: "alerts.patches", label: "Updates to tracked games", sub: "Patch notes for games you track", value: al.patches !== false },
       { type: "toggle", path: "alerts.events", label: "In-game events", sub: "An event starts in a game you're hunting, or ends while you still need its achievements", value: al.events !== false },
       { type: "toggle", path: "alerts.deadlines", label: "Deadline reminders", sub: "Before and on the day of your deadline", value: al.deadlines !== false },
@@ -1205,6 +1218,8 @@ P.settingsModel = () => {
       { type: "toggle", path: "auto_refresh", label: "Refresh automatically", sub: "When Popped opens and after you close a game", value: s.auto_refresh },
       { type: "buttons", label: "Refresh now", sub: `Last synced ${S.refreshed_at ? P.ago(S.refreshed_at) : "never"}. A full refresh downloads everything again.`,
         buttons: [["Refresh", () => P.actions.refresh(false), "primary"], ["Full refresh", () => P.actions.refresh(true)]] },
+      head("Steam Hunters"),
+      { type: "toggle", path: "steamhunters", label: "Use Steam Hunters", sub: `Times to 100%, achievements that can't be unlocked any more, hunter numbers in the store and on profiles. From <a href="https://steamhunters.com/">steamhunters.com</a>, which gets the IDs of the games it's asked about.`, value: s.steamhunters !== false },
       head("Art"),
       { type: "secret", path: "sgdb_key", label: "SteamGridDB API key", sub: `Optional: fills in art Steam doesn't have and gives sharp icons for Discord. Get one for free at <a href="https://www.steamgriddb.com/profile/preferences/api">steamgriddb.com › Preferences › API</a>. It's only saved on this PC.`, set: s.sgdb_set },
       { type: "buttons", label: "Update art", sub: "Gets the icons, covers, backgrounds and logos for every game again", buttons: [["Update art", () => P.actions.refreshArt()]] },

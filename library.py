@@ -80,12 +80,14 @@ class LibraryPart(backend.BackendPart):
 
     def hunt_info(self, g: dict, st: dict | None = None) -> dict:
         """What you hunt in a game: online achievements, achievement sets and archived achievements.
-        Returns {"online", "sets", "excl": {api: "online" | "set" | "archived"}}.
+        Returns {"online", "sets", "excl": {api: "online" | "set" | "archived" | "unobtainable"}}.
         """
         appid = g["appid"]
         online = self.online_mode(g, st)
         c = self.sets.get(str(appid)) or {}
         excl = {a: "archived" for a in c.get("arch") or []}
+        for a in self.unobtainable(appid, st):  # Steam Hunters: can't be unlocked any more.
+            excl.setdefault(a, "unobtainable")
         sets = []
         groups = c.get("groups") or []
         if len(groups) > 1:
@@ -129,6 +131,16 @@ class LibraryPart(backend.BackendPart):
                     excl.setdefault(a["api"], "online")
         return {"online": online, "sets": sets, "excl": excl}
 
+    def sh(self, appid: int, st: dict | None = None) -> dict:
+        """Saved Steam Hunters numbers for a game ({} when off or unknown)."""
+        if not self.settings.get("steamhunters", True):
+            return {}
+        found = st if st is not None else self.store.get(str(int(appid)))
+        return (found or {}).get("sh") or {}
+
+    def unobtainable(self, appid: int, st: dict | None = None) -> list[str]:
+        return self.sh(appid, st).get("unob") or []
+
     def local_dlc(self, appid: int):
         """DLC you own for a game. None when the game isn't installed."""
         a = steamlocal.installed().get(int(appid))
@@ -136,8 +148,22 @@ class LibraryPart(backend.BackendPart):
 
     # ---------------- Derived data ----------------
     def pace_factor(self) -> dict:
-        """Always 1: your own time to 100% is already your own pace."""
-        return {"factor": 1.0, "learned": None, "samples": 0}
+        """How much longer or shorter you take than Steam Hunters' median: your own factor,
+        or learned from your perfect games (needs 3)."""
+        import statistics
+
+        pace = self.settings["pace"]
+        samples = []
+        for g in self.lib.get("games", []):
+            med = self.sh(g["appid"]).get("median_h")
+            done = sum(a["achieved"] for a in g["achievements"]) == g["total_ach"]
+            if done and med and g["playtime_h"] > 0.5:
+                samples.append(g["playtime_h"] / med)
+        learned = (
+            round(min(3.0, max(0.3, statistics.median(samples))), 2) if len(samples) >= 3 else None
+        )
+        factor = learned if pace["mode"] == "auto" and learned else float(pace.get("factor") or 1.0)
+        return {"factor": factor, "learned": learned, "samples": len(samples)}
 
     def difficulty(self, pct, done) -> str:
         if done:
@@ -186,7 +212,8 @@ class LibraryPart(backend.BackendPart):
         return {"n": n, "only": only, "skip": skip, "own": mine or ""}
 
     def time_100(self, appid: int, st: dict | None = None) -> tuple:
-        """Your own hours to 100% for the game."""
+        """Hours to 100% and where they come from: your own time ("own"), else the median of
+        the players who perfected it on Steam Hunters ("sh")."""
         own = (self.user.get("times") or {}).get(str(int(appid)))
         if own is None and backend.F_OVERRIDES.exists():
             own = (backend.load_json(backend.F_OVERRIDES, {}).get(str(int(appid))) or {}).get(
@@ -197,7 +224,8 @@ class LibraryPart(backend.BackendPart):
                 return float(own), "own"
             except (TypeError, ValueError):
                 pass
-        return None, ""
+        med = self.sh(appid, st).get("median_h")
+        return (float(med), "sh") if med else (None, "")
 
     def summary(self, g: dict, pace: float) -> dict:
         st = self.store.get(str(g["appid"]), {})
@@ -211,12 +239,23 @@ class LibraryPart(backend.BackendPart):
             locked = [a for a in locked if a["api"] not in excl]
         known = [a["pct"] for a in locked if a["pct"] is not None]
         rarest = min(known) if known else None
+        every = [a["pct"] for a in achs]
+        hunt = backend.hunt_pct(known, every)
+        hard = self.settings["diff"]["hard"]
+        ultra = sum(1 for p in known if (backend.started_pct(p, every) or 0) < hard)
         done = unlocked == g["total_ach"]
+        # Everything that can still be unlocked is unlocked: the rest is gone for good.
+        maxed = (
+            not done
+            and not locked
+            and (why["unobtainable"] + why["archived"]) > 0
+            and (why["unobtainable"] + why["archived"] == g["total_ach"] - unlocked)
+        )
         c100, src = self.time_100(g["appid"], st)
         est = None
         if c100:
-            c = c100 * pace
-            if done:
+            c = c100 * (pace if src == "sh" else 1.0)
+            if done or maxed:
                 est = 0.0
             elif unlocked:
                 est = round(max(c * (1 - unlocked / g["total_ach"]), c - g["playtime_h"]), 1)
@@ -240,7 +279,10 @@ class LibraryPart(backend.BackendPart):
             "done": done,
             "completed_at": completed_at,
             "rarest_pct": rarest,
-            "diff": self.difficulty(rarest, done),
+            "diff_pct": hunt,  # What difficulty is based on (backend.hunt_pct).
+            "ultra_left": ultra,  # Achievements left rarer than Hard, among players who started.
+            "diff": "maxed" if maxed else self.difficulty(hunt, done),
+            "maxed": maxed,  # Not 100%, but nothing left that can be unlocked.
             "c100_h": c100,
             "time_src": src,
             "est_left_h": est,
@@ -258,6 +300,10 @@ class LibraryPart(backend.BackendPart):
             "skipped_left": why["online"],
             "set_skipped_left": why["set"],
             "archived_left": why["archived"],
+            "unobtainable": len(self.unobtainable(g["appid"], st)),
+            "unobtainable_left": why["unobtainable"],
+            "sh_median_h": self.sh(g["appid"], st).get("median_h"),
+            "sh_perfect_rate": self.sh(g["appid"], st).get("perfect_rate"),
             "hunt_left": len(locked),
             "sets": {"n": len(hi["sets"]), "done": sum(1 for x in hi["sets"] if x["done"])}
             if hi["sets"]
@@ -326,7 +372,7 @@ class LibraryPart(backend.BackendPart):
         recent = set(self.lib.get("recent", []))
         scored = []
         for s in summaries:
-            if s["done"] or not self.visible(s) or s["appid"] in recent:
+            if s["done"] or s["maxed"] or not self.visible(s) or s["appid"] in recent:
                 continue
             g_sim = (
                 sum(genre_w[x] for x in s["genres"]) / (gnorm * math.sqrt(len(s["genres"]) or 1))
@@ -514,6 +560,7 @@ class LibraryApi:
                 s
                 for s in sums
                 if not s["done"]
+                and not s["maxed"]
                 and s["unlocked"]
                 and b.visible(s)
                 and s["appid"] not in b.user["tracked"]
@@ -617,6 +664,7 @@ class LibraryApi:
         hi = b.hunt_info(g)
         of = (b.sets.get(str(appid)) or {}).get("of") or {} if hi["sets"] else {}
         arch = set((b.sets.get(str(appid)) or {}).get("arch") or [])
+        unob = set(b.unobtainable(appid))
         achs = [
             {
                 **a,
@@ -624,6 +672,7 @@ class LibraryApi:
                 **({"skip": hi["excl"][a["api"]]} if a["api"] in hi["excl"] else {}),
                 **({"set": of[a["api"]]} if a["api"] in of else {}),
                 **({"archived": True} if a["api"] in arch else {}),
+                **({"unobtainable": True} if a["api"] in unob else {}),
             }
             for a in achs
         ]
@@ -789,8 +838,10 @@ class LibraryApi:
                 {
                     **it,
                     "assets": art_urls(it["appid"], b.store.get(str(it["appid"]), {})),
-                    "diff": b.difficulty(it.get("rarest_pct"), False),
-                    "c100_h": round(c100 * pace, 1) if c100 else None,
+                    "diff": b.difficulty(
+                        it.get("diff_pct", it.get("rarest_pct")), False
+                    ),  # Older wishlist data: until the next refresh.
+                    "c100_h": round(c100 * (pace if src == "sh" else 1), 1) if c100 else None,
                     "time_src": src,
                 }
             )

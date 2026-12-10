@@ -6,7 +6,11 @@ Nothing here buys, signs in or touches an account. Buying and wishlisting open i
 from __future__ import annotations
 
 import html
+import json
+import math
 import re
+import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 
@@ -65,24 +69,15 @@ def global_percents(answer) -> list[dict]:
 def front(b, cc: str, force=False) -> dict:
     def build():
         params = {"cc": cc, "l": "english"}
-        categories = feeds.get_json(f"{backend.STORE}/api/featuredcategories", params) or {}
         featured = feeds.get_json(f"{backend.STORE}/api/featured", params) or {}
 
         def pick(items):
             return [(int(x["id"]), x.get("name", "")) for x in items if x.get("id")]
 
-        def category(key):
-            return pick((categories.get(key) or {}).get("items", []))
-
         # The carousel starts with top sellers, then featured games.
         top = [(x["appid"], x["name"]) for x in feeds.search_list("topsellers", cc)][:30]
         carousel = list(dict.fromkeys(top[:6] + pick(featured.get("featured_win") or [])))[:10]
-        lists = {
-            "featured": carousel,
-            "specials": category("specials")[:24],
-            "top": top[:24],
-            "new": category("new_releases")[:24],
-        }
+        lists = {"featured": carousel}  # The other sections are store lists (listing).
         ids = [appid for items in lists.values() for appid, _ in items]
         if not ids:
             raise RuntimeError("Couldn't reach the Steam store.")
@@ -98,8 +93,8 @@ def front(b, cc: str, force=False) -> dict:
             out[kind] = rows
         return out
 
-    result = cached(f"store:front:{cc}", "front", build, force)
-    for kind in ("featured", "specials", "top", "new"):
+    result = cached(f"store:front2:{cc}", "front", build, force)
+    for kind in ("featured",):
         mark(result.get(kind) or [], b)
     return result
 
@@ -254,6 +249,7 @@ def app(b, appid: int, cc: str, force=False) -> dict:
                 for h in (achievements.get("highlighted") or [])[:12]
             ],
             "rarest_pct": round(pcts[0], 1) if pcts else None,
+            "diff_pct": backend.hunt_pct(pcts, pcts),
             "median_pct": round(pcts[len(pcts) // 2], 1) if pcts else None,
             "reviews": info.get("reviews"),
             "tags": info.get("tags") or [],
@@ -261,10 +257,10 @@ def app(b, appid: int, cc: str, force=False) -> dict:
             "assets": info.get("assets") or {},
         }
 
-    page = cached(f"store:app4:{cc}:{appid}", "app", build, force)
+    page = cached(f"store:app5:{cc}:{appid}", "app", build, force)
     if page.get("appid"):
         page["diff"] = (
-            b.difficulty(page.get("rarest_pct"), False) if page.get("ach_total") else "unknown"
+            b.difficulty(page.get("diff_pct"), False) if page.get("ach_total") else "unknown"
         )
         owned, wished = owned_and_wished(b)
         page["owned"], page["wished"] = appid in owned, appid in wished
@@ -304,11 +300,12 @@ def keyless_achievements(appid: int) -> list[dict]:
     return out
 
 
-def rarest(appid: int) -> float | None:
+def rarest(appid: int) -> tuple[float | None, float | None]:
+    """The rarest % and the difficulty % (backend.hunt_pct) of a whole game."""
     pcts = [
         float(a["percent"]) for a in global_percents(feeds.get_json(GLOBAL_PCT, {"gameid": appid}))
     ]
-    return round(min(pcts), 1) if pcts else None
+    return (round(min(pcts), 1), backend.hunt_pct(pcts, pcts)) if pcts else (None, None)
 
 
 def editions(x: dict) -> list[dict]:
@@ -389,7 +386,12 @@ def app_extras(b, appid: int, cc: str, force=False) -> dict:
         with ThreadPoolExecutor(max_workers=6) as pool:
             rarest_by_id = dict(zip(ids, pool.map(rarest, ids)))
         similar = [
-            {**row(i, info[i]["name"], info), "rarest_pct": rarest_by_id.get(i)} for i in ids
+            {
+                **row(i, info[i]["name"], info),
+                "rarest_pct": rarest_by_id[i][0],
+                "diff_pct": rarest_by_id[i][1],
+            }
+            for i in ids
         ]
         return {
             "achievements": achievements,
@@ -398,45 +400,273 @@ def app_extras(b, appid: int, cc: str, force=False) -> dict:
             "similar": similar,
         }
 
-    extras = cached(f"store:extras3:{cc}:{appid}", "app", build, force)
-    for game in extras.get("similar") or []:
-        pct = game.get("rarest_pct")
+    extras = cached(f"store:extras4:{cc}:{appid}", "app", build, force)
+    sh = sh_game(b, appid)
+    unob = set((sh or {}).get("unob") or [])
+    for a in extras.get("achievements") or []:
+        a["unobtainable"] = a["api"] in unob
+    extras["sh"] = sh  # Drawn after the page, so the page doesn't wait for Steam Hunters.
+    extras["dlc_note"] = dlc_note(sh)
+    extras["sh_base_completed"] = (sh or {}).get("base_completed")
+    extras["sh_completed"] = (sh or {}).get("completed")
+    similar = extras.get("similar") or []
+    medians = sh_many(b, [g["appid"] for g in similar])
+    for game in similar:
+        pct = game.get("diff_pct")
         game["diff"] = b.difficulty(pct, False) if pct is not None else "unknown"
+        game["sh"] = medians.get(game["appid"])
     mark(extras.get("similar") or [], b)
     mark(extras.get("dlc") or [], b)
     return extras
 
 
-# Browse: games by a developer, publisher or tag.
-BROWSE_KINDS = {"dev": "developer", "pub": "publisher", "tag": "tags"}
+# Steam Hunters (steamhunters.com): hunter counts, median time to 100% and unobtainable achievements.
+# Read-only, credited and linked wherever it shows. Settings › Refresh & art can switch it off.
+SH_API = "https://steamhunters.com/api/apps"
+SH_UNOBTAINABLE = (
+    3  # Achievement "obtainability": 3 = unobtainable, the only value Steam Hunters counts.
+)
 
 
-def browse(b, kind: str, value: str, cc: str, force=False) -> dict:
-    if kind not in BROWSE_KINDS or not (value or "").strip():
-        return {"items": [], "error": "Unknown list."}
-    value = value.strip()[:100]
+def sh_on(b) -> bool:
+    return bool(b.settings.get("steamhunters", True))
+
+
+def steamhunters(appids: list[int]) -> dict[int, dict]:
+    """Steam Hunters numbers for many games, 40 per request."""
+    out = {}
+    for i in range(0, len(appids), 40):
+        params = [("appIds", a) for a in appids[i : i + 40]]
+        try:
+            answer = backend.session.get(SH_API, params=params, headers=feeds.HEADERS, timeout=20)
+            data = answer.json() if answer.status_code == 200 else []
+        except Exception:  # noqa: BLE001  Steam Hunters is optional.
+            data = []
+        for x in data if isinstance(data, list) else []:
+            if not isinstance(x, dict) or not x.get("appId") or not x.get("achievementCount"):
+                continue
+            started = x.get("playersStartedCount") or 0
+            perfected = x.get("playersPerfectedCount") or 0
+            median = x.get("medianCompletionTime")
+            out[int(x["appId"])] = {
+                "hunters": started,
+                "perfected": perfected,
+                "perfect_rate": round(100 * perfected / started, 1) if started else None,
+                "median_h": round(median / 60, 1) if median else None,
+                "points": x.get("points"),
+                "ach_count": x.get("achievementCount"),
+                "unobtainable": x.get("unobtainableAchievementCount") or 0,
+                "base_completed": x.get("playersBaseGameCompletedCount"),
+                "completed": x.get("playersCompletedCount"),
+                "paid_dlc": bool(x.get("hasPaidDlc")),
+            }
+        if i + 40 < len(appids):
+            time.sleep(0.3)  # Be gentle.
+    return out
+
+
+def sh_unobtainable(appid: int) -> list[str]:
+    """API names of a game's achievements that can't be unlocked any more."""
+    data = feeds.get_json(f"{SH_API}/{int(appid)}/achievements")
+    return (
+        [
+            a["apiName"]
+            for a in data
+            if isinstance(a, dict)
+            and a.get("apiName")
+            and a.get("obtainability") == SH_UNOBTAINABLE
+        ]
+        if isinstance(data, list)
+        else []
+    )
+
+
+def sh_game(b, appid: int) -> dict | None:
+    """One game's Steam Hunters numbers (and unobtainable achievements), cached a week."""
+    if not sh_on(b):
+        return None
 
     def build():
-        wanted = value
-        if kind == "tag":
-            tag_ids = {name.lower(): i for i, name in feeds.tag_names().items()}
-            if value.lower() not in tag_ids:
-                raise RuntimeError(f'Steam has no tag called "{value}".')
-            wanted = tag_ids[value.lower()]
-        params = {
-            BROWSE_KINDS[kind]: wanted,
-            "category1": 998,
-            "count": 50,
-            "infinite": 1,
-            "cc": cc,
-            "l": "english",
-            "os": "win",
+        got = steamhunters([int(appid)]).get(int(appid))
+        if not got:
+            return {"found": False}
+        unob = sh_unobtainable(appid) if got["unobtainable"] else []
+        return {"found": True, **got, "unob": unob}
+
+    hit = feeds.cached(f"sh2app:{int(appid)}", "week", build)
+    return hit if hit.get("found") else None
+
+
+SH_MEM: dict[
+    int, tuple[float, dict | None]
+] = {}  # Store rows: appid -> (fetched, numbers), in memory.
+SH_MEM_TTL = 86400
+
+
+def sh_rows(b, appids: list[int]) -> dict[int, dict]:
+    """Steam Hunters numbers for store rows, kept in memory for a day (never in feeds.json)."""
+    if not sh_on(b):
+        return {}
+    now = time.time()
+    ids = list(dict.fromkeys(int(a) for a in appids))[:200]
+    need = [a for a in ids if now - SH_MEM.get(a, (0, None))[0] > SH_MEM_TTL]
+    if need:
+        got = steamhunters(need)
+        if got or len(need) < 5:  # Nothing at all for many games: Steam Hunters is down, ask later.
+            for a in need:
+                SH_MEM[a] = (now, got.get(a))
+        if len(SH_MEM) > 5000:
+            for a, _ in sorted(SH_MEM.items(), key=lambda kv: kv[1][0])[:1000]:
+                SH_MEM.pop(a, None)
+    return {a: SH_MEM[a][1] for a in ids if a in SH_MEM and SH_MEM[a][1]}  # type: ignore[misc]
+
+
+def sh_many(b, appids: list[int]) -> dict[int, dict]:
+    """Steam Hunters numbers for a few games (similar games), cached a week together."""
+    if not sh_on(b) or not appids:
+        return {}
+    key = "sh2many:" + ",".join(str(a) for a in sorted(appids))
+    got = feeds.cached(key, "week", lambda: {str(a): v for a, v in steamhunters(appids).items()})
+    return {int(a): v for a, v in got.items() if a.isdigit()}  # The cache adds "at" and others.
+
+
+def dlc_note(sh: dict | None) -> str:
+    """Does the 100% need DLC? Steam Hunters counts players who finished the base game apart."""
+    if not sh:
+        return "unknown"
+    base, full = sh.get("base_completed"), sh.get("completed")
+    if base is not None and full is not None and base != full:
+        return "paid" if sh.get("paid_dlc") else "free"
+    return "none"
+
+
+def hunt(b, cc: str, force=False) -> dict:
+    """Popular with achievement hunters: today's Steam charts ranked by Steam Hunters."""
+    if not sh_on(b):
+        return {"off": True}
+
+    def build():
+        names: dict[int, str] = {}
+        for kind, pages in (("topsellers", 2), ("popularnew", 1), ("specials", 1)):
+            for x in feeds.search_list(kind, cc, "", pages):
+                names.setdefault(x["appid"], x["name"])
+        sh = steamhunters(list(names))
+        if not sh:
+            raise RuntimeError("Couldn't reach Steam Hunters.")
+        # No games with unobtainable achievements, and no token sets (CS2 has 1) that skew "easiest".
+        rows = [
+            {"appid": a, **v}
+            for a, v in sh.items()
+            if not v["unobtainable"] and (v["ach_count"] or 0) >= 5
+        ]
+        lists = {
+            "most": sorted(rows, key=lambda x: -x["hunters"])[:20],
+            "easy": sorted(
+                (x for x in rows if x["hunters"] >= 300 and x["perfect_rate"] is not None),
+                key=lambda x: -x["perfect_rate"],
+            )[:20],
+            "fast": sorted(
+                (x for x in rows if x["median_h"] and x["perfected"] >= 50),
+                key=lambda x: x["median_h"],
+            )[:20],
         }
-        if kind == "tag":
-            params["filter"] = "topsellers"  # Most popular games first.
-        answer = feeds.get_json(f"{backend.STORE}/search/results/", params) or {}
+        info = details(list(dict.fromkeys(x["appid"] for v in lists.values() for x in v)), cc)
+        return {
+            k: [
+                {**row(x["appid"], names.get(x["appid"], ""), info), "sh": x}
+                for x in v
+                if is_game(info.get(x["appid"]))
+            ]
+            for k, v in lists.items()
+        }
+
+    result = cached(f"store:hunt2:{cc}", "hunt", build, force)
+    for k in ("most", "easy", "fast"):
+        mark(result.get(k) or [], b)
+    return result
+
+
+# Store lists: Steam's own search with filters, 50 games a page.
+LIST_KINDS = {
+    "all": {},
+    "specials": {"specials": 1},
+    "top": {"filter": "topsellers"},
+    "new": {"filter": "popularnew"},
+    "upcoming": {"filter": "popularcomingsoon"},
+    "free": {"maxprice": "free"},
+    "under5": {"maxprice": 5},
+    "under10": {"maxprice": 10},
+    "earlyaccess": {"tags": "493"},
+    "demos": {"category1": 10},
+    "deck": {"deck_compatibility": 3},
+}
+LIST_SORTS = {
+    "released": "Released_DESC",
+    "name": "Name_ASC",
+    "price": "Price_ASC",
+    "price_high": "Price_DESC",
+    "reviews": "Reviews_DESC",
+}
+LIST_PRICES = {"free": "free", "5": 5, "10": 10, "20": 20}
+PAGE = 50
+LIST_CACHE: dict[str, tuple[float, dict]] = {}  # In memory only: pages change often.
+
+
+def tag_ids(names: list) -> list[int]:
+    known = {name.lower(): i for i, name in feeds.tag_names().items()}
+    return [known[str(n).lower()] for n in names if str(n).lower() in known]
+
+
+def list_params(q: dict, cc: str) -> dict:
+    """Steam search parameters for a store list."""
+    kind = str(q.get("kind") or "all")
+    kind = kind if kind in LIST_KINDS else "all"
+    params = {"category1": 998, "cc": cc, "l": "english", "os": "win", **LIST_KINDS[kind]}
+    term = str(q.get("term") or "").strip()[:80]
+    if term:
+        params["term"] = term
+    if q.get("sort") in LIST_SORTS:
+        params["sort_by"] = LIST_SORTS[q["sort"]]
+    if str(q.get("price") or "") in LIST_PRICES:
+        params["maxprice"] = LIST_PRICES[str(q["price"])]
+    if q.get("sale"):
+        params["specials"] = 1
+    if q.get("deck") in ("verified", "playable"):
+        params["deck_compatibility"] = 3 if q["deck"] == "verified" else 2
+    if q.get("ach"):
+        params["category2"] = 22  # Steam achievements.
+    tags = tag_ids(list(q.get("tags") or [])[:5])
+    if tags:
+        if params.get("tags"):
+            tags.insert(0, int(params["tags"]))
+        params["tags"] = ",".join(map(str, dict.fromkeys(tags)))
+    elif q.get("tags"):
+        raise RuntimeError("Steam doesn't know that tag.")
+    for key, name in (("dev", "developer"), ("pub", "publisher")):
+        if str(q.get(key) or "").strip():
+            params[name] = str(q[key]).strip()[:100]
+    return params
+
+
+def listing(b, q: dict, start: int, cc: str, force=False) -> dict:
+    """One page of a store list. Hiding owned or wishlisted games happens here, after Steam."""
+    q = q if isinstance(q, dict) else {}
+    start = max(0, min(int(start or 0), 5000))
+    try:
+        params = list_params(q, cc)
+    except RuntimeError as e:
+        return {"items": [], "total": 0, "next": None, "error": str(e)}
+    demos = q.get("kind") == "demos"
+
+    def build():
+        answer = feeds.get_json(
+            f"{backend.STORE}/search/results/",
+            {**params, "start": start, "count": PAGE, "infinite": 1},
+        )
+        if answer is None:
+            raise RuntimeError("Couldn't reach the Steam store.")
         page = answer.get("results_html", "")
-        ids = [int(i) for i in APP_ID.findall(page)]
+        ids = list(dict.fromkeys(int(i) for i in APP_ID.findall(page)))
         names = {
             int(appid): html.unescape(name).strip()
             for appid, name in re.findall(
@@ -446,14 +676,168 @@ def browse(b, kind: str, value: str, cc: str, force=False) -> dict:
         info = details(ids, cc)
         items = [
             row(appid, names.get(appid, ""), info)
-            for appid in dict.fromkeys(ids)
-            if is_game(info.get(appid))
+            for appid in ids
+            if is_game(info.get(appid)) or (demos and (info.get(appid) or {}).get("name"))
         ]
-        return {"items": items, "total": answer.get("total_count") or len(items)}
+        total = int(answer.get("total_count") or 0)
+        return {"items": items, "total": total, "seen": start + len(ids)}
 
-    result = cached(f"store:browse:{cc}:{kind}:{value.lower()}", "front", build, force)
-    mark(result.get("items") or [], b)
-    return {"items": [], **result, "kind": kind, "value": value}
+    key = json.dumps({**params, "start": start}, sort_keys=True)
+    hit = LIST_CACHE.get(key)
+    if hit and not force and time.time() - hit[0] < TTL["search"]:
+        result = hit[1]
+    else:
+        try:
+            result = build()
+        except Exception as e:  # noqa: BLE001  Say why instead of an empty list.
+            return {"items": [], "total": 0, "next": None, "error": str(e)}
+        LIST_CACHE[key] = (time.time(), result)
+        while len(LIST_CACHE) > 200:  # Oldest first.
+            LIST_CACHE.pop(next(iter(LIST_CACHE)))
+    items = mark([dict(x) for x in result.get("items") or []], b)
+    if q.get("hide_owned"):
+        items = [x for x in items if not x["owned"]]
+    if q.get("hide_wished"):
+        items = [x for x in items if not x["wished"]]
+    total = result.get("total") or 0
+    more = result.get("seen", 0) < total and result.get("seen", 0) > start
+    out = {"items": items, "total": total, "next": start + PAGE if more else None}
+    return out
+
+
+# Steam Charts: the games most played right now. (Steam's monthly top releases stopped in 2025.)
+def charts(b, cc: str, force=False) -> dict:
+    def build():
+        played = feeds.get_json(f"{backend.STEAM_API}/ISteamChartsService/GetMostPlayedGames/v1/")
+        ranks = ((played or {}).get("response") or {}).get("ranks") or []
+        ids = [int(r["appid"]) for r in ranks[:100]]
+        if not ids:
+            raise RuntimeError("Couldn't reach Steam Charts.")
+        info = details(ids, cc)
+        top = [
+            {
+                **row(int(r["appid"]), "", info),
+                "rank": r.get("rank"),
+                "last_week": r.get("last_week_rank"),
+                "peak": r.get("peak_in_game") or 0,
+            }
+            for r in ranks[:100]
+            if (info.get(int(r["appid"])) or {}).get("name")
+        ]
+        return {"played": top}
+
+    result = cached(f"store:charts:{cc}", "front", build, force)
+    mark(result.get("played") or [], b)
+    return result
+
+
+# Recommended for you: Steam's popular games in the tags you play most. Built from your library only.
+def top_tags(b, n: int = 4) -> list[tuple[str, float]]:
+    sums = [s for s in b.all_summaries() if s.get("playtime_h", 0) >= 1 and s.get("genres")]
+    df = Counter(t for s in sums for t in set(s["genres"]))
+    weight: dict[str, float] = {}
+    for s in sums:
+        for t in s["genres"]:
+            weight[t] = weight.get(t, 0.0) + math.log1p(s["playtime_h"]) * math.log(
+                (len(sums) + 1) / df[t]
+            )
+    return sorted(weight.items(), key=lambda x: -x[1])[:n]
+
+
+def for_you_pool(b, cc: str, force=False) -> dict:
+    tags = top_tags(b)
+    if len(tags) < 2:
+        return {"items": [], "tags": []}
+    names = [t for t, _ in tags]
+
+    def build():
+        known = [n for n in names if tag_ids([n])]
+        combos = [known[:2], known[:1] + known[2:3], known[1:3], known[:1], known[1:2], known[2:3]]
+        found: dict[int, int] = {}
+
+        def one(combo):
+            if not combo:
+                return []
+            answer = feeds.get_json(
+                f"{backend.STORE}/search/results/",
+                {
+                    "category1": 998,
+                    "cc": cc,
+                    "l": "english",
+                    "os": "win",
+                    "filter": "topsellers",
+                    "tags": ",".join(str(i) for i in tag_ids(combo)),
+                    "count": PAGE,
+                    "infinite": 1,
+                },
+            )
+            return [int(i) for i in APP_ID.findall((answer or {}).get("results_html", ""))]
+
+        with ThreadPoolExecutor(6) as pool:
+            for rank_list in pool.map(one, combos):
+                for rank, appid in enumerate(rank_list):
+                    found[appid] = min(found.get(appid, 999), rank)
+        if not found:
+            raise RuntimeError("Couldn't reach the Steam store.")
+        info = details(list(found), cc)
+        wt = dict(tags)
+        items = []
+        for appid, rank in found.items():
+            game = info.get(appid) or {}
+            if not is_game(game) or game.get("coming_soon"):
+                continue
+            match = [t for t in game.get("tags", [])[:10] if t in wt]
+            if not match:
+                continue
+            pct = ((game.get("reviews") or {}).get("pct") or 50) / 100
+            score = sum(wt[t] for t in match) * (0.5 + pct) - rank * 0.02
+            items.append({**row(appid, "", info), "why": match[:2], "score": round(score, 3)})
+        items.sort(key=lambda x: -x["score"])
+        items = items[:150]
+        rates = sh_rows(b, [x["appid"] for x in items])
+        for x in items:
+            sh = rates.get(x["appid"]) or {}
+            rate = sh.get("perfect_rate")
+            # Not for impossible 100%s or token sets (CS2 has 1 achievement).
+            if rate is None or sh.get("unobtainable") or (sh.get("ach_count") or 0) < 5:
+                continue
+            x["score"] = round(x["score"] * (0.85 + min(rate, 50) / 100), 3)  # Up to 1.35x.
+            if rate >= 25:
+                x["why"] = [*x["why"][:1], "Easy 100%"]
+        items.sort(key=lambda x: -x["score"])
+        return {"items": items}
+
+    on = "sh" if sh_on(b) else ""
+    result = cached(f"store:foryou2:{cc}:{on}:{','.join(names)}", "hunt", build, force)
+    return {"items": result.get("items") or [], "tags": names}
+
+
+def not_wanted(b) -> set:
+    owned, wished = owned_and_wished(b)
+    return owned | wished | set(b.user.get("store_skip") or [])
+
+
+def for_you(b, cc: str, ach: bool, n: int = 12) -> dict:
+    pool = for_you_pool(b, cc)
+    skip = not_wanted(b)
+    items = [x for x in pool["items"] if x["appid"] not in skip and (x.get("has_ach") or not ach)]
+    return {"items": mark([dict(x) for x in items[:n]], b), "tags": pool["tags"]}
+
+
+def queue(b, cc: str, ach: bool) -> dict:
+    """12 suggestions you haven't seen yet in the discovery queue."""
+    pool = for_you_pool(b, cc)
+    skip = not_wanted(b)
+    fresh = [x for x in pool["items"] if x["appid"] not in skip and (x.get("has_ach") or not ach)]
+    seen = set(b.user.get("store_seen") or [])
+    items = [x for x in fresh if x["appid"] not in seen][:12]
+    if len(items) < 12:  # Seen them all: start over with the ones seen longest ago.
+        order = {a: i for i, a in enumerate(b.user.get("store_seen") or [])}
+        rest = sorted(
+            (x for x in fresh if x["appid"] in seen), key=lambda x: order.get(x["appid"], 0)
+        )
+        items += rest[: 12 - len(items)]
+    return {"items": mark([dict(x) for x in items], b), "tags": pool["tags"]}
 
 
 # Top reviews from the Steam Community reviews page.
@@ -533,15 +917,55 @@ class StoreApi:
             return {"error": "There's no game at this address."}
         return app(self._b, appid, self._b.settings.get("store_region", "nl"), bool(force))
 
-    def store_browse(self, kind, value, force=False):
+    def store_list(self, q, start=0, force=False):
+        return listing(self._b, q or {}, int(start or 0), self._cc(), bool(force))
 
-        return browse(
-            self._b,
-            str(kind or ""),
-            str(value or ""),
-            self._b.settings.get("store_region", "nl"),
-            bool(force),
-        )
+    def store_charts(self, force=False):
+        return charts(self._b, self._cc(), bool(force))
+
+    def store_for_you(self, ach=False):
+        return for_you(self._b, self._cc(), bool(ach))
+
+    def store_queue(self, ach=False):
+        return queue(self._b, self._cc(), bool(ach))
+
+    def store_queue_seen(self, appid):
+        """Remembers a discovery queue game as seen, newest last."""
+        seen = [a for a in self._b.user.get("store_seen") or [] if a != int(appid)]
+        self._b.user["store_seen"] = (seen + [int(appid)])[-500:]
+        self._b.save_user()
+        return True
+
+    def store_not_interested(self, appid, on=True):
+        skip = [a for a in self._b.user.get("store_skip") or [] if a != int(appid)]
+        self._b.user["store_skip"] = (skip + [int(appid)] if on else skip)[-2000:]
+        self._b.save_user()
+        return True
+
+    def store_sh(self, appids):
+        """Achievements, median time and can't-be-100%'d for store rows (Steam Hunters)."""
+        try:
+            ids = [int(a) for a in (appids or [])][:200]
+        except (TypeError, ValueError):
+            return {}
+        got = sh_rows(self._b, ids)
+        return {
+            str(a): {
+                "n": v.get("ach_count"),
+                "median_h": v.get("median_h"),
+                "unob": v.get("unobtainable") or 0,
+            }
+            for a, v in got.items()
+        }
+
+    def store_hunt(self, force=False):
+        return hunt(self._b, self._cc(), bool(force))
+
+    def store_tags(self):
+        return sorted(feeds.tag_names().values(), key=str.lower)
+
+    def _cc(self):
+        return self._b.settings.get("store_region", "nl")
 
     def store_reviews(self, appid, force=False):
 

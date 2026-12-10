@@ -25,7 +25,7 @@ export async function pWishlist(main) {
     const timed = w.items.some(i => i.c100_h != null);
     if (WF.sort === "c100" && !timed) WF.sort = "diff";
     const srt = { c100: (a, b) => (a.c100_h ?? 1e9) - (b.c100_h ?? 1e9), discount: (a, b) => b.discount - a.discount,
-      diff: (a, b) => (b.rarest_pct ?? -1) - (a.rarest_pct ?? -1), name: (a, b) => a.name.localeCompare(b.name),
+      diff: (a, b) => (b.diff_pct ?? b.rarest_pct ?? -1) - (a.diff_pct ?? a.rarest_pct ?? -1), name: (a, b) => a.name.localeCompare(b.name),
       reviews: (a, b) => ((b.reviews || {}).pct ?? -1) - ((a.reviews || {}).pct ?? -1) }[WF.sort];
     const items = w.items.filter(i => !WF.sale || i.discount > 0).sort(srt);
     const sale = items.filter(i => i.discount > 0), full = items.filter(i => !i.discount);

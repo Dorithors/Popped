@@ -271,12 +271,12 @@ class OverlayApi:
 
 # Startup helpers.
 def warm_feeds(b: backend.Backend, delay: float = 2.0):
-    """Loads Home's feeds and the store front shortly after startup, so they open instantly."""
+    """Loads Home's feeds, the store front and its hunters section shortly after startup, so they open instantly."""
 
     def run():
         time.sleep(delay)
         calls = api.Api(b)
-        for name in ("home_feed", "releases", "store_front"):
+        for name in ("home_feed", "releases", "store_front", "store_hunt"):
             try:
                 getattr(calls, name)()
             except Exception:  # noqa: BLE001  Just a warm-up.

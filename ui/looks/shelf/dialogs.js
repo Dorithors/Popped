@@ -22,7 +22,8 @@ export async function openAch(g, api) {
       <div><label>Players who have it</label><b>${a.pct == null ? "Unknown" : a.pct + "%"}</b></div>
       <div><label>Rarity</label><b class="rar-${(P.rarity(a.pct)).replace(/\s/g, "").toLowerCase()}">${P.rarity(a.pct)}</b></div>
       ${setOf(a, g) ? `<div><label>Achievement set</label><b>${esc(P.setName(setOf(a, g).name, g.name))}${setOf(a, g).skip ? " (skipped)" : ""}</b></div>` : ""}
-      ${a.archived ? `<div><label>Archived</label><b>Retired by the developer</b></div>` : ""}</div>
+      ${a.archived ? `<div><label>Archived</label><b>Retired by the developer</b></div>` : ""}
+      ${a.unobtainable && !a.achieved ? `<div><label>Can it be unlocked?</label><b class="sh-unob-t">${I.danger}Not any more (Steam Hunters)</b></div>` : ""}</div>
     ${pctBar(a.pct, a.pct == null ? "" : a.pct < 1 ? "r4" : a.pct < 5 ? "r3" : a.pct < 20 ? "r2" : "r1")}
     ${a.prog && !a.achieved ? `<section><h4>Your progress</h4>${progBar(a, "big")}</section>` : ""}
     ${(a.flags || []).length ? `<div class="sh-ach-f">${a.flags.map(f => `<span class="sh-flag" title="${esc(P.FLAG_HINT[f] || "")}">${I[f] || ""}${P.FLAGS[f] || f}</span>`).join("")}</div>` : ""}

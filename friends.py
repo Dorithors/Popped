@@ -687,6 +687,15 @@ class FriendsApi:
             userprofile.community(sid, bool(force)) if sid.isdigit() else {"error": "No profile."}
         )
 
+    def steamhunters_user(self, steamid=None):
+        """Steam Hunters numbers for a profile, or None when that's switched off."""
+        import userprofile
+
+        sid = str(steamid or (self._b.lib.get("player") or {}).get("steamid") or "")
+        if not sid.isdigit() or not self._b.settings.get("steamhunters", True):
+            return None
+        return userprofile.steamhunters_user(sid)
+
     def recent_activity(self, steamid=None):
         import userprofile
 

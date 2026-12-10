@@ -26,7 +26,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.2.1"  # Shown by the installer.
+VERSION = "0.2.2"  # Shown by the installer.
 # Installed copies keep data in %APPDATA%\Popped, so updating or uninstalling never touches it.
 # A copy run from its own folder keeps data\ next to it.
 INSTALLED = (HERE / "installed.txt").exists()
@@ -140,8 +140,10 @@ DEFAULT_SETTINGS = {
     "sgdb_key": "",  # Optional SteamGridDB key.
     "yt_key": "",  # Optional YouTube Data API key.
     "auto_refresh": True,
+    "steamhunters": True,  # Numbers from steamhunters.com (Settings › Refresh & art).
+    "tour_seen": 0,  # The newest tour you finished or skipped (ui/core/tour.js TOUR_V).
     "store_region": "nl",
-    "diff": {"easy": 20.0, "moderate": 5.0, "hard": 1.0},
+    "diff": {"easy": 10.0, "moderate": 3.0, "hard": 1.0},  # See hunt_pct.
     "quick_hours": 5.0,
     "hide_min_ach": 0,
     "hide_online_heavy": False,
@@ -183,6 +185,8 @@ DEFAULT_USER = {
     "tracked": [],
     "hidden": [],
     "no_popups": [],
+    "store_skip": [],  # Store: games you aren't interested in.
+    "store_seen": [],  # Store: discovery queue games already shown, newest last.
     "notes": {},
     "goals": [],
     "deadlines": [],
@@ -279,6 +283,27 @@ def deep_merge(base: dict, over: dict) -> dict:
 
 OLD_ICON_HOST = "https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/"
 NEW_ICON_HOST = "https://shared.fastly.steamstatic.com/community_assets/images/apps/"
+
+
+def hunt_pct(left: list, all_pcts: list) -> float | None:
+    """How hard the achievements left are, 0-100. The hardest 5% left are left out (95th
+    percentile), and it's counted among players who started: Steam's % counts every owner,
+    so the game's most common achievement stands in for the players who played at all."""
+    left = sorted(p for p in left if p is not None)
+    if not left:
+        return None
+    k = (len(left) - 1) * 0.05
+    f = int(k)
+    c = min(f + 1, len(left) - 1)
+    p5 = left[f] + (left[c] - left[f]) * (k - f)
+    top = max([p for p in all_pcts if p is not None] or [0.0])
+    return round(min(100.0, 100 * p5 / top), 1) if top > 0 else round(p5, 1)
+
+
+def started_pct(pct, all_pcts: list) -> float | None:
+    """One achievement's % among players who started (see hunt_pct)."""
+    top = max([p for p in all_pcts if p is not None] or [0.0])
+    return None if pct is None else min(100.0, 100 * pct / top) if top > 0 else pct
 
 
 def icon_url(url: str) -> str:
@@ -438,13 +463,6 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
         self.lib = load_json(F_LIBRARY, {})
         F_HLTB_OLD.unlink(missing_ok=True)
         self.store = load_json(F_STORE, {})
-        if any(
-            "sh" in v for v in self.store.values() if isinstance(v, dict)
-        ):  # Steam Hunters data from 0.1.
-            for v in self.store.values():
-                if isinstance(v, dict):
-                    v.pop("sh", None)
-            save_json(F_STORE, self.store)
         self.sets = load_json(F_SETS, {})
         self.friends = load_json(F_FRIENDS, {})
         self.wishlist = load_json(F_WISHLIST, {})
@@ -475,6 +493,11 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
             save_json(F_LIBRARY, self.lib)
             self.settings["_flags_v"] = 2
             self.save_settings()
+        if self.settings.get("_diff_v", 1) < 2:  # Difficulty now uses hunt_pct: new default bands.
+            if self.settings.get("diff") == {"easy": 20.0, "moderate": 5.0, "hard": 1.0}:
+                self.settings["diff"] = dict(DEFAULT_SETTINGS["diff"])
+            self.settings["_diff_v"] = 2
+            self.save_settings()
 
     # ---------------- persistence ----------------
     def _index(self):
@@ -499,6 +522,7 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
 
         u["tracked"], u["hidden"] = ids(u["tracked"]), ids(u["hidden"])
         u["no_popups"] = ids(u["no_popups"])
+        u["store_skip"], u["store_seen"] = ids(u["store_skip"]), ids(u["store_seen"])
         u["times"] = {
             k: v
             for k, v in u["times"].items()
@@ -554,7 +578,7 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
         d = self.settings.get("diff")
         d = d if isinstance(d, dict) else {}
         vals = []
-        for k, dflt in (("easy", 20.0), ("moderate", 5.0), ("hard", 1.0)):
+        for k, dflt in (("easy", 10.0), ("moderate", 3.0), ("hard", 1.0)):
             try:
                 v = float(d.get(k, dflt))
             except (TypeError, ValueError):

@@ -9,7 +9,9 @@ export let libDraw = null;   // Redraws Library when the left list changes.
 let LF = null, filtersOpen = false;
 const LIB_GROUPS = L => [
   ["status", "Status", P.GROUPS.map(([k, l]) => [k, l])],
-  ["diff", "Difficulty", ["easy", "moderate", "hard", "brutal", "unknown"].map(d => [d, P.DIFF[d]])],
+  ["diff", "Difficulty", ["easy", "moderate", "hard", "brutal", "maxed", "unknown"].map(d => [d, P.DIFF[d]])],
+  // Steam Hunters: achievements that can't be unlocked any more.
+  ...(L.games.some(g => g.unobtainable_left) || (LF && LF.can?.size) ? [["can", "Can it be 100%'d?", [["yes", "Yes"], ["no", "No, some can't be unlocked"]]]] : []),
   // Only when a game has a time to 100%.
   ...(L.games.some(g => g.est_left_h != null) || (LF && LF.time.size) ? [["time", "Time left", P.TIME_BUCKETS.map(([k, l]) => [k, l])]] : []),
   ["play", "Play time", P.PLAY_BUCKETS.map(([k, l]) => [k, l])],

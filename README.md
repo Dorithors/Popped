@@ -8,7 +8,7 @@
 
 **[Try the web demo](https://dorithors.github.io/Popped/)** in your browser! It has some preset games and every popup style to try. The live Steam store, news and guides are only in the Windows app.
 
-- **Knows what's quick to finish:** Steam's global unlock rates for every game you own, plus your own time to 100%.
+- **Knows what's quick to finish:** Steam's global unlock rates for every game you own, plus the time to 100% from Steam Hunters (or your own).
 - **Looks like a Steam client:** library, game pages, store, profiles, friends and downloads, built for achievement hunting.
 - **Popups in seven styles:** Steam, PS3, PS4, PS5, Xbox 360, Xbox One and Xbox Series.
 - **Runs on your PC:** your API key and data never leave it. Popped never handles payments or passwords.
@@ -39,7 +39,7 @@ A Steam-style page for each game:
 - **Play bar:** your progress, time to 100% and difficulty.
 - **Achievements:** easiest first, with progress bars like 44/50 and warnings for missable, online and grindy ones. Hidden achievements stay blurred until you reveal them.
 - **Hunt plan:** put your achievements in your own order, or let Popped do it, then pick a few as your goal for this session.
-- **On the side:** your time to 100% (with a HowLongToBeat link), a 100% forecast, notes, friends who own the game, your screenshots and play sessions.
+- **On the side:** the time to 100% (Steam Hunters' median, or your own, with a HowLongToBeat link), a 100% forecast, notes, friends who own the game, your screenshots and play sessions.
 - **Guides:** Steam guides and threads in a built-in reader, plus video guides. Add your own free YouTube API key to watch them inside Popped. Video guides use YouTube API Services: by using them you agree to the [YouTube Terms of Service](https://www.youtube.com/t/terms), and the [Google Privacy Policy](https://policies.google.com/privacy) applies.
 - **Achievement sets:** Steam's DLC and mode groups. You can count or skip each one.
 
@@ -84,6 +84,7 @@ Popped needs **Windows 10 or 11** (64-bit). Everything else is included, except 
    Setup isn't code signed yet, so Windows may say **"Windows protected your PC"**. Click **More info › Run anyway**. Every release is built from this repository, and its SHA-256 checksum is on the release page.
 2. Pick a look, choose how you want to update, then enter your Steam profile link and your [Steam Web API key](https://steamcommunity.com/dev/apikey).
 3. On Steam, set **Profile › Edit Profile › Privacy Settings › Game details** to **Public**.
+4. When your games are in, a short tour shows you around. You can take it again in **Settings › Look & window** or **Help › Take the tour**.
 
 Popped installs in `%LOCALAPPDATA%\Programs\Popped` and keeps your data in `%APPDATA%\Popped`, so updating never touches it. The uninstaller asks before deleting it.
 
@@ -161,7 +162,7 @@ Turn each one on or off in **Settings › Alerts**. Alerts work while Popped run
 
   You can change these thresholds in Settings.
 - **Achievement warnings** like online, missable and grind are guessed based on the description, so they can be wrong.
-- **No time to 100%:** enter your own on the game page (**Time to 100%** › **Use my time**). HowLongToBeat is linked there if you want to look it up.
+- **No time to 100%:** Steam Hunters may not have a median for that game yet. Enter your own on the game page (**Time to 100%** › **Use my time**). HowLongToBeat is linked there if you want to look it up.
 - **Found a bug?** Use **Help › Report a problem**. It saves a text file with your versions, settings and recent errors (no API keys, Steam ID or names) that you can add to a GitHub issue. Nothing is sent by itself.
 - **Window stays blank?** Run `Popped.exe --browser` to open Popped in your web browser instead.
 
@@ -175,4 +176,4 @@ The full plan is in the [roadmap](ROADMAP.md).
 
 Popped is free software under the [GNU General Public License v3.0](LICENSE). You can use, change and share it, as long as what you share stays under the same license.
 
-Popped isn't affiliated with or endorsed by Valve, Steam, Sony, Microsoft, Google, YouTube, HowLongToBeat, Map Genie, IGN or SteamGridDB. Their names are used only to say where data comes from or which style something is inspired by. Popped contains none of their logos, sounds or fonts. Game art in the screenshots belongs to its owners.
+Popped isn't affiliated with or endorsed by Valve, Steam, Sony, Microsoft, Google, YouTube, HowLongToBeat, Steam Hunters, Map Genie, IGN or SteamGridDB. Their names are used only to say where data comes from or which style something is inspired by. Popped contains none of their logos, sounds or fonts. Game art in the screenshots belongs to its owners.

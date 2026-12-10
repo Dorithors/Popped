@@ -1593,3 +1593,74 @@ a.sp-count:hover span { color: #fff; } .sp-count b { color: #fff; font-weight: 3
 .sh-props-row em { font-style: normal; font-size: 11px; color: var(--gold); margin-left: 4px; }
 .sh-props-path { font-family: Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; text-align: right; }
 .sh-props-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Store front extras (0.2.2): achievements switch, recommendations, categories, charts, lists, discovery queue. */
+.sh-store-opts { margin: -10px 0 16px; }
+.sh-fy-why { margin: -6px 0 10px; }
+.sh-spec-why { padding: 0 10px; font-size: 11.5px; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sh-specials.sm { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.sh-specials.sm .sh-spec-t { padding-bottom: 8px; }
+.sh-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.sh-cat { display: grid; place-items: center; min-height: 46px; background: #1f2e3d; color: #c7d5e0; padding: 6px 10px; font-size: 12.5px; text-transform: uppercase; letter-spacing: .05em; text-align: center; }
+.sh-cat:hover { background: #2f4a63; color: #fff; }
+.sh-sfilt { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 14px; }
+.sh-sfilt label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--t3); }
+.sh-sfilt .sh-chips { margin: 0; }
+.sh-stags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.sh-stag { display: inline-flex; align-items: center; gap: 5px; background: #2f4a63; color: #fff; border: 0; padding: 4px 9px; font-size: 12px; cursor: pointer; border-radius: 2px; }
+.sh-stag svg { width: 11px; height: 11px; opacity: .7; } .sh-stag:hover svg { opacity: 1; }
+.sh-input.small { padding: 3px 7px; font-size: 12px; width: 150px; }
+.sh-lmore { text-align: center; padding: 14px 0; min-height: 20px; }
+.sh-chart-note { margin: -6px 0 10px; }
+.sh-chart-row { display: flex; align-items: center; gap: 10px; }
+.sh-chart-row > .sh-rel { flex: 1; min-width: 0; margin-left: 0; }
+.sh-chart-n { width: 30px; flex: none; text-align: right; font-size: 15px; color: var(--t3); }
+.sh-chart-peak { color: #c7d5e0; font-weight: 600; }
+.sh-chart-row em.up { color: #a4d007; font-style: normal; margin-left: 6px; } .sh-chart-row em.down { color: #c35c2c; font-style: normal; margin-left: 6px; }
+.sh-q { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); background: #0f1922; box-shadow: 0 0 10px rgba(0,0,0,.6); }
+.sh-q-img { aspect-ratio: 616 / 353; background: #111; overflow: hidden; display: block; position: relative; }
+.sh-q-img img { width: 100%; height: 100%; object-fit: cover; }
+.sh-q-t { padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; background: #16212c; min-width: 0; }
+.sh-q-t h3 { margin: 0; font-size: 22px; font-weight: 400; color: #fff; }
+.sh-q-t p { margin: 0; color: #acb2b8; font-size: 13px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.sh-q-t .sh-price { align-self: flex-start; margin-top: auto; }
+.sh-q-why { font-size: 12px; color: #66c0f4; }
+.sh-q-acts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 12px; }
+.sh-q-acts .sh-btn svg { width: 13px; height: 13px; vertical-align: -2px; }
+.sh-q-end { padding: 40px 0; text-align: center; display: flex; flex-direction: column; gap: 14px; align-items: center; }
+.sh-q-end b { font-size: 16px; font-weight: 400; color: #e0e2e4; }
+.sh-q-note { margin-top: 14px; }
+.sh-ultra { margin-left: 8px; font-size: 11.5px; font-weight: 400; color: #c99a5b; white-space: nowrap; }
+
+/* ---------- Steam Hunters: can't be unlocked, hunter numbers, profile strip ---------- */
+.sh-danger { display: inline-flex; align-items: center; margin-left: 6px; color: var(--brutal); vertical-align: -2px; cursor: help; }
+.sh-danger svg { width: 15px; height: 15px; }
+.sh-unob { display: flex; gap: 12px; align-items: flex-start; margin: 10px 0 0; padding: 10px 14px; background: rgba(226, 80, 63, .08); border-left: 3px solid var(--brutal); }
+.sh-unob svg { width: 16px; height: 16px; color: var(--brutal); margin-top: 2px; flex: none; }
+.sh-unob b { display: block; color: #fff; font-weight: 600; } .sh-unob span { font-size: 12.5px; color: var(--t3); }
+.sh-hunt-n { font-size: 12px; color: #a4c4d8; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.sh-hunt-n em { font-style: normal; color: var(--blue); font-weight: 700; }
+.sh-dlcnote { display: flex; gap: 12px; align-items: flex-start; padding: 10px 14px; margin-bottom: 12px; background: rgba(0,0,0,.25); border-left: 3px solid var(--moderate); }
+.sh-dlcnote.paid { border-left-color: var(--hard); } .sh-dlcnote.ok { border-left-color: var(--easy); }
+.sh-dlcnote svg { width: 18px; height: 18px; color: var(--t2); margin-top: 1px; flex: none; }
+.sh-dlcnote b { display: block; color: #fff; font-weight: 600; margin-bottom: 2px; }
+.sh-dlcnote span { font-size: 12.5px; color: var(--t3); }
+.sh-shu { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: -8px 0 20px; font-size: 12.5px; color: var(--t2); }
+.sh-shu:empty { display: none; }
+.sh-shu b { color: #fff; font-weight: 600; }
+.sh-shu-l { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--t3); }
+.sh-shu .sh-link { margin-left: auto; }
+.sh-unob-t { display: inline-flex; align-items: center; gap: 5px; color: var(--brutal); }
+.sh-unob-t svg, .sh-flag.warn svg { width: 13px; height: 13px; }
+.sp-shu .sp-shu-h { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--t3); margin-bottom: 6px; }
+.sp-shu .sh-link { display: inline-flex; margin-top: 8px; font-size: 12px; }
+.sh-bstat > div:has(.sh-danger) { flex-flow: row wrap; align-items: center; }
+.sh-bstat > div:has(.sh-danger) label { flex-basis: 100%; }
+.d-maxed { color: #c9a75a; }
+.sh-rowsh { display: flex; gap: 10px; align-items: center; font-size: 11.5px; color: #8fa3b3; min-height: 0; }
+.sh-rowsh:empty { display: none; }
+.sh-rowsh span { display: inline-flex; align-items: center; gap: 4px; }
+.sh-rowsh svg { width: 12px; height: 12px; }
+.sh-rowsh .sh-danger { margin-left: 0; }
+.sh-rel-t b > .sh-rel-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-rel-t b > :not(.sh-rel-n) { flex: none; }

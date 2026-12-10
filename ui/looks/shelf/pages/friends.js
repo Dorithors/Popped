@@ -1,6 +1,6 @@
 /* Shelf: the friends list and friend profiles. */
 import { pConnect } from "./connect.js";
-import { spFill, spShell } from "./profile.js";
+import { drawShUser, spFill, spShell } from "./profile.js";
 import { av, I, pctBar, stateCls, vsBar } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
@@ -102,8 +102,10 @@ export async function pFriend(main, sid, preloaded, query) {
         <div id="shFpGames"></div></section>`}
       <section class="sp-sec" id="spComments"></section>`,
     side: `<div class="sp-box sp-status ${stateCls(p)}"><b class="sh-pres ${stateCls(p)}">${esc(P.presence(p))}</b>${p.state === "ingame" && p.game ? `<a class="sh-link" href="${gameLink(p.game.appid, inLib(p.game.appid))}">${esc(p.game.name || "View game")}</a>` : ""}
-        <span class="sh-dim small">${x.stranger ? "Not on your friends list · " : ""}${p.created ? `Member since ${new Date(p.created * 1000).getFullYear()}` : ""}${x.owned_count ? ` · ${P.plural(x.owned_count, "game")}` : ""}</span></div>`,
+        <span class="sh-dim small">${x.stranger ? "Not on your friends list · " : ""}${p.created ? `Member since ${new Date(p.created * 1000).getFullYear()}` : ""}${x.owned_count ? ` · ${P.plural(x.owned_count, "game")}` : ""}</span></div>
+      <div class="sp-box sp-shu" id="spShu" hidden></div>`,
   });
+  drawShUser($("#spShu", el), sid, p.name);
   // Their recent activity.
   const ra = $("#spRecentF", el);
   if (ra && x.recent.length) ra.innerHTML = `<h3>Recent activity <span class="sh-count">${P.hrs(x.recent.reduce((t, r) => t + (r.hours_2w || 0), 0))} past 2 weeks</span></h3>` + x.recent.map(g => `<div class="sp-ra">

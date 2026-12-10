@@ -367,8 +367,70 @@ def fake_progress(steamid, appid: int) -> tuple[dict, float]:
     return out, 1.0
 
 
+UNOB_GAME = 205100  # One demo game with an achievement that can't be unlocked any more.
+
+
+def fake_steamhunters(appids):
+    """Steam Hunters numbers for the demo library and wishlist; store lists ask the real site."""
+    out, rest = {}, []
+    for a in appids:
+        if a in DB or a in WISHLIST:
+            n = 200 + a % 4000
+            g = DB.get(a) or {}
+            out[a] = {
+                "hunters": n,
+                "perfected": n // 7,
+                "perfect_rate": round(100 / 7, 1),
+                "median_h": g.get("h100") or 30 + a % 90,
+                "points": 100 + a % 900,
+                "ach_count": len(g.get("achs") or []) or 40,
+                "unobtainable": 1 if a == UNOB_GAME else 0,
+                "base_completed": n // 7,
+                "completed": n // 7,
+                "paid_dlc": False,
+            }
+        else:
+            rest.append(a)
+    if rest and _real_sh:
+        out.update(_real_sh(rest))
+    return out
+
+
+def fake_unobtainable(appid):
+    g = DB.get(int(appid))
+    if not g or int(appid) != UNOB_GAME:
+        return []
+    return [a["api"] for a in g["achs"] if not a["got"]][-1:]
+
+
+def fake_sh_user(sid):
+    return {
+        "found": True,
+        "updated": True,
+        "points": 48210,
+        "perfect": 31,
+        "completed": 38,
+        "started": 140,
+        "agc": 41.6,
+        "achievements": 5210,
+        "legendary": 12,
+        "url": f"https://steamhunters.com/profiles/{sid}",
+    }
+
+
+_real_sh = None
+
+
 def install():
+    global _real_sh
     import steamlocal
+    import store
+    import userprofile
+
+    _real_sh = store.steamhunters
+    store.steamhunters = fake_steamhunters
+    store.sh_unobtainable = fake_unobtainable
+    userprofile.steamhunters_user = fake_sh_user
 
     steamlocal.ach_progress = fake_progress
     steamlocal.installed = fake_installed

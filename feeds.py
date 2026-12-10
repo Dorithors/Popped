@@ -45,8 +45,26 @@ TTL = {
 
 # The saved copies.
 # Old cache keys from sources or formats Popped no longer uses.
-OLD_KEYS = ("news:", "news2:", "game:", "maps:", "yt:", "shach:", "shuser:", "store:hunt")
-OLD_KEYS += ("store:app3:", "store:extras:", "store:extras2:")
+OLD_KEYS = (
+    "news:",
+    "news2:",
+    "game:",
+    "maps:",
+    "yt:",
+    "shach:",
+    "shuser:",
+    "store:hunt:",
+    "store:foryou:",
+)
+OLD_KEYS += (
+    "store:app3:",
+    "store:extras:",
+    "store:extras2:",
+    "store:front:",
+    "store:browse:",
+    "store:app4:",
+    "store:extras3:",
+)
 lock = threading.Lock()
 entries: dict = {}
 building: set[str] = set()

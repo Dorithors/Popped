@@ -10,7 +10,8 @@
 
   // Live Steam features give empty answers.
   const LIVE = {
-    store_front: () => ({}), store_search: () => ({ items: [] }), store_app: () => null, store_browse: () => ({ items: [] }),
+    store_front: () => ({}), store_search: () => ({ items: [] }), store_app: () => null, store_list: () => ({ items: [], next: null }), store_charts: () => ({ played: [] }), store_hunt: () => ({ off: true }), store_sh: () => ({}), steamhunters_user: () => null,
+    store_for_you: () => ({ items: [] }), store_queue: () => ({ items: [] }), store_tags: () => [],
     store_reviews: () => ({ items: [] }), store_app_extras: () => ({}), store_app_friends: () => [], read_community: () => ({ error: APP_ONLY }),
     home_feed: () => ({ items: [], groups: [] }), releases: () => ({ released: [], upcoming: [] }), game_extras: () => ({ news: [], guides: [], threads: [] }),
     videos: () => ({ items: [], need_key: false }), ach_search: () => ({ guides: [], threads: [] }), community_profile: () => null,

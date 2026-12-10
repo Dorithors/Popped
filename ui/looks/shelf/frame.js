@@ -51,6 +51,7 @@ const TITLE_MENUS = () => ({
     { label: "Open Steam downloads", on: () => P.actions.openUrl("steam://open/downloads") },
   ],
   Help: [
+    { label: "Take the tour", on: () => P.tour?.start() },
     { label: "Keyboard shortcuts", hint: "?", on: () => P.showShortcuts() },
     { label: "Test an achievement popup", on: () => P.go("settings/popups") },
     { sep: true },

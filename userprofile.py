@@ -345,6 +345,29 @@ def year_review(b, year: int | None = None) -> dict:
 # --------------------------------------------------------------------------- #
 # Steam profile page.
 # --------------------------------------------------------------------------- #
+def steamhunters_user(sid: str) -> dict:
+    """Public Steam Hunters numbers for a Steam profile (read-only; cached 6 hours)."""
+
+    def build():
+        d = feeds.get_json(f"https://steamhunters.com/api/steam-users/{sid}")
+        if not isinstance(d, dict) or not d.get("steamId"):
+            return {"found": False, "url": f"https://steamhunters.com/profiles/{sid}"}
+        return {
+            "found": True,
+            "updated": bool(d.get("isProfileUpdated")),
+            "points": d.get("points"),
+            "perfect": d.get("perfectGameCount"),
+            "completed": d.get("completedGameCount"),
+            "started": d.get("startedGameCount"),
+            "agc": d.get("agc"),
+            "achievements": d.get("achievementUnlockCount"),
+            "legendary": d.get("legendaryAchievementUnlockCount"),
+            "url": f"https://steamhunters.com/profiles/{sid}",
+        }
+
+    return feeds.cached(f"sh2user:{sid}", "game", build)
+
+
 def community(sid: str, force: bool = False) -> dict:
     """The extras of a public Steam profile: background, avatar frame, summary, counts, friends
     and comments. Cached for 6 hours.

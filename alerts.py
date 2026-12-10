@@ -21,6 +21,7 @@ DEFAULTS = {
     "deadlines": True,
     "events": True,
     "challenges": True,
+    "unobtainable": True,
     "streak_time": "20:00",
 }
 HOUR, DAY = 3600, 86400
@@ -54,6 +55,7 @@ class Alerts:
             "patches": (self.check_patches, 3 * HOUR),
             "sales": (self.check_sales, 6 * HOUR),
             "friends": (self.check_friends, 6 * HOUR),
+            "unobtainable": (self.check_unobtainable, 6 * HOUR),
         }
 
     @property
@@ -234,6 +236,42 @@ class Alerts:
                     latest.get("title", "New patch notes"),
                     f"#/game/{appid}",
                 )
+        self.save()
+
+    def check_unobtainable(self):
+        """An achievement you still need in a game you're hunting can't be unlocked any more
+        (Steam Hunters, saved by the refresh)."""
+        app = self.app
+        if not app.settings.get("steamhunters", True):
+            return
+        seen = self.state.get("unob")
+        first = seen is None
+        seen = self.state.setdefault("unob", {})
+        recent = time.time() - 60 * DAY
+        for g in app.lib.get("games", []):
+            appid = g["appid"]
+            got = sum(a["achieved"] for a in g["achievements"])
+            hunting = appid in app.user.get("tracked", []) or (
+                got and got < g["total_ach"] and g.get("last_played", 0) > recent
+            )
+            unob = set(app.unobtainable(appid))
+            known = set(seen.get(str(appid)) or [])
+            if unob:
+                seen[str(appid)] = sorted(unob)
+            else:
+                seen.pop(str(appid), None)
+            new = [a for a in g["achievements"] if a["api"] in unob - known and not a["achieved"]]
+            if first or not hunting or not new:
+                continue
+            names = ", ".join(a["name"] for a in new[:2]) + (
+                f" and {len(new) - 2} more" if len(new) > 2 else ""
+            )
+            self.push(
+                "unobtainable",
+                f"{g['name']}: {plural(len(new), 'achievement')} can't be unlocked any more",
+                f"{names}. Steam Hunters lists {'it' if len(new) == 1 else 'them'} as unobtainable.",
+                f"#/game/{appid}",
+            )
         self.save()
 
     def check_deadlines(self):

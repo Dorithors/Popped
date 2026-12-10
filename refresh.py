@@ -544,6 +544,10 @@ class RefreshPart(backend.BackendPart):
             except Exception:  # noqa: BLE001  achievement sets are optional
                 pass
             try:
+                self._sh_update(games)
+            except Exception:  # noqa: BLE001  Steam Hunters is optional
+                pass
+            try:
                 self._fetch_sgdb([g["appid"] for g in games])
             except Exception:  # noqa: BLE001  art is optional; the UI falls back to plain CDN paths
                 pass
@@ -703,6 +707,7 @@ class RefreshPart(backend.BackendPart):
                         "discount": st.get("discount", 0),
                         "total_ach": len(pcts),
                         "rarest_pct": round(min(pcts), 1),
+                        "diff_pct": backend.hunt_pct(pcts, pcts),
                         "genres": st.get("genres", []),
                         "deck": st.get("deck", "unknown"),
                         "controller": st.get("controller", "none"),
@@ -711,6 +716,10 @@ class RefreshPart(backend.BackendPart):
             self._fetch_sgdb([o["appid"] for o in out])
             self.wishlist = {"items": out, "refreshed_at": time.time()}
             backend.save_json(backend.F_WISHLIST, self.wishlist)
+            try:
+                self._sh_update(out)  # Median times for the wishlist.
+            except Exception:  # noqa: BLE001  Steam Hunters is optional
+                pass
         except Exception as e:
             self.wishlist["error"] = str(e)
         finally:
@@ -749,6 +758,37 @@ class RefreshPart(backend.BackendPart):
         self._p(done=len(need))
         backend.save_json(backend.F_SETS, self.sets)
 
+    def _sh_update(self, games: list[dict]):
+        """Steam Hunters numbers per game (median 100% time, perfect rate, unobtainable
+        achievements), every 7 to 13 days, spread by appid. Only when it's switched on."""
+        import store
+
+        if not store.sh_on(self):
+            return
+        now = time.time()
+
+        def due(a: int) -> bool:
+            at = ((self.store.get(str(a)) or {}).get("sh") or {}).get("at", 0)
+            return now - at > (7 + a % 7) * 86400
+
+        need = [g["appid"] for g in games if due(g["appid"])]
+        if not need:
+            return
+        self._p("Checking Steam Hunters", 0, len(need))
+        got = store.steamhunters(need)
+        if not got:
+            return  # Unreachable: keep the old numbers.
+        for a in need:
+            st = self.store.setdefault(str(a), {"at": 0})
+            sh = got.get(a) or {}
+            if sh.get("unobtainable"):
+                old = st.get("sh") or {}
+                same = old.get("unobtainable") == sh["unobtainable"] and old.get("unob")
+                sh["unob"] = old["unob"] if same else store.sh_unobtainable(a)
+            st["sh"] = {**sh, "at": now}
+        self._p(done=len(need))
+        backend.save_json(backend.F_STORE, self.store)
+
     def _store_update(self, appids: list[int], force: bool = False, max_age: float = 30 * 86400):
         """Store details and art paths for games that are missing or outdated."""
 
@@ -765,7 +805,7 @@ class RefreshPart(backend.BackendPart):
             old = self.store.get(str(a)) or {}
             # Remember misses too, so they aren't asked every refresh.
             self.store[str(a)] = {
-                **({k: old[k] for k in ("sgdb",) if k in old}),
+                **({k: old[k] for k in ("sgdb", "sh") if k in old}),
                 **(got.get(a) or {"ok": False, "v": STORE_V, "at": time.time(), "assets": {}}),
             }
         self._p(done=len(need))

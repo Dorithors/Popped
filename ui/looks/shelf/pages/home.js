@@ -27,7 +27,7 @@ function tileRow(games, grouped) {
 let contPick = null;
 function contCandidates(L, H) {
   const seen = new Set(), out = [];
-  const add = g => { if (g && g.total_ach && !g.done && !seen.has(g.appid)) { seen.add(g.appid); out.push(g); } };
+  const add = g => { if (g && g.total_ach && !P.finished(g) && !seen.has(g.appid)) { seen.add(g.appid); out.push(g); } };
   L.games.filter(g => g.tracked && g.unlocked).sort((a, b) => (b.last_played || 0) - (a.last_played || 0)).forEach(add);
   // Started games first, then recent games.
   (H.recent || []).filter(g => g.unlocked).forEach(add);

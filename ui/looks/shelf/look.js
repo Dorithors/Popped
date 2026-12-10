@@ -17,6 +17,7 @@ import { pStats } from "./pages/stats.js";
 import { pApp, pStore, stopMedia } from "./pages/store.js";
 import { pWishlist } from "./pages/wishlist.js";
 import { closeMenu } from "./shared.js";
+import { TOUR } from "./tour.js";
 const P = window.Popped, $ = P.$, $$ = P.$$;
 
 const PAGES = { challenges: pChallenges, calendar: pCalendar, player: pPlayer, next: pNext, me: pMe, friend: pFriend, read: pRead, store: pStore, app: pApp, home: pHome, library: pLibrary, wishlist: pWishlist, stats: pStats, friends: pFriends, settings: pSettings, game: pGame, connect: pConnect, downloads: pDownloads };
@@ -69,4 +70,4 @@ P.on("refreshed", () => { drawMe(); sideChanged(); });
 /* Menu sounds. */
 const sounds = { select: [[1400, 0, .03, "triangle", .035]], move: [[900, 0, .02, "sine", .02]], back: [[700, 0, .04, "triangle", .03]] };
 
-P.registerLook({ id: "shelf", mount, render, sounds, save: savePage, restore: restorePage, snapshot, showSnapshot, pageSearch });
+P.registerLook({ id: "shelf", mount, render, sounds, save: savePage, restore: restorePage, snapshot, showSnapshot, pageSearch, tour: TOUR });

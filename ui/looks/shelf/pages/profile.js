@@ -1,5 +1,5 @@
 /* Shelf: the profile frame for you, friends and looked-up profiles. */
-import { lvlColor, pctBar } from "../shared.js";
+import { I, lvlColor, pctBar } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, esc = P.esc;
 
 export function spShell(o) {
@@ -59,4 +59,19 @@ export async function spRecent(el, sid) {
         ${g.total ? `<div class="sp-ra-ach"><span>Achievement progress <b>${g.unlocked}</b> of ${g.total}</span>${pctBar(100 * g.unlocked / g.total, g.unlocked >= g.total ? "gold" : "")}
           <div class="sp-ra-icons">${(g.unlocks || []).slice(0, 7).map(u => `<i title="${esc(u.name)}${u.t ? " · " + P.fmtDate(u.t) : ""}" style="${(u.icon || u.game_icon) ? `background-image:url('${esc(P.cached(u.icon || u.game_icon))}')` : ""}"></i>`).join("")}${g.unlocked > 7 ? `<em>+${g.unlocked - 7}</em>` : ""}</div></div>` : ""}</div></div>`).join("")
     : `<div class="sh-dim small">Nothing played in the past two weeks.</div>`}`;
+}
+
+/* Steam Hunters numbers for a profile (read-only, credited). sid null = you. */
+export async function drawShUser(el, sid, name) {
+  if (!el || P.state.settings.steamhunters === false) return;
+  const r = await P.data.shUser(sid).catch(() => null);
+  if (!r || !document.contains(el)) return;
+  const link = `<a class="sh-link" href="${esc(r.url)}">${r.found && r.updated ? "Data: Steam Hunters" : "Add it on steamhunters.com"} ${I.ext}</a>`;
+  el.hidden = false;
+  el.innerHTML = r.found && r.updated
+    ? `<div class="sp-shu-h">Steam Hunters</div><div class="sp-count"><span>Points</span><b>${P.nf.format(r.points || 0)}</b></div>
+       <div class="sp-count"><span>Perfect games</span><b>${P.nf.format(r.perfect || 0)}</b></div>
+       <div class="sp-count"><span>Average completion</span><b>${(r.agc || 0).toFixed(1)}%</b></div>
+       ${r.legendary ? `<div class="sp-count"><span>Legendary</span><b>${P.nf.format(r.legendary)}</b></div>` : ""}${link}`
+    : `<div class="sp-shu-h">Steam Hunters</div><div class="sh-dim small">${esc(name || "This profile")} isn't on Steam Hunters yet.</div>${link}`;
 }

@@ -31,6 +31,7 @@ export const I = {
   download: sv('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),
   clock: sv('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
   flag: sv('<path d="M5 21V4h11l-1.5 4L16 12H5"/>'),
+  danger: sv('<path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4.5M12 17.2v.3"/>'),
   grip: sv('<path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01"/>'),
   pin: sv('<path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/>'),
   note: sv('<path d="M5 3h10l4 4v14H5z"/><path d="M9 11h6M9 15h6"/>'),
@@ -42,10 +43,18 @@ export const I = {
 };
 
 export const pctBar = (pct, cls = "") => `<div class="sh-pbar ${cls}"><i style="width:${Math.max(0, Math.min(100, pct || 0))}%"></i></div>`;
-export const diffTag = g => `<span class="sh-diff d-${g.diff}" title="${esc(P.diffHint(g.diff))}">${P.DIFF[g.diff] || "Unknown"}</span>`;
+export const diffTag = g => `<span class="sh-diff d-${g.diff}" title="${esc(P.diffHint(g.diff))}">${P.DIFF[g.diff] || "Unknown"}</span>`
+  + (g.ultra_left && !["brutal", "done", "maxed"].includes(g.diff) ? `<span class="sh-ultra" title="Achievements left that fewer than ${P.state.settings.diff?.hard ?? 1}% of the players who started have unlocked">+${g.ultra_left} ultra rare</span>` : "")
+  + dangerTag(g);
+/* Achievements that can't be unlocked any more (Steam Hunters): a 100% isn't possible. */
+export const unobLeft = g => g.done ? 0 : g.unobtainable_left ?? g.sh?.unobtainable ?? 0;
+export const dangerTag = g => {
+  const n = unobLeft(g);
+  return n ? `<span class="sh-danger" title="${n === 1 ? "1 achievement can't" : `${n} achievements can't`} be unlocked any more, so a 100% isn't possible (Steam Hunters)">${I.danger}</span>` : "";
+};
 export const flagTags = g => Object.entries(g.flags_left || {}).map(([k, n]) =>
   `<span class="sh-flag" title="${esc(P.FLAG_HINT[k] || "")}">${I[k] || ""}${P.FLAGS[k] || k} <b>${n}</b></span>`).join("");
-export const timeLeft = g => g.done ? "Complete" : g.est_left_h == null ? "No estimate" : `${P.fmtH(g.est_left_h)} left`;
+export const timeLeft = g => g.done ? "Complete" : g.maxed ? "Maxed out" : g.est_left_h == null ? "No estimate" : `${P.fmtH(g.est_left_h)} left`;
 /* Tall cover. Progress, time left and difficulty show on hover. */
 export function cover(g) {
   return `<a class="sh-cov ${g.done ? "is-done" : ""} ${g.installed === false ? "not-inst" : ""}" href="#/${g.no_ach ? "app" : "game"}/${g.appid}" data-appid="${g.appid}" title="${esc(g.name)}">

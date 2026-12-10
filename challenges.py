@@ -420,7 +420,7 @@ def candidates(b, steamids: list[str] | None = None) -> list[dict]:
     out = []
     for game in b.lib.get("games", []):
         summary = b.summary(game, pace)
-        if summary["done"] or not b.visible(summary):
+        if summary["done"] or summary["maxed"] or not b.visible(summary):
             continue
         owners = [
             s

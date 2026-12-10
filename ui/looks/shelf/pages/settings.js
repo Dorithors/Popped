@@ -154,6 +154,10 @@ const CUSTOM = {
       <button class="sh-btn ghost">${have === 2 ? "Make again" : "Make shortcuts"}</button>`;
     el.querySelector("button").onclick = async () => { await P.settingsApi.makeShortcuts(); CUSTOM.shortcuts(el); };
   },
+  tour(el) {
+    el.innerHTML = `<button class="sh-btn ghost">Take the tour</button>`;
+    el.querySelector("button").onclick = () => P.tour.start();
+  },
   async startup(el) {
     const ns = await P.settingsApi.notifierStatus();
     el.innerHTML = `<label class="sh-tog"><input type="checkbox" ${ns.startup ? "checked" : ""} ${ns.windows ? "" : "disabled"}><span></span></label>`;

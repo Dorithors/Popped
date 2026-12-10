@@ -140,7 +140,7 @@ def overview(b) -> dict:
     games, hours_left, unknown = [], 0.0, 0
     for g in b.lib.get("games", []):
         summary = b.summary(g, pace)
-        if summary["done"] or not summary["unlocked"] or not b.visible(summary):
+        if summary["done"] or summary["maxed"] or not summary["unlocked"] or not b.visible(summary):
             continue
         if summary["est_left_h"] is None:
             unknown += 1
@@ -279,7 +279,7 @@ def event_games(b, limit: int = 40) -> list[tuple[int, str]]:
         if len(picked) >= limit:
             break
         summary = b.summary(game, pace)
-        if not summary["done"] and b.visible(summary):
+        if not summary["done"] and not summary["maxed"] and b.visible(summary):
             picked.setdefault(game["appid"], game["name"])
     return list(picked.items())[:limit]
 

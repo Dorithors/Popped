@@ -10,7 +10,7 @@ export async function pNext(main) {
   const genres = L.genres.slice(0, 12).map(([g]) => g);
   const chips = (k, opts) => `<div class="sh-nx-chips">${opts.map(([v, l]) => `<button data-nx="${k}" data-v="${esc(v)}" class="${String(NX[k]) === String(v) ? "on" : ""}">${esc(l)}</button>`).join("")}</div>`;
   // Without any times to 100%, the time question is hidden.
-  const timed = L.games.filter(g => !g.done && !g.hidden && g.est_left_h != null).length;
+  const timed = L.games.filter(g => !P.finished(g) && !g.hidden && g.est_left_h != null).length;
   if (!timed) NX.time = "";
   main.innerHTML = `<div class="sh-page sh-nextpage"><h1 class="sh-nx-h">What should I hunt next?</h1>
     <div class="sh-nx-q"><label>How much time do you have?</label>${timed
@@ -25,7 +25,7 @@ export async function pNext(main) {
     const left = g => g.est_left_h;
     const scored = [];
     for (const g of L.games) {
-      if (g.done || g.hidden) continue;
+      if (P.finished(g) || g.hidden) continue;
       const h = left(g), why = [];
       if (NX.inst && !g.installed) continue;
       if (NX.ctrl && !["full", "partial"].includes(g.controller)) continue;

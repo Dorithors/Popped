@@ -20,6 +20,7 @@ What i have planned, in order. There are no dates, each version comes out when i
 ### 0.2: Polish and reporting problems ✓
 - [x] **Report a problem:** collects `error.log` and system details into one file to attach to a GitHub issue. Nothing is sent by itself.
 - [x] **Beta channel:** a Settings option to get preview releases early.
+- [x] **Tour:** a short walk through Popped that points at each part of the window. You can take it again in Settings.
 - [x] Fixes and polish across Shelf.
 
 ### 0.3: Comfort, languages and your data
@@ -27,7 +28,6 @@ What i have planned, in order. There are no dates, each version comes out when i
 - [ ] **Light theme for Shelf:** next to the dark one. Other looks keep their own style.
 - [ ] **Translations:** Dutch, German, French, Spanish and Portuguese (Brazil).
 - [ ] **Community translations:** anyone can add a language through one file and a pull request.
-- [ ] **Setup tour:** a short guided tour after the first launch.
 - [ ] **Keyboard shortcut editor:** change every shortcut yourself.
 - [ ] **Low resource mode:** use less memory and CPU while a game runs.
 - [ ] **Easier backup and restore:** move everything to another PC in a few clicks. API keys are never included.
