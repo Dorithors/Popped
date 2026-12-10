@@ -198,7 +198,7 @@ function render(p){
         <div class="l0">${head}</div>
         <div class="l1 ell">${esc(p.completion ? p.game : p.name)}</div>
         <div class="l2">${esc(p.completion ? "All achievements unlocked" : p.desc || p.game)}</div>
-        ${tot ? `<div class="prog"><div class="bar"><i></i></div><span>${now}/${tot}</span></div>` : ""}</div></div>`;
+        ${tot && p.completion ? `<div class="prog"><div class="bar"><i></i></div><span>${now}/${tot}</span></div>` : ""}</div></div>`;
     }
     case "xone": {
       const head = p.completion ? "Game completed" : t === "rare" ? `${diamond()} Rare achievement unlocked` : "Achievement unlocked";
