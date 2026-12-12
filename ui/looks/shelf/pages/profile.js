@@ -26,7 +26,7 @@ export async function spFill(root, sid, { comments = true, side = true } = {}) {
   if (lvEl && lvEl.textContent === "?" && c.level != null) { lvEl.textContent = c.level; lvEl.style.borderColor = lvlColor(c.level); }
   const bg = $("#spBg", root);
   if (c.bg_video && (c.bg_video.webm || c.bg_video.mp4)) {
-    bg.innerHTML = `<video autoplay muted loop playsinline poster="${esc(P.cached(c.bg_video.poster))}">${c.bg_video.webm ? `<source src="${esc(c.bg_video.webm)}" type="video/webm">` : ""}${c.bg_video.mp4 ? `<source src="${esc(c.bg_video.mp4)}" type="video/mp4">` : ""}</video>`;
+    bg.innerHTML = `<video ${P.lowRes ? "" : "autoplay"} muted loop playsinline poster="${esc(P.cached(c.bg_video.poster))}">${c.bg_video.webm ? `<source src="${esc(c.bg_video.webm)}" type="video/webm">` : ""}${c.bg_video.mp4 ? `<source src="${esc(c.bg_video.mp4)}" type="video/mp4">` : ""}</video>`;
   } else if (c.bg_image) bg.style.backgroundImage = `url('${P.cached(c.bg_image)}')`;
   if (c.frame) { const f = $("#spFrame", root); f.src = P.cached(c.frame); f.hidden = false; }
   $("#spReal", root).innerHTML = [c.real_name ? `<bdi>${esc(c.real_name)}</bdi>` : "", c.location ? `${c.flag ? `<img src="${esc(P.cached(c.flag))}" alt="">` : ""}${esc(c.location)}` : ""].filter(Boolean).join(" · ");

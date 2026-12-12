@@ -57,7 +57,7 @@ export async function pGame(main, arg) {
   $("#shMore").onclick = e => menu(e.currentTarget, [
     { label: "Set a deadline…", on: () => editDeadline({ appid: g.appid }, g) },
     { label: "Share card…", hint: g.done ? "Perfect game" : `${g.unlocked}/${g.total_ach}`, on: () => P.shareCard("game", g, `${g.name} ${g.done ? "100%" : "progress"}`) },
-    { label: "Open in-game companion", hint: (S.settings.companion || {}).hotkey || "Ctrl+Shift+Tab", on: () => P.settingsApi.openCompanion(g.appid) },
+    { label: "Open in-game companion", hint: P.keyText("companion"), on: () => P.settingsApi.openCompanion(g.appid) },
     { label: "Hide from library", on: () => P.actions.hide(g.appid, true).then(() => P.go("library")) },
     { label: "Properties…", on: () => openProps(g.appid) },
     { sep: true },

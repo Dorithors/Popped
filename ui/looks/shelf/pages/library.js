@@ -70,7 +70,8 @@ export async function pLibrary(main) {
       <label class="sh-sortby">Sort by <select class="sh-select" id="shSort">${sorts.map(([k, [l]]) => `<option value="${k}" ${F.sort === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="sh-sortby">Group by <select class="sh-select" id="shGroup">${groupBys.map(([k, l]) => `<option value="${k}" ${libGroup === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <button class="sh-link sh-lgrp-all" id="shShutAll" hidden></button>
-      <label class="sh-covsize" title="Cover size">${I.stack}<input type="range" id="shCovW" min="${COV_MIN}" max="${COV_MAX}" step="10" value="${covW}" aria-label="Cover size"></label></div>
+      <label class="sh-covsize" title="Cover size">${I.stack}<input type="range" id="shCovW" min="${COV_MIN}" max="${COV_MAX}" step="10" value="${covW}" aria-label="Cover size"></label>
+      <button class="sh-ico" id="shExp" title="Export this list">${I.download}</button></div>
     <div class="sh-fpanel" id="shFPanel" ${filtersOpen ? "" : "hidden"}>
       ${groups.map(([k, l, opts]) => `<div class="sh-fgrp ${k === "genres" ? "wide" : ""}"><h4>${l}</h4><div class="sh-fopts">${opts.map(([v, lab, n]) =>
         `<label><input type="checkbox" data-k="${k}" value="${esc(v)}" ${F[k].has(v) ? "checked" : ""}><span>${esc(lab)}</span>${n != null ? `<em>${n}</em>` : ""}</label>`).join("")}</div></div>`).join("")}
@@ -80,9 +81,10 @@ export async function pLibrary(main) {
     <div class="sh-fchips" id="shFChips"></div>
     <div class="sh-libgrid" id="shGrid" style="--cov-w:${covW}px"></div></div>`;
   const label = (k, v) => ((groups.find(g => g[0] === k) || [, , []])[2].find(o => o[0] === v) || [v, v])[1];
+  let shown = [];   // For the export button.
   const draw = () => {
     if (P.route.name !== "library" || !$("#shGrid")) return;   // Left the page.
-    const list = P.filterGames(shownGames(L), F), n = P.filterCount(F);
+    const list = shown = P.filterGames(shownGames(L), F), n = P.filterCount(F);
     $("#shLibT").textContent = side.show === "ach" ? "All games" : SHOW.find(([k]) => k === side.show)[1];
     $("#shCnt").textContent = `(${list.length})`;
     $("#shFN").hidden = !n; $("#shFN").textContent = n;
@@ -139,6 +141,7 @@ export async function pLibrary(main) {
   libDraw = draw;
   $("#shFOpen").onclick = () => { filtersOpen = !filtersOpen; $("#shFPanel").hidden = !filtersOpen; $("#shFOpen").classList.toggle("open", filtersOpen); };
   $$("#shFPanel input[data-k]").forEach(i => i.onchange = () => { const s = F[i.dataset.k]; i.checked ? s.add(i.value) : s.delete(i.value); draw(); });
+  $("#shExp").onclick = () => shown.length ? P.exportAsk({ what: "library", ids: shown.map(g => g.appid), label: `Export ${P.nf.format(shown.length)} game${shown.length === 1 ? "" : "s"}` }) : P.toast("There are no games to export.");
   $("#shNoOnline").onchange = e => { F.noOnline = e.target.checked; draw(); };
   $("#shSort").onchange = e => { F.sort = e.target.value; draw(); };
   $("#shGroup").onchange = e => { libGroup = e.target.value; localStorage.setItem("shelf.libGroup", libGroup); draw(); };

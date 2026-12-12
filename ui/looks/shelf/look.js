@@ -70,4 +70,12 @@ P.on("refreshed", () => { drawMe(); sideChanged(); });
 /* Menu sounds. */
 const sounds = { select: [[1400, 0, .03, "triangle", .035]], move: [[900, 0, .02, "sine", .02]], back: [[700, 0, .04, "triangle", .03]] };
 
-P.registerLook({ id: "shelf", mount, render, sounds, save: savePage, restore: restorePage, snapshot, showSnapshot, pageSearch, tour: TOUR });
+/* Keys for the game you're looking at. */
+const gameKey = what => {
+  const { name, arg } = P.route;
+  if (name !== "game" && name !== "app") return;
+  if (what === "play") ($("#shPlay") || $('.sh-buy-b .sh-play[href^="steam://rungameid"], .sh-buy-b .sh-play[href^="steam://install"]'))?.click();
+  else if (what === "track") $("#shTrack")?.click();
+  else if (what === "store") P.go("app/" + parseInt(arg));
+};
+P.registerLook({ id: "shelf", mount, render, sounds, save: savePage, restore: restorePage, snapshot, showSnapshot, pageSearch, gameKey, tour: TOUR });

@@ -13,6 +13,7 @@ export async function pSettings(main, arg) {
       ${sec.rows.map((r, i) => r.type === "head" ? `<h3 class="sh-shead">${esc(r.label)}</h3>`
         : `<div class="sh-srow ${r.type === "custom" ? "c-" + r.id : ""}"><div class="sh-sl"><b>${esc(r.label)}</b>${r.sub ? `<span>${r.sub}</span>` : ""}</div><div class="sh-sc" data-row="${i}">${control(r)}</div></div>`).join("")}</div></div>`;
   sec.rows.forEach((r, i) => r.type !== "head" && wire(r, $(`[data-row="${i}"]`, main)));
+  checkGlobal();
 }
 function control(r) {
   switch (r.type) {
@@ -23,7 +24,7 @@ function control(r) {
     case "number": return `<input class="sh-input num" type="number" value="${r.value}" min="${r.min}" max="${r.max}" step="${r.step}">`;
     case "range": return `<input type="range" class="sh-range" value="${r.value}" min="${r.min}" max="${r.max}" step="${r.step}"><output>${r.fmt(r.value)}</output>`;
     case "buttons": return r.buttons.map(([l, , kind], i) => `<button class="sh-btn ${kind === "primary" ? "" : "ghost"}" data-b="${i}">${esc(l)}</button>`).join("");
-    case "custom": return "";
+    case "custom": case "key": return "";
   }
   return "";
 }
@@ -42,7 +43,37 @@ function wire(r, el) {
   else if (r.type === "secret") el.querySelector("button").onclick = async () => { await P.settingsApi.saveSecret(r.path, inp.value); inp.value = ""; inp.placeholder = "Saved. Paste a new one to replace it."; };
   else if (r.type === "buttons") $$("[data-b]", el).forEach(b => b.onclick = () => r.buttons[+b.dataset.b][1]());
   else if (r.type === "custom") CUSTOM[r.id]?.(el);
+  else if (r.type === "key") keyRow(r.id, el);
 }
+/* A shortcut: click the key to record a new one. */
+function keyRow(id, el) {
+  el.classList.add("sh-keyrow"); el.dataset.key = id;
+  el.innerHTML = `<span class="sh-keymsg" hidden></span><button class="sh-key ${P.keyOf(id) ? "" : "none"}" title="Change this shortcut">${P.keyCaps(P.keyOf(id)) || "Not set"}</button>
+    <button class="sh-ico sh-keyx" data-k="reset" title="Back to the normal key" ${P.keyChanged(id) ? "" : "disabled"}>${I.refresh}</button>
+    <button class="sh-ico sh-keyx" data-k="clear" title="Remove this shortcut" ${P.keyOf(id) ? "" : "disabled"}>${I.x}</button>`;
+  const b = $(".sh-key", el), msg = $(".sh-keymsg", el);
+  b.onclick = () => {
+    b.classList.add("rec"); b.textContent = "Press a key…"; b.blur();
+    P.recordKey(id, text => { msg.hidden = false; msg.textContent = text; }, changed => changed ? P.emit("keys") : keyRow(id, el));
+  };
+  $('[data-k="reset"]', el).onclick = async () => { if (await P.resetKey(id)) P.emit("keys"); };
+  $('[data-k="clear"]', el).onclick = () => { P.setKey(id, ""); P.emit("keys"); };
+}
+/* Global keys can be in use by another program: Windows tells us once Popped tries them. */
+async function checkGlobal() {
+  if (!P.IS_APP || !$(".sh-keyrow")) return;
+  const st = await P.api.hotkeys();
+  for (const [id, h] of Object.entries(st || {})) {
+    const el = $(`.sh-keyrow[data-key="${id}"]`); if (!el || $(".rec", el)) continue;
+    const msg = $(".sh-keymsg", el), bad = h.key && h.key === P.keyOf(id) && !h.ok;
+    if (bad) { msg.hidden = false; msg.textContent = "Another program already uses this key"; }
+  }
+}
+/* The web demo can't save, so its keys snap back after a try. */
+P.on("settings", () => $$(".sh-keyrow").forEach(el => {
+  if (!$(".rec", el) && $(".sh-keymsg", el)?.hidden) keyRow(el.dataset.key, el);
+}));
+P.on("keys", () => { $$(".sh-keyrow").forEach(el => keyRow(el.dataset.key, el)); setTimeout(checkGlobal, 1200); });
 const CUSTOM = {
   lookPicker(el) {
     const cur = P.lookById(S.settings.look);
@@ -198,10 +229,34 @@ const CUSTOM = {
     el.innerHTML = h.length ? `<div class="sh-hidden">${h.map(g => `<div><span>${esc(g.name)}</span><button class="sh-btn ghost small" data-un="${g.appid}">Unhide</button></div>`).join("")}</div>` : `<span class="sh-dim">No hidden games.</span>`;
     $$("[data-un]", el).forEach(b => b.onclick = async () => { await P.settingsApi.unhide(+b.dataset.un); CUSTOM.hiddenGames(el); });
   },
-  import(el) {
-    el.innerHTML = `<input type="file" accept=".json,application/json" hidden><button class="sh-btn ghost">Import…</button>`;
-    const f = el.querySelector("input");
-    el.querySelector("button").onclick = () => f.click();
-    f.onchange = async () => { if (f.files[0]) P.settingsApi.importBackup(await f.files[0].text()); };
+  export(el) { return P.exportForm(el); },
+  backup(el) {
+    el.innerHTML = `<button class="sh-btn">Save a backup…</button>`;
+    const b = $("button", el);
+    b.onclick = async () => {
+      b.disabled = true; b.textContent = "Saving…";
+      try { await P.saveBackup(); } finally { b.disabled = false; b.textContent = "Save a backup…"; }
+    };
+  },
+  async backupAuto(el) {
+    const when = t => new Date(t * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    const draw = st => {
+      el.innerHTML = `<div class="sh-bk"><label class="sh-tog"><input type="checkbox" ${st.auto ? "checked" : ""}><span></span></label>
+        ${st.auto && st.folder ? `<div class="sh-bk-f" title="${esc(st.folder)}">${esc(st.folder)}</div>
+        <div class="sh-dim">${st.last ? `Last backup: ${esc(when(st.last))}` : "No backup yet"}</div>
+        ${st.error ? `<div class="sh-bk-e">${esc(st.error)}</div>` : ""}
+        <div class="sh-bk-b"><button class="sh-btn ghost" data-a="folder">Change folder…</button><button class="sh-btn ghost" data-a="now">Back up now</button></div>` : ""}</div>`;
+      const run = async fn => {
+        $$("input, button", el).forEach(x => x.disabled = true);
+        const r = await fn().catch(() => null);
+        if (r && !r.cancelled && !r.ok) P.toast(r.message || "Something went wrong when saving the backup.");
+        else if (r?.ok && r.path) P.toast("Backup saved!");
+        draw(await P.api.backup_status());
+      };
+      $("input", el).onchange = e => { const on = e.target.checked; run(() => P.api.backup_auto(on)); };
+      const go = { folder: () => P.api.backup_folder(), now: () => P.api.backup_now() };
+      $$("[data-a]", el).forEach(b => b.onclick = () => run(go[b.dataset.a]));
+    };
+    draw(await P.api.backup_status());
   },
 };

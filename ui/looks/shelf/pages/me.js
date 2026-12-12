@@ -122,8 +122,8 @@ const meH = { q: "", appid: "", month: "" };
 async function meHistory(body) {
   body.innerHTML = `<div class="sh-me-hh"><label class="sh-fsearch">${I.search}<input id="shHQ" placeholder="Search achievements or games" value="${esc(meH.q)}"></label>
       <select class="sh-select" id="shHGame"><option value="">All games</option></select><select class="sh-select" id="shHMonth"><option value="">All months</option></select>
-      <span class="sh-dim small" id="shHCnt"></span></div><div id="shHList" class="sh-dim">Loading…</div>`;
-  let offset = 0, facets = false;
+      <span class="sh-dim small" id="shHCnt"></span><button class="sh-ico" id="shHExp" title="Export these achievements">${I.download}</button></div><div id="shHList" class="sh-dim">Loading…</div>`;
+  let offset = 0, facets = false, total = 0;
   const load = async (append = false) => {
     const r = await P.data.meHistory(meH.q, meH.appid, meH.month, append ? offset : 0);
     if (P.route.name !== "me") return;
@@ -132,6 +132,7 @@ async function meHistory(body) {
       $("#shHGame").innerHTML += r.games.map(g => `<option value="${g.appid}" ${String(g.appid) === meH.appid ? "selected" : ""}>${esc(g.name)} (${g.n})</option>`).join("");
       $("#shHMonth").innerHTML += r.months.map(([m, n]) => `<option value="${m}" ${m === meH.month ? "selected" : ""}>${new Date(m + "-01T00:00").toLocaleDateString(undefined, { month: "long", year: "numeric" })} (${n})</option>`).join("");
     }
+    total = r.total;
     offset = (append ? offset : 0) + r.items.length;
     $("#shHCnt").textContent = r.total === r.all ? `${P.nf.format(r.all)} achievements` : `${P.nf.format(r.total)} of ${P.nf.format(r.all)}`;
     const list = $("#shHList"); list.className = "";
@@ -153,6 +154,7 @@ async function meHistory(body) {
     }
   };
   $("#shHQ").oninput = P.debounce(e => { meH.q = e.target.value.trim(); load(); }, 180);
+  $("#shHExp").onclick = () => total ? P.exportAsk({ what: "history", search: { ...meH }, label: `Export ${P.nf.format(total)} achievement${total === 1 ? "" : "s"}` }) : P.toast("There are no achievements to export.");
   $("#shHGame").onchange = e => { meH.appid = e.target.value; load(); };
   $("#shHMonth").onchange = e => { meH.month = e.target.value; load(); };
   load();

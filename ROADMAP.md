@@ -23,15 +23,13 @@ What i have planned, in order. There are no dates, each version comes out when i
 - [x] **Tour:** a short walk through Popped that points at each part of the window. You can take it again in Settings.
 - [x] Fixes and polish across Shelf.
 
-### 0.3: Comfort, languages and your data
-- [ ] **Text size:** make the whole interface bigger or smaller.
-- [ ] **Light theme for Shelf:** next to the dark one. Other looks keep their own style.
-- [ ] **Translations:** Dutch, German, French, Spanish and Portuguese (Brazil).
-- [ ] **Community translations:** anyone can add a language through one file and a pull request.
-- [ ] **Keyboard shortcut editor:** change every shortcut yourself.
-- [ ] **Low resource mode:** use less memory and CPU while a game runs.
-- [ ] **Easier backup and restore:** move everything to another PC in a few clicks. API keys are never included.
-- [ ] **Export:** your library, progress and achievement history as CSV or JSON.
+### 0.3: Comfort and your data ✓
+- [x] **Text size:** make the whole interface bigger or smaller.
+- [x] **Light theme for Shelf:** next to the dark one. Other looks keep their own style.
+- [x] **Keyboard shortcut editor:** change every shortcut yourself.
+- [x] **Low resource mode:** use less memory and CPU while a game runs.
+- [x] **Easier backup and restore:** move everything to another PC in a few clicks. API keys are never included.
+- [x] **Export:** your library, progress and achievement history as CSV or JSON.
 
 ### 0.4: Make it yours
 How Shelf looks:

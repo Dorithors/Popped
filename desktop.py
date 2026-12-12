@@ -1,18 +1,16 @@
 """Popped on your PC: sounds, the app icon, shortcuts, Start with Windows, files,
-accounts and backups.
+and accounts.
 """
 
 from __future__ import annotations
 
 
-import json
 import os
 import re
 import sys
 import threading
 import time
 import webbrowser
-from datetime import datetime
 from pathlib import Path
 
 import backend
@@ -158,7 +156,7 @@ def startup_file() -> Path | None:
 
 
 class DesktopApi:
-    """What the UI calls: sounds, icon, shortcuts, files, accounts and backups."""
+    """What the UI calls: sounds, icon, shortcuts, files, and accounts."""
 
     _b: backend.Backend
 
@@ -178,6 +176,25 @@ class DesktopApi:
             if sys.platform == "win32"
             else {},
         }
+
+    def set_text_size(self, size):
+        """Settings › Look & window › Text size, and Ctrl +/-/0. Returns the size used."""
+        b = self._b
+        try:
+            size = int(size)
+        except (TypeError, ValueError):
+            size = 100
+        b.settings["text_size"] = size if size in backend.TEXT_SIZES else 100
+        b.save_settings()
+        fn = b.ui_hooks.get("text_size")
+        used = fn() if fn else b.settings["text_size"]
+        return {"size": b.settings["text_size"], "used": used}
+
+    def hotkeys(self, pause=None):
+        """The keys that work in every app: {id: {"key", "ok"}}. pause=True lets go of them for
+        a moment, so the settings page can record one; False takes them back."""
+        fn = self._b.ui_hooks.get("hotkeys")
+        return fn(pause) if fn else {}
 
     def set_app_icon(self, filename, b64):
         """Your own .ico or .png as Popped's icon."""
@@ -277,66 +294,6 @@ class DesktopApi:
                 _clear_sound(folder, tier)
                 (folder / f"{tier}.wav").write_bytes(src.read_bytes())
                 (folder / f"{tier}.wav.from").write_text("steam", encoding="utf-8")
-        return {"ok": True}
-
-    def export_backup(self):
-        b = self._b
-        data = {
-            "app": "popped",
-            "version": 4,
-            "exported_at": datetime.now().isoformat(timespec="seconds"),
-            "settings": {k: v for k, v in b.settings.items() if k not in backend.SECRETS},
-            "user": b.user,
-            "overrides": backend.load_json(backend.F_OVERRIDES, {}),
-        }
-        name = f"popped-backup-{datetime.now():%Y%m%d-%H%M}.json"
-        path = None
-        if b.window is not None:
-            try:
-                import webview
-
-                kind = (
-                    getattr(getattr(webview, "FileDialog", None), "SAVE", None)
-                    or webview.SAVE_DIALOG
-                )
-                res = b.window.create_file_dialog(
-                    kind, save_filename=name, file_types=("JSON (*.json)",)
-                )
-                path = res if isinstance(res, str) else (res[0] if res else None)
-                if not path:
-                    return {"ok": False, "message": "Cancelled"}
-            except Exception:
-                path = None
-        if not path:
-            (backend.DATA / "backups").mkdir(exist_ok=True)
-            path = str(backend.DATA / "backups" / name)
-        Path(path).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-        return {"ok": True, "path": path}
-
-    def import_backup(self, text):
-        b = self._b
-        try:
-            data = json.loads(text)
-            assert isinstance(data, dict) and data.get("app") in (
-                "popped",
-                "easy100",
-            )  # easy100 is the old name.
-        except Exception:
-            return {"ok": False, "message": "That doesn't look like a Popped backup file."}
-        b.user = backend.typed_merge(backend.DEFAULT_USER, data.get("user"))
-        b.clean_user()
-        b.save_user()
-        keep = {k: b.settings.get(k, "") for k in backend.SECRETS}
-        sets = data.get("settings")
-        sets = sets if isinstance(sets, dict) else {}
-        b.settings = backend.typed_merge(
-            backend.DEFAULT_SETTINGS, {k: v for k, v in sets.items() if k not in backend.SECRETS}
-        )
-        b.settings.update(keep)
-        b.clean_settings()
-        b.save_settings()
-        if isinstance(data.get("overrides"), dict):
-            backend.save_json(backend.F_OVERRIDES, data["overrides"])
         return {"ok": True}
 
     # ---------------- accounts ----------------

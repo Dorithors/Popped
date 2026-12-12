@@ -17,7 +17,7 @@ const st = { appid: 0, game: null, g: null, tab: localStorage.getItem("cp.tab") 
 function shell() {
   $("#cp").innerHTML = `<header class="cp-head"><div class="cp-game" id="cpGame"><b>Popped companion</b><span>Start a game, or pick one</span></div>
       <select class="cp-pick" id="cpPick" title="Show another game"></select>
-      <button class="cp-ico" id="cpClose" title="Hide (${esc((st.settings || {}).hotkey || "Ctrl+Shift+Tab")})">${I.x}</button></header>
+      <button class="cp-ico" id="cpClose" title="Hide">${I.x}</button></header>
     <div class="cp-sess" id="cpSess" hidden></div>
     <nav class="cp-tabs">${[["map", "Map"], ["check", "Checklist"], ["guides", "Guides"], ["notes", "Notes"]].map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join("")}</nav>
     <main class="cp-body" id="cpBody"></main>`;
@@ -44,7 +44,7 @@ async function fillPicker() {
 async function load(appid, pinned) {
   st.appid = appid; st.pinned = !!pinned; st.reader = null; st.mapUrl = "";
   const s = await api.companion_state(appid);
-  st.game = s.game; st.settings = s.settings; P.artBase = s.art_base || P.artBase;
+  st.game = s.game; st.settings = s.settings; closeTitle(); P.artBase = s.art_base || P.artBase;
   st.g = s.known ? await api.game(appid) : null;
   head(s); draw();
 }
@@ -324,10 +324,12 @@ document.addEventListener("keydown", e => {
   else api.companion("hide");
 });
 
+const closeTitle = () => { $("#cpClose").title = "Hide" + (st.settings?.hotkey ? ` (${st.settings.hotkey})` : ""); };
+
 (async function boot() {
   shell();
   const s = await api.companion_state(null);
-  st.settings = s.settings; P.artBase = s.art_base || "";
+  st.settings = s.settings; closeTitle(); P.artBase = s.art_base || "";
   lastReq = (s.req || [0])[0]; lastRun = s.running || 0;
   const b = await api.bootstrap(); P.state.settings = b.settings;
   const asked = (s.req || [])[2] > Date.now() / 1000 - 30 ? s.req[1] : 0;   // Opened from a game page: show that game.

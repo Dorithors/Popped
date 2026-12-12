@@ -72,6 +72,9 @@ def window_rect(hwnd) -> RECT:
 
 hooks: dict[int, tuple] = {}  # hwnd -> (new proc, old proc). Kept alive.
 drag_windows: set[str] = set()  # Windows that get WebView2's drag regions.
+zoom_windows: dict[str, float] = {}  # Window uid -> text size (WebView2 zoom) to use.
+ZOOM = 1.0  # The main window's text size: its minimum size grows with it.
+TEXT_SIZES = (0.9, 1.0, 1.1, 1.25, 1.5)
 
 
 def move_page_back(hwnd) -> None:
@@ -185,7 +188,17 @@ def hook_webview() -> None:
                 youtube_referer(sender.CoreWebView2)
             except Exception as e:  # noqa: BLE001  An older WebView2: videos may not play.
                 print("winframe: no YouTube referer:", e, file=sys.stderr)
-        return original(self, sender, args)
+        result = original(self, sender, args)
+        zoom = zoom_windows.get(self.pywebview_window.uid)
+        if args.IsSuccess and zoom is not None:
+            try:
+                sender.CoreWebView2.Settings.IsZoomControlEnabled = (
+                    False  # The page saves Ctrl +/- itself.
+                )
+                sender.ZoomFactor = zoom
+            except Exception as e:  # noqa: BLE001
+                print("winframe: no zoom:", e, file=sys.stderr)
+        return result
 
     EdgeChrome.on_webview_ready = on_ready
     setattr(EdgeChrome, "_popped_hook", True)
@@ -195,6 +208,74 @@ def enable_drag_regions(window) -> None:
     """Turns on WebView2's drag regions for a window. Has to be set before the page loads."""
     drag_windows.add(window.uid)
     hook_webview()
+
+
+def zoom_limit(hwnd) -> float:
+    """The biggest text size that still fits MIN_SIZE on the window's screen."""
+    import win32util
+
+    hmon = user32.MonitorFromWindow(wintypes.HWND(hwnd), 2) if hwnd else 0
+    for m in win32util.monitors():
+        if m["hmon"] == int(hmon or 0) or (not hmon and m["primary"]):
+            scale = m["dpi"] / 96 or 1
+            w, h = m["work"][2], m["work"][3]
+            return min(w / (MIN_SIZE[0] * scale), h / (MIN_SIZE[1] * scale))
+    return max(TEXT_SIZES)
+
+
+def set_zoom(window, hwnd: int, zoom: float) -> float:
+    """Sets the window's text size. Pages always get MIN_SIZE CSS pixels, so the minimum
+    window size grows with it; on a screen too small for that, a smaller step is used.
+    Returns the size used."""
+    global ZOOM
+    limit = zoom_limit(hwnd)
+    used = max([z for z in TEXT_SIZES if z <= min(zoom, limit) + 1e-6] or [min(TEXT_SIZES)])
+    ZOOM = used
+    zoom_windows[window.uid] = used
+
+    def apply(form):
+        from System.Drawing import Size  # pyright: ignore[reportMissingImports]
+
+        scale = (user32.GetDpiForWindow(wintypes.HWND(hwnd)) / 96 if hwnd else 1) or 1
+        form.MinimumSize = Size(int(MIN_SIZE[0] * scale * used), int(MIN_SIZE[1] * scale * used))
+        try:
+            form.browser.webview.ZoomFactor = used
+        except Exception as e:  # noqa: BLE001  WebView2 not ready yet: on_ready sets it.
+            print("winframe: zoom later:", e, file=sys.stderr)
+
+    on_gui(window, apply)
+    return used
+
+
+def set_memory_low(window, low: bool) -> None:
+    """Hidden window: WebView2 keeps its memory low and suspends the page (its scripts
+    pause; a call from Python wakes it). Shown again: back to normal."""
+
+    def apply(form):
+        from Microsoft.Web.WebView2.Core import CoreWebView2MemoryUsageTargetLevel as Level  # pyright: ignore[reportMissingImports]
+
+        core = form.browser.webview.CoreWebView2
+        if core is None:
+            return
+        core.MemoryUsageTargetLevel = Level.Low if low else Level.Normal
+        if low:
+            controller(form).IsVisible = False  # Suspending needs an invisible page.
+            core.TrySuspendAsync()
+        else:
+            core.Resume()
+            controller(form).IsVisible = True
+
+    on_gui(window, apply)
+
+
+def controller(form):
+    from System.Reflection import BindingFlags  # pyright: ignore[reportMissingImports]
+
+    control = form.browser.webview
+    field = control.GetType().GetField(
+        "_coreWebView2Controller", BindingFlags.NonPublic | BindingFlags.Instance
+    )
+    return field.GetValue(control)
 
 
 def on_gui(window, fn) -> bool:
@@ -258,7 +339,7 @@ def drag_top(hwnd: int, what: str) -> None:
         scale = user32.GetDpiForWindow(wintypes.HWND(hwnd)) / 96 or 1
     except Exception:  # noqa: BLE001  Very old Windows 10.
         scale = 1
-    min_w, min_h = int(MIN_SIZE[0] * scale), int(MIN_SIZE[1] * scale)
+    min_w, min_h = int(MIN_SIZE[0] * scale * ZOOM), int(MIN_SIZE[1] * scale * ZOOM)
     start = window_rect(hwnd)
     left0, top0, right0, bottom0 = start.left, start.top, start.right, start.bottom
     mouse0 = cursor()

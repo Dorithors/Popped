@@ -30,6 +30,12 @@ KEYS = {
     "home": 0x24,
     "end": 0x23,
     "insert": 0x2D,
+    "pageup": 0x21,
+    "pagedown": 0x22,
+    "left": 0x25,
+    "up": 0x26,
+    "right": 0x27,
+    "down": 0x28,
     "pause": 0x13,
     "`": 0xC0,
     "backquote": 0xC0,
@@ -56,6 +62,9 @@ class Companion:
         self.url = str(ui_dir / "companion.html")
         self.win, self.mode, self.game_window = None, None, None
         self.lock = threading.RLock()
+        self.registered: dict = {}  # {id: {"key", "ok"}}; not ok: another program has it.
+        self.paused_until = 0.0
+        self.on_window_key = None  # Shows or hides the main window.
 
     @property
     def settings(self) -> dict:
@@ -180,21 +189,47 @@ class Companion:
             wintypes.UINT,
             wintypes.UINT,
         )
-        HOTKEY_ID, WM_HOTKEY, MOD_NOREPEAT, PM_REMOVE = 0x5070, 0x0312, 0x4000, 1
-        current, registered = None, False
+        WM_HOTKEY, MOD_NOREPEAT, PM_REMOVE = 0x0312, 0x4000, 1
+        ids = {"companion": 0x5070, "window": 0x5071}
+        current: dict = {}
         msg = wintypes.MSG()
         while True:
-            wanted = self.settings.get("hotkey") or DEFAULTS["hotkey"]
-            if wanted != current:  # Register again when the setting changes.
-                if registered:
-                    user32.UnregisterHotKey(None, HOTKEY_ID)
-                parsed = parse_hotkey(wanted)
-                registered = bool(
-                    parsed
-                    and user32.RegisterHotKey(None, HOTKEY_ID, parsed[0] | MOD_NOREPEAT, parsed[1])
-                )
-                current = wanted
+            wanted = self.wanted_hotkeys()
+            if wanted != current:  # Register again when a setting changes.
+                for name, state in self.registered.items():
+                    if state["ok"]:
+                        user32.UnregisterHotKey(None, ids[name])
+                registered = {}
+                for name, text in wanted.items():
+                    parsed = parse_hotkey(text)
+                    ok = bool(
+                        parsed
+                        and user32.RegisterHotKey(
+                            None, ids[name], parsed[0] | MOD_NOREPEAT, parsed[1]
+                        )
+                    )
+                    registered[name] = {"key": text, "ok": ok}
+                self.registered, current = registered, wanted
             while user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_REMOVE):
-                if msg.message == WM_HOTKEY and msg.wParam == HOTKEY_ID:
-                    threading.Thread(target=self.toggle, daemon=True).start()
+                if msg.message != WM_HOTKEY:
+                    continue
+                name = next((n for n, i in ids.items() if i == msg.wParam), "")
+                action = self.toggle if name == "companion" else self.on_window_key
+                if name and action:
+                    threading.Thread(target=action, daemon=True).start()
             time.sleep(0.03)
+
+    def wanted_hotkeys(self) -> dict:
+        """The keys to register now; none while the settings page records one."""
+        if time.time() < self.paused_until:
+            return {}
+        keys = {
+            "companion": self.settings.get("hotkey"),
+            "window": (self.app.settings.get("keys") or {}).get("window"),
+        }
+        return {name: key for name, key in keys.items() if key}
+
+    def hotkeys(self, pause=None) -> dict:
+        if pause is not None:  # Never longer than 30 seconds, in case the page goes away.
+            self.paused_until = time.time() + 30 if pause else 0.0
+        return self.registered

@@ -163,7 +163,7 @@ function drawFeat(list) {
   $("#shFPrev").onclick = () => go(featI - 1); $("#shFNext").onclick = () => go(featI + 1);
   $$("[data-fi]", el).forEach(b => b.onclick = () => go(+b.dataset.fi));
   clearInterval(featTimer);
-  featTimer = setInterval(() => { if (P.route.name === "store" && !el.matches(":hover")) go(featI + 1); else if (P.route.name !== "store") clearInterval(featTimer); }, 8000);
+  featTimer = setInterval(() => { if (P.route.name === "store" && !el.matches(":hover")) { if (!P.lowRes) go(featI + 1); } else if (P.route.name !== "store") clearInterval(featTimer); }, 8000);
 }
 export function storeSearchBar(q = "") {
   return `<div class="sh-ssearch"><label>${I.search}<input id="shSQ" placeholder="Search the Steam store" value="${esc(q)}" autocomplete="off" spellcheck="false"></label>
@@ -276,7 +276,10 @@ export async function pApp(main, arg) {
     mediaI = i; const m = media[i];
     const box = $("#shMediaMain");
     if (!m) box.innerHTML = "";
-    else if (m.kind === "movie" && m.dash && window.MediaSource) {
+    else if (m.kind === "movie" && auto && P.lowRes) {  // Low-resource mode: no autoplay, a click plays it.
+      box.innerHTML = `<a class="sh-media-movie" role="button" tabindex="0"><img src="${esc(m.full)}" alt=""><i>${I.play}</i><span>${esc(m.name || "Trailer")}</span></a>`;
+      box.firstChild.onclick = () => showMedia(i);
+    } else if (m.kind === "movie" && m.dash && window.MediaSource) {
       // Muted autoplay, with sound when you pick one.
       box.innerHTML = `<video class="sh-video" controls playsinline autoplay ${auto ? "muted" : ""} poster="${esc(m.full)}"></video>`;
       mediaStop = P.playDash(box.querySelector("video"), m.dash);

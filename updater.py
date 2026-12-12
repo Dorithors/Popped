@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -25,6 +26,7 @@ from pathlib import Path
 import requests
 
 import backend
+import backup
 
 REPO = "Dorithors/Popped"
 RELEASES = f"https://github.com/{REPO}/releases"
@@ -39,14 +41,9 @@ DOWNLOAD_HOSTS = ("https://github.com/", "https://objects.githubusercontent.com/
 CHECK_EVERY = 24 * 3600
 MAX_SIZE = 200 * 1024 * 1024
 NO_GITHUB = "Something went wrong when connecting to GitHub."
-NOT_SAVED = "Something went wrong when saving your current data, so nothing was changed."
 
 RESTORE_KEEP = 5  # Restore points kept.
 RESTORE_META = "popped-restore-point.json"
-# Left out of restore points.
-RESTORE_SKIP = {"art", "webview", "EBWebView", "updates", "restore-points"}
-RESTORE_SKIP |= {"instance.json", "error.log", "Cache", "Code Cache", "GPUCache"}
-RESTORE_SKIP |= {"GrShaderCache", "ShaderCache", "DawnGraphiteCache", "DawnWebGPUCache"}
 RESTORE_REASONS = {
     "update": "Before updating",
     "rollback": "Before going back a version",
@@ -357,12 +354,15 @@ class Updater:
 
     # Hand-off after quitting.
     def relaunch_command(self) -> tuple[str, str]:
+        demo = " --demo" if "--demo" in sys.argv else ""
         exe = backend.HERE / "Popped.exe"
         if exe.exists():
-            return str(exe), ""
+            return str(exe), demo.strip()
         python = Path(sys.executable)
         pythonw = python.with_name("pythonw.exe")
-        return str(pythonw if pythonw.exists() else python), f'"{backend.HERE / "popped.py"}"'
+        return str(
+            pythonw if pythonw.exists() else python
+        ), f'"{backend.HERE / "popped.py"}"' + demo
 
     def hand_off(self, setup: Path | None = None, relaunch=True, restore: Path | None = None):
         """A hidden PowerShell waits for Popped to quit, can restore a restore point,
@@ -381,6 +381,11 @@ class Updater:
             "P_RUN": run if relaunch and not setup else "",
             "P_RUNARGS": run_args,
         }
+        # Start again on the main account: this one may not be in the backup.
+        if backend.ROOT.resolve() == backend.DEFAULT_DATA.resolve():
+            env.pop("POPPED_DATA", None)
+        elif not setup:
+            env["POPPED_DATA"] = str(backend.ROOT)
         script = (
             "Wait-Process -Id ([int]$env:P_PID) -Timeout 90 -ErrorAction SilentlyContinue; "
             'if ($env:P_RESTORE) { & "$env:SystemRoot\\System32\\tar.exe" '
@@ -413,28 +418,13 @@ class Updater:
     # Restore points.
     def snapshot(self, reason="manual") -> dict:
         """Zips the data folder into restore-points/, without caches."""
-        root = backend.ROOT
         self.points_dir.mkdir(parents=True, exist_ok=True)
         stamp = f"{datetime.now():%Y%m%d-%H%M%S}"
         dest = self.points_dir / f"popped-{backend.VERSION}-{stamp}-{reason}.zip"
-        part = dest.with_suffix(".part")
         meta = {"version": backend.VERSION, "data_v": backend.DATA_V, "reason": reason}
         try:
-            with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-                for folder, dirs, files in os.walk(root):
-                    dirs[:] = [d for d in dirs if d not in RESTORE_SKIP]
-                    for name in files:
-                        if name in RESTORE_SKIP or name.endswith((".part", ".tmp")):
-                            continue
-                        path = Path(folder) / name
-                        try:
-                            archive.write(path, path.relative_to(root).as_posix())
-                        except OSError:
-                            pass  # A file in use: leave it out.
-                archive.writestr(RESTORE_META, json.dumps({**meta, "made": time.time()}))
-            os.replace(part, dest)
+            backup.pack(dest, RESTORE_META, meta, backup.SKIP)
         except OSError as error:
-            part.unlink(missing_ok=True)
             return {"ok": False, "message": f"({error.strerror or error})"}
         points = sorted(self.points_dir.glob("popped-*.zip"), key=lambda p: p.stat().st_mtime)
         for old in points[:-RESTORE_KEEP]:
@@ -482,11 +472,22 @@ class Updater:
                 "message": f"That restore point was made by Popped {info['version']}, "
                 "which saves data this version can't read.",
             }
+        try:
+            backup.stage(path, RESTORE_META, backup.SKIP, backup=False)
+        except backup.BadBackup as error:
+            return {"ok": False, "message": str(error)}
+        return self.restart_to_restore()
+
+    def restart_to_restore(self) -> dict:
+        """Saves the current data as a restore point, then restarts. backup.apply_pending puts
+        the staged data in place."""
         if not self.snapshot("restore").get("ok"):  # So this can be undone too.
-            return {"ok": False, "message": NOT_SAVED}
-        self.hand_off(restore=path, relaunch=True)
+            shutil.rmtree(backend.ROOT / backup.PENDING, ignore_errors=True)
+            return {"ok": False, "message": backup.NOT_SAVED}
+        self.busy = "installing"  # No automatic update on this quit.
+        self.hand_off(relaunch=True)
         self.quit_soon()
-        return {"ok": True}
+        return {"ok": True, "restart": True}
 
     # Going back a version.
     def rollback(self) -> dict:
@@ -530,7 +531,7 @@ class Updater:
                 "and there's no restore point from before the update.",
             }
         if not self.snapshot("rollback").get("ok"):
-            return {"ok": False, "message": NOT_SAVED}
+            return {"ok": False, "message": backup.NOT_SAVED}
         # Don't offer this version again right away.
         self.state.update(skipped=backend.VERSION, previous=None)
         self.save()

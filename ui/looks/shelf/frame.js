@@ -52,7 +52,7 @@ const TITLE_MENUS = () => ({
   ],
   Help: [
     { label: "Take the tour", on: () => P.tour?.start() },
-    { label: "Keyboard shortcuts", hint: "?", on: () => P.showShortcuts() },
+    { label: "Keyboard shortcuts", hint: P.keyText("shortcuts"), on: () => P.showShortcuts() },
     { label: "Test an achievement popup", on: () => P.go("settings/popups") },
     { sep: true },
     { label: "Check for updates…", on: () => P.checkForUpdates() },
@@ -87,11 +87,12 @@ export async function mount(root) {
   root.innerHTML = `<div class="sh">
     ${titleRow()}
     <header class="sh-top">
-      <div class="sh-navbtns"><button class="sh-ico" id="shBack" title="Back (Alt+←)" disabled>${I.left}</button><button class="sh-ico" id="shFwd" title="Forward (Alt+→)" disabled>${I.right}</button></div>
+      <div class="sh-navbtns"><button class="sh-ico" id="shBack" title="Back" disabled>${I.left}</button><button class="sh-ico" id="shFwd" title="Forward" disabled>${I.right}</button></div>
       <nav class="sh-tabs">${TABS.map(([k, l]) => `<a href="#/${k}" data-tab="${k}">${l}</a>`).join("")}<button class="sh-me" id="shMe"></button></nav>
       <div class="sh-top-r">
-        <button class="sh-ico" id="shFind" title="Search everything (Ctrl+K)">${I.search}</button>
+        <button class="sh-ico" id="shFind" title="Search everything">${I.search}</button>
         <button class="sh-session" id="shSession" hidden></button>
+        <button class="sh-ico sh-lowres" id="shLowRes" hidden>${I.leaf}</button>
         <button class="sh-streak" id="shStreak" hidden></button>
         <div class="sh-sync" id="shSync"></div>
       </div>
@@ -113,9 +114,17 @@ export async function mount(root) {
   wireSideTools();
   $("#shMe").onclick = () => P.go("me");
   $("#shStreak").onclick = () => P.go("stats");
+  $("#shLowRes").onclick = () => P.go("settings/look");
+  P.on("lowres", reason => {
+    const b = $("#shLowRes"); b.hidden = !reason;
+    b.title = (reason === "game" ? "Low-resource mode is on while your game runs" : "Low-resource mode is on")
+      + ": background downloads wait, and animations and videos are off. Change it in Settings.";
+  });
   $("#shBack").onclick = () => P.back();
   $("#shFwd").onclick = () => P.forward();
   $("#shFind").onclick = () => P.openSearch();
+  const titles = () => { $("#shBack").title = "Back" + P.keyHint("back"); $("#shFwd").title = "Forward" + P.keyHint("forward"); $("#shFind").title = "Search everything" + P.keyHint("search"); };
+  titles(); P.on("keys", titles);
   P.on("nav", n => { $("#shBack").disabled = !n.back; $("#shFwd").disabled = !n.forward; });
   P.on("status", drawSync);
   P.on("status", st => drawDownloads(st.downloads || []));

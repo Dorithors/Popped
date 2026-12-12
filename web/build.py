@@ -46,7 +46,7 @@ STYLES = {
 PAGES = """bootstrap status home library stats friends_list friends wishlist hidden_games forecast
 calendar calendar_events me_overview me_badges me_year play_sessions screenshots challenges
 last_week race_candidates alerts accounts news_groups sound_status notifier_status update_status
-update_restore_points discord_status app_icon friends_activity recent_activity downloads_page""".split()
+update_restore_points backup_status discord_status app_icon friends_activity recent_activity downloads_page""".split()
 
 
 def key(name: str, args: list) -> str:

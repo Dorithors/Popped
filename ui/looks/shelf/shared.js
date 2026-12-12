@@ -21,6 +21,7 @@ export const I = {
   trophy: sv('<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>'),
   stack: sv('<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>'),
   lock: sv('<rect x="5" y="11" width="14" height="10" rx="1"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+  leaf: sv('<path d="M5 19c0-8 5-13 14-14-1 9-6 14-14 14z"/><path d="M5 19 13 11"/>'),
   streak: sv('<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1-3.6 2.2-4.8.2 1.6.9 2.6 1.8 3.1C11 9 11 6 12 3z"/>'),
   missable: sv('<path d="M12 3 2 20h20zM12 10v4M12 17h.01"/>'),
   online: sv('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'),
@@ -96,7 +97,7 @@ export const revClass = r => !r ? "" : r.score >= 7 ? "pos" : r.score === 6 ? "m
 /* 3D tilt for covers. */
 export function tilt(root) {
   root.addEventListener("mousemove", e => {
-    const art = e.target.closest(".sh-cov-art"); if (!art) return;
+    const art = e.target.closest(".sh-cov-art"); if (!art || P.lowRes) return;
     const r = art.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
     art.style.transform = `perspective(700px) rotateX(${(-y * 14).toFixed(2)}deg) rotateY(${(x * 16).toFixed(2)}deg) scale(1.06)`;
     art.style.setProperty("--gx", `${(x + .5) * 100}%`); art.style.setProperty("--gy", `${(y + .5) * 100}%`);

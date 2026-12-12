@@ -40,6 +40,7 @@ if "--demo" in sys.argv:  # Keep demo data away from your real data.
     os.environ.setdefault("POPPED_DATA", str(demo_base / "data-demo"))
 
 import backend  # noqa: E402
+import backup  # noqa: E402
 import api  # noqa: E402
 import desktop  # noqa: E402
 from notifier import Notifier, OVERLAY_W, OVERLAY_H, running_appid  # noqa: E402
@@ -80,7 +81,15 @@ def parse_args():
     parser.add_argument(
         "--open", default="", help="open this page, e.g. library (the taskbar's list)"
     )
+    parser.add_argument("file", nargs="?", default="", help="a .popped backup to restore")
     return parser.parse_args()
+
+
+def remember_backup(file: str) -> None:
+    """A .popped file was double-clicked: the window asks about it (backup.backup_waiting)."""
+    if file.lower().endswith(".popped"):
+        path = str(Path(file).resolve())
+        backend.save_json(backend.ROOT / backup.OPEN, {"path": path})
 
 
 def page_route(page: str) -> str:
@@ -290,9 +299,28 @@ def start_art(b: backend.Backend):
     import artcache
 
     b.art_port = artcache.serve(b)
-    b.after_refresh = lambda: artcache.prefetch(b)
+    b.after_refresh = lambda: b.defer("art", lambda: artcache.prefetch(b))
     if b.lib.get("games") and not (b.settings.get("auto_refresh") and b.settings.get("key")):
-        artcache.prefetch(b)  # No refresh coming: download anything missing now.
+        b.defer(
+            "art", lambda: artcache.prefetch(b)
+        )  # No refresh coming: download anything missing now.
+
+
+def low_res_loop(b: backend.Backend, on_check=None):
+    """Low-resource mode: catches up on waiting downloads once it ends, and lets the
+    main window free memory (on_check) while it's on."""
+
+    def run():
+        while True:
+            try:
+                reason = b.low_res_tick()
+                if on_check:
+                    on_check(reason)
+            except Exception as e:  # noqa: BLE001
+                backend.log_error("low-resource mode", repr(e))
+            time.sleep(3)
+
+    threading.Thread(target=run, daemon=True, name="low-res").start()
 
 
 def ui_port() -> int:
@@ -415,7 +443,7 @@ class MainWindow:
         b = self.b
         self.hook_frame()
         start_art(b)
-        warm_feeds(b)
+        b.defer("feeds", lambda: warm_feeds(b))
         b.auto_after_play = True
         self.tray = tray.Tray(
             "Popped",
@@ -429,8 +457,11 @@ class MainWindow:
         ).start()
         alert_loop = alerts.Alerts(b, self.tray.notify).start()
         b.ui_hooks.update(show=self.show, hide=self.hide, quit=self.quit, alerts=alert_loop)
+        backup.AutoBackup(b, self.tray.notify).start()
         self.companion = companion_win.Companion(self.webview, self.api, b, UI)
+        self.companion.on_window_key = self.toggle_window
         self.companion.start_hotkey()
+        b.ui_hooks["hotkeys"] = self.companion.hotkeys
         b.ui_hooks.update(companion=self.companion.act, companion_auto=self.companion_auto)
         running = running_appid()
         if running:  # Popped started while a game was running.
@@ -442,8 +473,37 @@ class MainWindow:
         b.ui_hooks["discord"] = discord_rpc.Discord(b).start()  # Discord status while you play.
         self.window.events.closing += self.on_closing
         self.window.events.closed += lambda: self.quitting or self.quit()
+        low_res_loop(b, self.low_res_memory)
+        self.window.events.restored += self.wake
+        self.window.events.maximized += self.wake
+        self.window.events.minimized += lambda: self.low_res_memory(b.low_res())
         if wants_refresh(b):
-            b.start_refresh()
+            b.defer("refresh", b.start_refresh)
+
+    def low_res_memory(self, reason: str):
+        """While low-resource mode is on and the window is hidden or minimised, WebView2
+        drops memory it can rebuild."""
+        if not win32:
+            return
+        import winframe
+
+        hwnd = self.hwnd()
+        low = bool(
+            reason
+            and hwnd
+            and (not win32.user32.IsWindowVisible(hwnd) or winframe.user32.IsIconic(hwnd))
+        )
+        if low != getattr(self, "_mem_low", False):
+            self._mem_low = low
+            winframe.set_memory_low(self.window, low)
+
+    def wake(self):
+        """The window is back: the page must be awake before it shows."""
+        if getattr(self, "_mem_low", False):
+            self._mem_low = False
+            import winframe
+
+            winframe.set_memory_low(self.window, False)
 
     def hook_frame(self):
         """No Windows title bar: the look draws its own.
@@ -462,6 +522,9 @@ class MainWindow:
             self.window.events.before_show += lambda: winframe.install(
                 self.hwnd(), caption=not custom
             )
+            winframe.zoom_windows[self.window.uid] = self.b.settings["text_size"] / 100
+            self.window.events.shown += self.apply_text_size
+            self.b.ui_hooks["text_size"] = self.apply_text_size
         except Exception as error:  # noqa: BLE001
             print("window hook unavailable:", error, file=sys.stderr)
 
@@ -483,17 +546,38 @@ class MainWindow:
 
     def show(self, route: str = ""):
         try:
+            self.wake()
             self.window.show()
-            self.window.restore()
-            import ctypes
-
-            hwnd = ctypes.windll.user32.FindWindowW(None, "Popped")
+            hwnd = self.hwnd() if win32 else None
             if hwnd:
-                ctypes.windll.user32.SetForegroundWindow(hwnd)
+                import winframe
+
+                # pywebview's restore() would also undo maximise.
+                if winframe.user32.IsIconic(hwnd):
+                    win32.user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            else:
+                self.window.restore()
+            self.wake()  # The 3-second check may have run in between.
+            if hwnd:
+                win32.user32.SetForegroundWindow(hwnd)
             if route:
                 self.window.evaluate_js(f"location.hash = {json.dumps(route)}")
+            if (backend.ROOT / backup.OPEN).exists():
+                self.window.evaluate_js("window.Popped?.checkBackups?.()")
         except Exception:  # noqa: BLE001
             pass
+
+    def toggle_window(self):
+        """The Show or hide Popped key: in front, it goes away; otherwise it comes to the front."""
+        if not win32:
+            return
+        hwnd, u = self.hwnd(), win32.user32
+        if not u.IsWindowVisible(hwnd) or u.GetForegroundWindow() != hwnd:
+            self.show()
+        elif self.b.settings.get("close_action") == "tray":
+            self.hide()
+        else:
+            u.ShowWindow(hwnd, 6)  # SW_MINIMIZE
 
     def hide(self):
         try:
@@ -530,8 +614,13 @@ class MainWindow:
         if action == "tray":
             threading.Thread(target=self.hide, daemon=True).start()
             return False
-        ask = "window.Popped && Popped.askClose && Popped.askClose()"
-        threading.Thread(target=lambda: self.window.evaluate_js(ask), daemon=True).start()
+
+        def ask():
+            if getattr(self, "_mem_low", False):  # Closed from the taskbar while minimised.
+                self.show()
+            self.window.evaluate_js("window.Popped && Popped.askClose && Popped.askClose()")
+
+        threading.Thread(target=ask, daemon=True).start()
         return False
 
     def companion_auto(self, appid):
@@ -541,12 +630,21 @@ class MainWindow:
             if running_appid() != appid:
                 return  # Already closed.
             if not self.companion.auto_open():  # One monitor: don't cover the game.
-                key = (self.b.settings.get("companion") or {}).get("hotkey") or "Ctrl+Shift+Tab"
+                key = self.companion.settings.get("hotkey")
                 name = (self.b._games_by_id.get(appid) or {}).get("name", "your game")
-                text = f"Press {key} to open the companion for {name}."
+                how = f"Press {key}" if key else "Use the Games menu"
+                text = f"{how} to open the companion for {name}."
                 self.tray.notify("Companion ready", text, "")
 
         threading.Thread(target=later, daemon=True).start()
+
+    def apply_text_size(self) -> int:
+        """Text size from the settings; returns the percent used (smaller on a small screen)."""
+        import winframe
+
+        used = winframe.set_zoom(self.window, self.hwnd(), self.b.settings["text_size"] / 100)
+        self.b.text_used = round(used * 100)
+        return self.b.text_used
 
     def icon_changed(self):
         """You picked your own app icon or went back to Popped's: show it everywhere."""
@@ -743,11 +841,12 @@ def run_browser(b: backend.Backend, port: int = 0, open_tab: bool = True):
     b.notifier.start()
     server = BrowserServer(port, api.Api(b), pending)
     start_art(b)
+    low_res_loop(b)
     b.auto_after_play = True
     url = f"http://127.0.0.1:{server.server_address[1]}/ui/index.html"
     print(f"Popped is running at {url}  (Ctrl+C to stop)")
     if wants_refresh(b):
-        b.start_refresh()
+        b.defer("refresh", b.start_refresh)
     if open_tab:
         webbrowser.open(url)
     # Updates and restores quit Popped so the installer can run.
@@ -788,6 +887,7 @@ def log_errors():
 def main():
     global mutex
     args = parse_args()
+    remember_backup(args.file)
     if sys.platform == "win32":  # Lets the installer see that Popped is running.
         import ctypes
 

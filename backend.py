@@ -26,7 +26,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.2.2"  # Shown by the installer.
+VERSION = "0.3"  # Shown by the installer.
 # Installed copies keep data in %APPDATA%\Popped, so updating or uninstalling never touches it.
 # A copy run from its own folder keeps data\ next to it.
 INSTALLED = (HERE / "installed.txt").exists()
@@ -142,6 +142,10 @@ DEFAULT_SETTINGS = {
     "auto_refresh": True,
     "steamhunters": True,  # Numbers from steamhunters.com (Settings › Refresh & art).
     "tour_seen": 0,  # The newest tour you finished or skipped (ui/core/tour.js TOUR_V).
+    "text_size": 100,  # Percent; the whole window scales (Settings › Look & window).
+    "theme": "dark",  # Shelf: dark, light or system (follows Windows).
+    "keys": {},  # Your own keyboard shortcuts, see ui/core/keys.js.
+    "low_res": "game",  # Low-resource mode: "game" (while a game runs), "always" or "off".
     "store_region": "nl",
     "diff": {"easy": 10.0, "moderate": 3.0, "hard": 1.0},  # See hunt_pct.
     "quick_hours": 5.0,
@@ -231,6 +235,9 @@ def _read(path: Path) -> bytes:
             time.sleep(0.025 * (1 + i // 10))
     with _io_lock:
         return path.read_bytes()
+
+
+TEXT_SIZES = (90, 100, 110, 125, 150)  # Percent, see winframe.TEXT_SIZES.
 
 
 def load_json(path: Path, default):
@@ -447,7 +454,10 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
     def __init__(self):
         from notifier import DEFAULT_NOTIFY
 
-        self.data_info = check_data_version()  # Before anything is read.
+        import backup
+
+        backup.apply_pending()  # A restored backup goes in place before anything is read.
+        self.data_info = check_data_version()
         self.settings = typed_merge(DEFAULT_SETTINGS, load_json(F_SETTINGS, {}))
         self.clean_settings()
         self.settings["notify"] = deep_merge(DEFAULT_NOTIFY, self.settings.get("notify") or {})
@@ -482,6 +492,8 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
         self.auto_after_play = False  # Main app only: refresh when a game closes.
         self.ui_hooks: dict = {}  # "hide", "quit" and "alerts" from popped.py.
         self._last_auto = 0.0
+        self._after_game = False  # A refresh is coming 20 s after a game.
+        self._deferred: dict = {}  # Background work waiting for low-resource mode to end.
         self._games_by_id = {}
         self._index()
         if self.settings.get("_flags_v", 1) < 2 and self.lib.get(
@@ -597,6 +609,21 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
         self.settings["release_filters"] = [
             x for x in self.settings["release_filters"] if isinstance(x, str)
         ]
+        try:
+            size = int(self.settings.get("text_size") or 100)
+        except (TypeError, ValueError):
+            size = 100
+        self.settings["text_size"] = size if size in TEXT_SIZES else 100
+        keys = self.settings.get("keys")  # Your own shortcuts: {action: key}.
+        self.settings["keys"] = {
+            k: v
+            for k, v in (keys if isinstance(keys, dict) else {}).items()
+            if isinstance(v, str) and len(v) <= 40
+        }
+        if self.settings.get("theme") not in ("dark", "light", "system"):
+            self.settings["theme"] = "dark"
+        if self.settings.get("low_res") not in ("game", "always", "off"):
+            self.settings["low_res"] = "game"
 
     def save_settings(self):
         save_json(F_SETTINGS, self.settings)

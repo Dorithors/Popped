@@ -68,7 +68,11 @@ When you unlock an achievement, Popped shows a popup in the style you picked, wi
 ![Popups in all seven styles: Steam, PS3, PS4, PS5, Xbox 360, Xbox One and Xbox Series](docs/images/popups.jpg)
 
 ### And also
-- **In-game companion:** a window on your second monitor, or an overlay, with your map, checklist, guides and notes. Make your own pin map or save a link to your favourite map (Map Genie maps show inside the companion). It opens by itself when you start a game. The hotkey is Ctrl+Shift+Tab.
+- **In-game companion:** a window on your second monitor, or an overlay, with your map, checklist, guides and notes. Make your own pin map or save a link to your favourite map (Map Genie maps show inside the companion). It opens by itself when you start a game. The hotkey is Ctrl+Shift+Tab, and you can change it.
+- **Make it comfortable:** a light or dark theme (or the same as Windows), and text from 90% to 150%, in **Settings › Look & window**.
+- **Low-resource mode:** while a game runs, Popped waits with its downloads and uses less memory when its window is hidden. It catches up when you stop playing.
+- **Export:** save your library, achievement history, notes and play sessions as CSV (for Excel or Google Sheets) or JSON, in **Settings › Backup & export**. Library and your achievement history have their own export button, which follows your filters.
+- **Keyboard shortcuts:** press ? to see them all, and set your own in **Settings › Keyboard shortcuts**. Two of them also work while you're in a game: the companion, and show or hide Popped.
 - **Calendar:** deadlines with reminders, Steam in-game events, and when you'll finish each game at your current pace.
 - **Alerts:** Windows notifications for wishlist sales, friends, your streak and patch notes.
 - **Share cards:** PNG images of a perfect game, your profile or your year.
@@ -89,6 +93,8 @@ Popped needs **Windows 10 or 11** (64-bit). Everything else is included, except 
 Popped installs in `%LOCALAPPDATA%\Programs\Popped` and keeps your data in `%APPDATA%\Popped`, so updating never touches it. The uninstaller asks before deleting it.
 
 **Updates:** Popped checks for updates when it starts and once a day. Choose **Automatic** (installs when you quit) or **Ask me first** (shows what's new first). You can change this in **Settings › Updates**. Want new features early? Set **Release channel** to **Beta**. Beta versions can have bugs, but Popped saves a restore point before every update.
+
+**New PC?** Save a backup in **Settings › Backup & export** and double-click the `.popped` file on your other PC, or choose **Restore a backup** on the connect page. Your settings, notes, plans, sounds, library and accounts all come along. Only your API keys don't, so you add those again. You can also let Popped back up every week to a folder you pick.
 
 **Try it first:** run `Popped.exe --demo` to try it with preset games. No account or key needed.
 
@@ -168,7 +174,7 @@ Turn each one on or off in **Settings › Alerts**. Alerts work while Popped run
 
 ## What's next
 
-![Popped's roadmap: 0.1 and 0.2 are out, 0.3 to 0.9 add languages, customisation, stream tools, backlog tools, rewards, RetroAchievements and winget, 1.0 completes Shelf, then seven more looks](docs/images/roadmap.png)
+![Popped's roadmap: 0.1, 0.2 and 0.3 are out, 0.4 to 0.9 add customisation, stream tools, backlog tools, rewards, RetroAchievements and winget, 1.0 completes Shelf, then seven more looks](docs/images/roadmap.png)
 
 The full plan is in the [roadmap](ROADMAP.md).
 

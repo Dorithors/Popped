@@ -8,11 +8,11 @@ Everything is kept on your PC, in the country where you use it, in `%APPDATA%\Po
 - **Your Steam profile:** SteamID, the games you own, playtime, achievements and unlock times.
 - **Other Steam data:** store details, global unlock rates, and the public details of your Steam friends you compare with.
 - **What you add yourself:** notes, hunt plans, pins, goals, deadlines, shelves, your own times to 100%, map links and settings.
-- **Your keys:** your Steam Web API key and, if you add them, your SteamGridDB key, YouTube API key and Discord application ID. Backups and exports never include the keys.
+- **Your keys:** your Steam Web API key and, if you add them, your SteamGridDB key, YouTube API key and Discord application ID. Backups never include the API keys.
 - **Caches:** game art and similar files. They fill up again by themselves.
 - **Logs:** a play-session log built from which game Steam is running, and `error.log` when something goes wrong.
 
-Uninstalling asks whether to delete this folder too. Restore points (Settings › Updates) are copies of the same data, kept in the same folder.
+Uninstalling asks whether to delete this folder too. Restore points (Settings › Updates) are copies of the same data, kept in the same folder. Backups (Settings › Backup & export) hold the same data without your API keys. They are only saved where you choose, so if you pick a folder that syncs, like OneDrive, that service gets a copy too. The same goes for exports (CSV and JSON), which also never include your API keys.
 
 ## What Popped sends, and where
 

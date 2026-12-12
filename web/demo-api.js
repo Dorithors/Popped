@@ -97,7 +97,7 @@
     if (key(name, []) in calls && ["status", "home", "library", "stats", "bootstrap"].includes(name)) return clone(calls[key(name, [])]);
     if (name === "game") return null;   // Not in the demo.
     // Anything else would change something.
-    toast(/^(launch|companion|win|open_|show_file|report_|update_|set_startup|make_shortcuts|copy_png|save_share|discord_test|test_alert|use_steam_sound|set_sound|set_app_icon|switch_account)/.test(name) ? APP_ONLY : READONLY);
+    toast(/^(launch|backup_|export_|companion|win|open_|show_file|report_|update_|set_startup|make_shortcuts|copy_png|save_share|discord_test|test_alert|use_steam_sound|set_sound|set_app_icon|switch_account)/.test(name) ? APP_ONLY : READONLY);
     console.info(`[web demo] not recorded: ${k}`);
     return { ok: false, error: READONLY, message: READONLY };
   }

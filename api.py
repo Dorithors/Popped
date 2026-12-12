@@ -14,6 +14,7 @@ import challenges
 import community
 import desktop
 import discord_rpc
+import export
 import feeds
 import friends
 import library
@@ -28,6 +29,7 @@ import updater
 class Api(
     updater.UpdatesApi,
     report.ReportApi,
+    export.ExportApi,  # With the backups.
     desktop.DesktopApi,
     refresh.RefreshApi,
     library.LibraryApi,
@@ -66,6 +68,7 @@ class Api(
             "pace": b.pace_factor(),
             "art_base": f"http://127.0.0.1:{b.art_port}" if b.art_port else "",
             "frame": "custom" if b.ui_hooks.get("win") else "native",
+            "text_used": getattr(b, "text_used", None),
             "icon": self.app_icon(),
             "version": backend.VERSION,
             "installed": backend.INSTALLED,
@@ -90,6 +93,7 @@ class Api(
             "downloads": downloads,
             "wishlist": {k: b.wishlist.get(k) for k in ("running", "done", "total", "error")},
             "session": b.session_status(),
+            "low_res": b.low_res(),
         }
 
     # Settings.

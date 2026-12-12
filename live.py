@@ -11,6 +11,7 @@ import webbrowser
 
 import backend
 import desktop
+import notifier
 
 
 class LivePart(backend.BackendPart):
@@ -27,6 +28,36 @@ class LivePart(backend.BackendPart):
         except Exception:  # noqa: BLE001
             pass
 
+    # ---------------- Low-resource mode ----------------
+    def low_res(self) -> str:
+        """Why low-resource mode is on ("always" or "game"), or "" when it's off."""
+        mode = self.settings.get("low_res", "game")
+        if mode == "always":
+            return "always"
+        if mode == "game" and notifier.running_appid():
+            return "game"
+        return ""
+
+    def defer(self, name: str, fn) -> None:
+        """Background downloads wait while low-resource mode is on, and run once it's off."""
+        if self.low_res():
+            self._deferred[name] = fn
+        else:
+            fn()
+
+    def low_res_tick(self) -> str:
+        """Checked every few seconds: catches up on waiting work once the mode is off."""
+        reason = self.low_res()
+        if not reason and self._deferred:
+            waiting, self._deferred = self._deferred, {}
+            if "refresh" in waiting:
+                waiting.pop("art", None)  # A refresh fetches art after itself.
+                if self._after_game:
+                    waiting.pop("refresh")  # game_ended does it in a moment.
+            for fn in waiting.values():
+                threading.Thread(target=fn, daemon=True).start()
+        return reason
+
     def game_ended(self, appid: int):
         """A game closed: refresh shortly after, so new achievements and playtime show."""
         if not (
@@ -36,10 +67,12 @@ class LivePart(backend.BackendPart):
         if time.time() - self._last_auto < 120:
             return
         self._last_auto = time.time()
+        self._after_game = True
 
         def later():
             time.sleep(20)  # Steam's API takes a moment to catch up on playtime.
-            self.start_refresh()
+            self._after_game = False
+            self.defer("refresh", self.start_refresh)
 
         threading.Thread(target=later, daemon=True).start()
 

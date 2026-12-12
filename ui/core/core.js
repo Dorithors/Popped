@@ -190,6 +190,19 @@ const S = P.state;
 /* The app window has no Windows title bar. each look draws its own.
    Saved so the startup snapshot shows the right frame. */
 try { document.documentElement.dataset.frame = P.IS_APP ? localStorage.getItem("popped.frame") || "custom" : "browser"; } catch (e) { /* ignore */ }
+/* Theme: dark, light or system (Windows' app mode). Read before drawing, so the startup snapshot matches. */
+const darkQuery = matchMedia("(prefers-color-scheme: dark)");
+function applyTheme(pref) {
+  const t = pref === "light" || (pref === "system" && !darkQuery.matches) ? "light" : "dark";
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem("popped.theme", pref || "dark"); } catch (e) { /* ignore */ }
+}
+try { applyTheme(localStorage.getItem("popped.theme") || "dark"); } catch (e) { applyTheme("dark"); }
+const savedTheme = () => { try { return localStorage.getItem("popped.theme"); } catch (e) { return null; } };
+darkQuery.addEventListener("change", () => applyTheme(S.settings?.theme || savedTheme() || "dark"));
+// Other windows (the companion) follow a change made in the main window.
+addEventListener("storage", e => { if (e.key === "popped.theme" && e.newValue) applyTheme(e.newValue); });
+P.setTheme = pref => { applyTheme(pref); P.emit("theme", document.documentElement.dataset.theme); };
 P.win = what => api.win(what);
 /* The app icon as the browser tab's icon. */
 P.appIconUrl = () => P.artBase && S.icon?.preview ? `${P.artBase}/appicon.png?v=${S.icon.v}` : "";
@@ -234,6 +247,9 @@ async function loadBootstrap() {
   document.documentElement.dataset.frame = S.frame;
   try { if (P.IS_APP) localStorage.setItem("popped.frame", S.frame); } catch (e) { /* ignore */ }
   Object.assign(S, { settings: b.settings, player: b.player, refreshed_at: b.refreshed_at, has_data: b.has_data, pace: b.pace });
+  S.text_used = b.text_used ?? S.settings.text_size ?? 100;
+  applyTheme(S.settings.theme || "dark");
+  if (!P.IS_APP) browserZoom(S.settings.text_size || 100);
   P.artBase = b.art_base || "";
   P.setFavicon();
   try { localStorage.setItem("popped.startPage", S.settings.start_page || "home"); } catch (e) { /* ignore */ }
@@ -593,32 +609,39 @@ document.addEventListener("click", e => {
 /* =================================================================== *
  *  Navigation: mouse side buttons, Alt+arrows and keyboard shortcuts
  * =================================================================== */
-const typing = e => e.target.closest?.("input, textarea, select, [contenteditable]");
 document.addEventListener("mouseup", e => {
   if (window.POPPED_NO_BOOT) return;
   if (e.button === 3) { e.preventDefault(); P.back(); }
   if (e.button === 4) { e.preventDefault(); P.forward(); }
 });
+/* Text size: WebView2's own zoom in the app (Python keeps the window big enough), CSS zoom in a browser. */
+P.TEXT_SIZES = [90, 100, 110, 125, 150];
+function browserZoom(pct) { document.documentElement.style.zoom = pct === 100 ? "" : String(pct / 100); }
+P.setTextSize = async pct => {
+  pct = P.TEXT_SIZES.includes(+pct) ? +pct : 100;
+  const r = P.IS_WEB ? null : await api.set_text_size(pct);   // The web demo only changes the page.
+  S.settings.text_size = r?.size ?? pct; S.text_used = r?.used ?? pct;
+  if (!P.IS_APP) browserZoom(S.settings.text_size);
+  P.toast(S.text_used < S.settings.text_size ? `Text size ${S.text_used}% (the most this screen fits)` : `Text size ${S.text_used}%`);
+  P.emit("textsize", S.text_used);
+};
+P.stepTextSize = dir => {
+  const L = P.TEXT_SIZES, cur = S.settings?.text_size || 100;
+  if (!dir) return P.setTextSize(100);
+  const i = L.indexOf(cur), next = L[Math.max(0, Math.min(L.length - 1, (i < 0 ? 1 : i) + dir))];
+  if (next !== cur) P.setTextSize(next);
+};
+document.addEventListener("wheel", e => {
+  if (!(e.ctrlKey || e.metaKey) || window.POPPED_NO_BOOT || P.IS_WEB) return;   // Web demo: the browser's own zoom.
+  e.preventDefault();
+  P.stepTextSize(e.deltaY < 0 ? 1 : -1);
+}, { passive: false });
 P.TABS = ["home", "store", "library", "wishlist", "stats", "friends"];
-P.SHORTCUTS = [["Ctrl+K", "Search everything"], ["/", "Search this page, or everything"], ["1 – 6", "Home, Store, Library, Wishlist, Stats, Friends"],
-  ["Alt+← / Alt+→", "Back / Forward (or your mouse side buttons)"], ["F5", "Refresh from Steam"], ["Esc", "Close a menu or panel"], ["?", "Show this list"]];
+/* Every other key is in keys.js. */
 document.addEventListener("keydown", e => {
   if (window.POPPED_NO_BOOT) return;   // The companion has its own keys.
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); P.openSearch(); return; }
-  if (e.altKey && e.key === "ArrowLeft") { e.preventDefault(); P.back(); return; }
-  if (e.altKey && e.key === "ArrowRight") { e.preventDefault(); P.forward(); return; }
-  if (e.key === "F5") { e.preventDefault(); if (S.has_data) P.actions.refresh(false); return; }
   if (e.key === "Escape" && document.querySelector(".pc-vid")) { e.preventDefault(); P.closeVideo(); return; }
   if (e.key === "Escape" && document.querySelector(".pc-overlay")) { e.preventDefault(); closeOverlay(); return; }
-  if (typing(e) || e.ctrlKey || e.metaKey || e.altKey || document.querySelector(".pc-overlay")) return;
-  if (/^[1-6]$/.test(e.key)) { e.preventDefault(); P.go(P.TABS[+e.key - 1]); return; }
-  if (e.key === "/") {
-    e.preventDefault();
-    const own = LOOK?.pageSearch?.();       // The look's search box for this page.
-    if (own) { own.focus(); own.select?.(); } else P.openSearch();
-    return;
-  }
-  if (e.key === "?") { e.preventDefault(); P.showShortcuts(); }
 });
 
 /* Overlays (search, shortcuts). Each look styles .pc-overlay / .pc-search. */
@@ -780,6 +803,87 @@ P.confirmAsk = (title, html, yes, no = "Cancel") => new Promise(res => {
   ov.querySelector(".pc-ask-t").onclick = () => { closeOverlay(); res(true); };
   ov.querySelector(".pc-ask-q").onclick = () => { closeOverlay(); res(false); };
 });
+/* Backups (Settings › Backup, the Connect page, or a .popped file you double-clicked). */
+P.saveBackup = async () => {
+  const r = await api.backup_save();
+  if (!r.cancelled) P.toast(r.ok ? `Backup saved to ${r.path}` : r.message || "Something went wrong when saving the backup.");
+  return r;
+};
+P.chooseBackup = async () => {
+  if (P.IS_APP || P.IS_WEB) return P.askBackup(await api.backup_choose());
+  const f = Object.assign(document.createElement("input"), { type: "file", accept: ".popped,.json" });
+  f.onchange = () => {
+    const r = new FileReader();
+    r.onload = async () => P.askBackup(await api.backup_load(f.files[0].name, r.result.split(",")[1]));
+    r.readAsDataURL(f.files[0]);
+  };
+  f.click();
+};
+P.askBackup = async b => {
+  if (!b || b.cancelled) return;
+  if (!b.ok) return P.toast(b.message || "Something went wrong when opening the backup.");
+  const when = new Date(b.made * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const many = (n, w) => `${n.toLocaleString("en-US")} ${w}${n === 1 ? "" : "s"}`;
+  const has = [b.name, b.games && many(b.games, "game"), b.accounts > 1 && many(b.accounts, "account")].filter(Boolean).join(" · ");
+  const ok = await P.confirmAsk("Restore this backup?", `<p><b>${esc(when)}</b>${has ? `<br>${esc(has)}` : ""}<br><span class="pc-ask-dim">${esc(b.file)} · ${esc(P.bytes(b.size))}${b.version ? ` · Popped ${esc(b.version)}` : ""}</span></p>
+      ${b.old ? `<p>This is an older kind of backup. It replaces your settings, notes, plans and goals.</p>` : `<p>This replaces everything in Popped on this PC, and then Popped restarts.</p>`}
+      <p class="pc-ask-dim">Your current data is saved as a restore point first, so you can undo this. Your API keys stay.</p>`, b.old ? "Restore" : "Restore and restart");
+  if (!ok) return;
+  P.toast("Restoring…");
+  const r = await api.backup_restore();
+  if (!r.ok) return P.toast(r.message || "Something went wrong when restoring.");
+  if (r.restart) return P.toast("Popped will open again in a moment.");
+  await loadBootstrap(); P.invalidate(); P.emit("settings"); onRoute(); P.toast("Backup restored!");
+};
+/* Exports: the same form in Settings and in the dialog on Library and your history.
+   only = { what, ids, search, label } exports just that. Your choices are remembered. */
+P.EXPORTS = [["library", "Library", "One row per game"], ["history", "Achievement history", "One row per unlock"],
+  ["achievements", "Every achievement", "Also the locked ones, with your notes and hunt plans"], ["extras", "Notes, plans and play sessions", "With your deadlines and wishlist, each in its own file"]];
+P.exportForm = async (el, only, done) => {
+  let c = {};
+  try { c = JSON.parse(localStorage.getItem("popped.export")) || {}; } catch (e) { /* ignore */ }
+  c = { what: Array.isArray(c.what) ? c.what : ["library"], kind: c.kind === "json" ? "json" : "csv", standard: !!c.standard };
+  const win = P.IS_WEB ? { separator: ",", decimal: "." } : await api.export_info().catch(() => null) || {};
+  const same = win.separator === "," && win.decimal === ".";   // Windows already uses the standard style.
+  el.innerHTML = `<div class="pc-exp">
+    ${only ? "" : P.EXPORTS.map(([k, l, d]) => `<label><input type="checkbox" data-x="${k}" ${c.what.includes(k) ? "checked" : ""}><span><b>${l}</b><em>${d}</em></span></label>`).join("")}
+    <div class="pc-exp-k"><label><input type="radio" name="pcExpK" value="csv" ${c.kind === "csv" ? "checked" : ""}><span>CSV</span></label><label><input type="radio" name="pcExpK" value="json" ${c.kind === "json" ? "checked" : ""}><span>JSON</span></label></div>
+    ${same ? "" : `<label class="pc-exp-s"><input type="checkbox" data-std ${c.standard ? "checked" : ""}><span><b>Standard CSV</b><em>Commas and 12.5, for scripts and other tools. Off: the way Excel on this PC expects it.</em></span></label>`}
+    <div class="pc-exp-b"><button data-go>Export…</button></div></div>`;
+  const box = el.querySelector(".pc-exp"), go = box.querySelector("[data-go]"), std = box.querySelector("[data-std]");
+  const read = () => {
+    if (!only) c.what = [...box.querySelectorAll("[data-x]:checked")].map(i => i.dataset.x);
+    c.kind = box.querySelector("[name=pcExpK]:checked").value;
+    if (std) { c.standard = std.checked; std.closest("label").hidden = c.kind !== "csv"; }
+    go.disabled = !only && !c.what.length;
+    try { localStorage.setItem("popped.export", JSON.stringify(c)); } catch (e) { /* ignore */ }
+  };
+  box.onchange = read; read();
+  go.onclick = async () => {
+    go.disabled = true; go.textContent = "Exporting…";
+    const r = await api.export_save(only ? [only.what] : c.what, c.kind, c.standard, only?.ids ?? null, only?.search ?? null).catch(() => null);
+    go.disabled = false; go.textContent = "Export…";
+    if (r?.cancelled) return;
+    P.toast(r?.ok ? `Exported to ${r.path}` : r?.message || "Something went wrong when exporting.");
+    if (r?.ok) done?.();
+  };
+};
+P.exportAsk = only => {
+  const ov = overlay(`<div class="pc-ask"><h3>${esc(only.label)}</h3><div data-form></div></div>`, "pc-ask-ov");
+  P.exportForm(ov.querySelector("[data-form]"), only, closeOverlay);
+};
+/* After a start: a finished restore, or a backup you opened from Windows. */
+P.checkBackups = async () => {
+  if (P.IS_WEB || !LOOK) return;
+  const w = await api.backup_waiting().catch(() => null);
+  if (!w) return;
+  const r = w.restored;
+  if (r && !r.ok) P.toast("Something went wrong when restoring. Restart Popped to try again.");
+  else if (r && r.need_key) {
+    if (await P.confirmAsk("Your backup is back!", `<p>Backups never include API keys. Add your Steam Web API key so Popped can keep your games up to date.</p>`, "Add my key", "Later")) P.go("connect");
+  } else if (r) P.toast(r.backup ? "Your backup is restored!" : "Your restore point is back!");
+  if (w.opened) P.askBackup(w.opened);
+};
 /* Restore points: made before every update. Put one back, or go back a version. */
 P.restorePoint = async p => {
   const when = p.made ? new Date(p.made * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
@@ -828,6 +932,9 @@ async function updWatch() {
   setTimeout(look, 45 * 1000);         // After the check at startup.
 }
 P.updWatch = updWatch;
+/* Once, after the first page is drawn (also after the first-run look picker). */
+let backupsChecked = false;
+P.on("routed", () => { if (!backupsChecked) { backupsChecked = true; P.checkBackups(); } });
 
 /* Achievement progress from Steam's stats. */
 const progNum = n => Number.isInteger(n) ? n.toLocaleString("en-US") : n.toLocaleString("en-US", { maximumFractionDigits: 1 });
@@ -871,7 +978,6 @@ P.videoEmpty = (r, cls = "pc-vempty", settingsLink = true) => {
   return `<div class="${cls}">${yt}<span>${msg}</span></div>`;
 };
 P.wireVideoRows = (root, items) => root.querySelectorAll("[data-play]").forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); P.playVideo(items.find(x => x.id === b.dataset.play), items); });
-P.showShortcuts = () => overlay(`<h3>Keyboard shortcuts</h3><dl class="pc-keys">${P.SHORTCUTS.map(([k, d]) => `<dt><kbd>${P.esc(k)}</kbd></dt><dd>${P.esc(d)}</dd>`).join("")}</dl>`, "pc-keys-ov");
 
 /* Search everything (Ctrl+K): your games, friends, pages, settings and the store. */
 const PAGE_LINKS = [["challenges", "Friend challenges"], ["calendar", "Calendar and deadlines"], ["settings/companion", "In-game companion"], ["next", "What should I hunt next?"], ["me", "Your profile"], ["me/sessions", "Play sessions"], ["me/screenshots", "Screenshots"], ["me/history", "Achievement history"], ["me/year", "Year in review"], ["me/badges", "Badges"], ["downloads", "Downloads"], ["home", "Home"], ["store", "Store"], ["library", "Library"], ["wishlist", "Wishlist"], ["stats", "Stats"], ["friends", "Friends"], ["settings", "Settings"]];
@@ -947,6 +1053,7 @@ let wasRunning = false, lastLibAt = null, lastDownloading = new Set(), prevDl = 
 async function poll() {
   try {
     const st = await api.status();
+    if ((st.low_res || "") !== P.lowRes) setLowRes(st.low_res || "");
     P.emit("status", st);
     const active = new Set((st.downloads || []).filter(d => d.state === "downloading").map(d => d.appid));
     for (const id of lastDownloading) if (!active.has(id) && !(st.downloads || []).some(d => d.appid === id && d.state !== "update"))
@@ -970,6 +1077,14 @@ async function poll() {
     if (!P.IS_APP) (await api._notifications()).forEach(showOverlayInPage);
   } catch (e) { /* Backend restarting. */ }
   setTimeout(poll, wasRunning ? 900 : 2500);
+}
+/* Low-resource mode ("game", "always" or ""): no animations, no autoplaying videos. */
+P.lowRes = "";
+function setLowRes(reason) {
+  P.lowRes = reason;
+  document.documentElement.classList.toggle("low-res", !!reason);
+  if (reason) document.querySelectorAll("video[loop]").forEach(v => v.pause());
+  P.emit("lowres", reason);
 }
 /* Browser mode: show popups in an iframe over the page. */
 let frameQ = [], frameBusy = false;
@@ -1098,6 +1213,14 @@ P.settingsModel = () => {
     ] },
     { id: "look", group: "General", title: "Look & window", rows: [
       { type: "custom", id: "lookPicker", label: "Look", sub: "Each look is a full layout. Switching reloads the window." },
+      { type: "select", path: "theme", label: "Theme", sub: "Follow Windows uses the app mode from Windows' colour settings.", value: s.theme || "dark",
+        options: [["dark", "Dark"], ["light", "Light"], ["system", "Follow Windows"]], changed: v => P.setTheme(v) },
+      { type: "select", path: "text_size", label: "Text size", value: String(s.text_size || 100),
+        sub: S.text_used < (s.text_size || 100) ? `This screen fits up to ${S.text_used}%, so that's used. Ctrl + and Ctrl − change it too.` : "Makes everything bigger or smaller. Ctrl + and Ctrl − change it too.",
+        options: P.TEXT_SIZES.map(n => [String(n), n === 100 ? "100% (normal)" : n + "%"]), changed: v => P.setTextSize(+v) },
+      { type: "select", path: "low_res", label: "Low-resource mode", value: s.low_res || "game",
+        sub: "Background downloads wait, animations and videos stop, and the hidden window uses less memory. Popups keep working.",
+        options: [["game", "While a game runs"], ["always", "Always"], ["off", "Off"]] },
       { type: "toggle", path: "nav_sounds", label: "Menu sounds", sub: "Clicks and chimes in the style of the look", value: !!s.nav_sounds },
       ...(P.IS_APP ? [{ type: "toggle", path: "native_titlebar", label: "Use the Windows title bar", sub: "Instead of the look's own. Changes the next time Popped starts.", value: !!s.native_titlebar }] : []),
       { type: "custom", id: "appIcon", label: "App icon", sub: "Window, taskbar, tray, notifications and shortcuts. Use your own .ico or .png (square, up to 2 MB)." },
@@ -1110,6 +1233,11 @@ P.settingsModel = () => {
         value: s.close_action || "ask", options: [["ask", "Ask me"], ["tray", "Keep running in the tray"], ["quit", "Quit Popped"]] },
       { type: "custom", id: "startup", label: "Start with Windows", sub: "Starts in the tray, so popups and alerts work right away" },
     ] },
+    { id: "keys", group: "General", title: "Keyboard shortcuts", lead: "Click a key and press the new one.", rows: P.KEYS ? [
+      ...P.KEYS.flatMap((a, i) => [...(a.group !== P.KEYS[i - 1]?.group ? [head(a.group)] : []), { type: "key", id: a.id, label: a.label }]),
+      head("All shortcuts"),
+      { type: "buttons", label: "Start over", sub: "Every shortcut gets its normal key back", buttons: [["Reset all shortcuts", () => P.settingsApi.resetKeys()]] },
+    ] : [] },
     { id: "home", group: "General", title: "Home", rows: [
       { type: "select", path: "home_feed", label: "Feed", sub: "Game news, or patch notes for games you track and played in the last 30 days", value: s.home_feed || "news",
         options: [["news", "News"], ["changelogs", "Patch notes"]] },
@@ -1170,8 +1298,7 @@ P.settingsModel = () => {
     { id: "companion", group: "While you play", title: "In-game companion", lead: "Map, checklist, guides and notes for the game you're playing. The overlay only shows over borderless and windowed games.", rows: [
       { type: "select", path: "companion.mode", label: "Where it opens", sub: "Auto: a window on your second monitor, or the overlay if you have one monitor",
         value: cp.mode || "auto", options: [["auto", "Auto"], ["window", "Window on another monitor"], ["overlay", "Overlay over the game"]] },
-      { type: "select", path: "companion.hotkey", label: "Hotkey", sub: "Opens and closes it from anywhere, also in a game", value: cp.hotkey || "Ctrl+Shift+Tab",
-        options: ["Ctrl+Shift+Tab", "Shift+F1", "Ctrl+Alt+P", "Ctrl+Shift+F12", "Alt+`"].map(k => [k, k]) },
+      { type: "key", id: "companion", label: "Hotkey", sub: "Opens and closes it from anywhere, also in a game" },
       { type: "toggle", path: "companion.auto_open", label: "Open when a game starts", sub: "Opens on your other monitor without taking focus. With one monitor you get a notification with the hotkey instead.",
         value: cp.auto_open !== false },
       { type: "buttons", label: "Try it", buttons: [["Open the companion", () => P.settingsApi.openCompanion()]] },
@@ -1236,14 +1363,22 @@ P.settingsModel = () => {
       head("Restore points"),
       { type: "custom", id: "restorePoints", label: "Restore points", sub: `Popped saves your data before every update and keeps the last 5. Art and other caches aren't included.` },
     ] },
-    { id: "backup", group: "Data", title: "Backup", lead: "Tracked games, notes, goals, hidden games and settings. Your API keys are never exported.", rows: [
-      { type: "buttons", label: "Export", sub: "Save a backup file", buttons: [["Export…", async () => { const r = await api.export_backup(); P.toast(r.ok ? `Saved to ${r.path}` : r.message || "Something went wrong when exporting."); }]] },
-      { type: "custom", id: "import", label: "Import", sub: "Restore from a backup file" },
+    { id: "backup", group: "Data", title: "Backup & export", lead: "Everything in one file: settings, notes, plans, goals, your own sounds and maps, play sessions, your library and every account. API keys are never included, and art is downloaded again.", rows: [
+      { type: "custom", id: "backup", label: "Back up", sub: "Keep it somewhere safe, or take it to another PC" },
+      { type: "buttons", label: "Restore", sub: "You see what's in the file first. Your current data is kept as a restore point (Settings › Updates).", buttons: [["Choose a backup…", () => P.chooseBackup()]] },
+      head("Automatic"),
+      { type: "custom", id: "backupAuto", label: "Back up every week", sub: "To a folder you pick, like your OneDrive or a USB drive. Keeps the last 5." },
+      head("Export"),
+      { type: "custom", id: "export", label: "Use your data somewhere else", sub: "CSV opens in Excel and Google Sheets, JSON is for scripts. Popped can't read these back: use a backup for that." },
     ] },
   ];
 };
 /* Helpers for the custom settings rows. */
 P.settingsApi = {
+  async resetKeys() {
+    if (!await P.confirmAsk("Reset all shortcuts?", `<p>Every shortcut gets its normal key back, and the keys you set are gone.</p>`, "Reset all")) return;
+    P.resetKeys(); P.emit("keys");
+  },
   saveSecret: async (path, v) => {
     if (!v.trim()) return;
     await P.saveNow({ [path]: v.trim() }); P.toast("Key saved");
@@ -1264,7 +1399,6 @@ P.settingsApi = {
   saveShowcases: (order, fav) => api.save_showcases(order, fav),
   switchAccount: id => api.switch_account(id),
   removeAccount: id => api.remove_account(id),
-  importBackup: async text => { const r = await api.import_backup(text); if (r.ok) { P.toast("Backup restored"); await loadBootstrap(); P.invalidate(); onRoute(); } else P.toast(r.message); },
   soundStatus: () => api.sound_status(),
   /* Your own app icon: the file goes to Python as base64. */
   setAppIcon: file => new Promise(res => {

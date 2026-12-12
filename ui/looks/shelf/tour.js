@@ -11,7 +11,6 @@ async function tourGame(ctx) {
   }
   return ctx.game ? `game/${ctx.game}` : "library";
 }
-const hotkey = () => S.settings.companion?.hotkey || "Ctrl+Shift+Tab";
 
 export const TOUR = [
   { part: "Welcome", route: "home", title: "Welcome to Popped!",
@@ -49,7 +48,7 @@ export const TOUR = [
     extra: { label: "Show a test popup", on: () => P.settingsApi.testPopup() } },
   { part: "While you play", route: "settings/companion", el: [".sh-srow:has(> .sh-sc[data-row=\"1\"])", ".sh-set"], title: "In-game companion",
     get text() { return `<p>Map, checklist, guides and notes for the game you're playing. It opens on your second monitor, or over the game with one monitor.</p>
-      <p>Press <kbd>${P.esc(hotkey())}</kbd> to open and close it, also in a game.</p>`; } },
+      ${P.keyOf("companion") ? `<p>Press ${P.keyCaps(P.keyOf("companion"))} to open and close it, also in a game.</p>` : ""}`; } },
   { part: "While you play", route: "home", el: ".sh-top-r", side: "bottom", title: "While a game runs",
     text: `<p>A timer shows up here with what you unlocked this session and your session goal. Your streak of days with an unlock sits next to it.</p>` },
 
@@ -62,7 +61,7 @@ export const TOUR = [
   { part: "Store and more", route: "friends", el: ".sh-tabs a[data-tab=friends]", title: "Friends",
     text: `<p>See who's playing, compare games side by side, and start weekly challenges or a race to 100% from here.</p>` },
   { part: "Store and more", route: "home", el: "#shFind", side: "bottom", title: "Search everything",
-    text: `<p><kbd>Ctrl</kbd>+<kbd>K</kbd> searches your games, friends, the store and settings. <kbd>?</kbd> shows every shortcut.</p>` },
+    get text() { return `<p>${P.keyCaps(P.keyOf("search")) || "The search button"} searches your games, friends, the store and settings.${P.keyOf("shortcuts") ? ` ${P.keyCaps(P.keyOf("shortcuts"))} shows every shortcut.` : ""} You can change them in Settings › Keyboard shortcuts.</p>`; } },
   { part: "Store and more", route: "home", el: ".sh-tmenu", side: "bottom", title: "Settings and more",
     text: `<p>Settings, refresh and accounts are in the Popped menu. Help has the keyboard shortcuts, updates and Report a problem.</p>` },
   { part: "Done", route: "home", title: "That's it!",
