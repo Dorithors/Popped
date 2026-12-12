@@ -308,6 +308,54 @@ def set_rendering(window, on: bool) -> None:
     on_gui(window, apply)
 
 
+class PLACEMENT(ctypes.Structure):
+    _fields_ = [
+        ("length", wintypes.UINT),
+        ("flags", wintypes.UINT),
+        ("showCmd", wintypes.UINT),
+        ("ptMinPosition", wintypes.POINT),
+        ("ptMaxPosition", wintypes.POINT),
+        ("rcNormalPosition", RECT),
+    ]
+
+
+user32.GetWindowPlacement.argtypes = user32.SetWindowPlacement.argtypes = (
+    wintypes.HWND,
+    ctypes.POINTER(PLACEMENT),
+)
+
+
+def place(hwnd: int) -> dict | None:
+    """Where the window is: its normal place, and whether it's maximized."""
+    at = PLACEMENT(length=ctypes.sizeof(PLACEMENT))
+    if not hwnd or not user32.GetWindowPlacement(hwnd, ctypes.byref(at)):
+        return None
+    box = at.rcNormalPosition
+    maximized = bool(user32.IsZoomed(hwnd)) or (at.showCmd == 2 and bool(at.flags & 2))
+    return {"box": [box.left, box.top, box.right, box.bottom], "max": maximized}
+
+
+def good_box(box) -> bool:
+    try:
+        left, top, right, bottom = (int(n) for n in box)
+    except (TypeError, ValueError):
+        return False
+    return right - left >= 400 and bottom - top >= 300 and max(abs(left), abs(top)) < 30000
+
+
+def put_back(hwnd: int, box) -> bool:
+    """Puts a window that isn't shown yet back in its old place. Windows moves it when that
+    place isn't on a screen any more."""
+    if not good_box(box):
+        return False
+    left, top, right, bottom = (int(n) for n in box)
+    at = PLACEMENT(length=ctypes.sizeof(PLACEMENT))
+    at.showCmd = 0  # SW_HIDE
+    at.ptMinPosition = at.ptMaxPosition = wintypes.POINT(-1, -1)
+    at.rcNormalPosition = RECT(left, top, right, bottom)
+    return bool(user32.SetWindowPlacement(hwnd, ctypes.byref(at)))
+
+
 def command(hwnd: int, what: str) -> None:
     """Window buttons from the page: min, max, close and resizing from the top edge."""
     if what == "min":

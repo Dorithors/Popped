@@ -403,6 +403,9 @@ def already_running(route: str = "") -> bool:
         return False
 
 
+WINDOW_FILE = backend.DATA / "window.json"
+
+
 # App window mode.
 class MainWindow:
     """The app window with its tray icon, alerts, companion and Discord status."""
@@ -412,6 +415,16 @@ class MainWindow:
 
         self.webview, self.b, self.icon_file = webview, b, icon_file
         self.quitting = False
+        self.start_hidden = start_hidden
+        place = backend.load_json(WINDOW_FILE, {}) if win32 else {}
+        self.place: dict = place if isinstance(place, dict) else {}
+        corner = {}
+        if win32:
+            import winframe
+
+            if winframe.good_box(self.place.get("box")):
+                # Any x and y: otherwise pywebview centers the window when it shows.
+                corner = {"x": 0, "y": 0}
         self.frame_hwnd = 0
         self.tray: Any = None
         self.api = api.Api(b)
@@ -426,6 +439,7 @@ class MainWindow:
             height=920,
             min_size=(1040, 700),
             background_color="#0c0f14",
+            **corner,
         )
         assert self.window is not None
         b.window = self.window
@@ -450,6 +464,8 @@ class MainWindow:
             on_click=lambda route: self.show(route or ""),
             recent=b.recent_games,
             on_play=b.launch,
+            quiet=lambda: b.settings["quiet"],
+            on_quiet=self.toggle_quiet,
         ).start()
         alert_loop = alerts.Alerts(b, self.tray.notify).start()
         b.ui_hooks["visible"] = self.visible
@@ -526,11 +542,40 @@ class MainWindow:
             self.window.events.before_show += lambda: winframe.install(
                 self.hwnd(), caption=not custom
             )
+            self.window.events.before_show += lambda: winframe.put_back(
+                self.hwnd(), self.place.get("box")
+            )
+            if self.place.get("max") and not self.start_hidden:
+                self.window.events.shown += lambda: winframe.command(self.hwnd(), "max")
+            threading.Thread(target=self.place_loop, daemon=True, name="window-place").start()
             winframe.zoom_windows[self.window.uid] = self.b.settings["text_size"] / 100
             self.window.events.shown += self.apply_text_size
             self.b.ui_hooks["text_size"] = self.apply_text_size
         except Exception as error:  # noqa: BLE001
             print("window hook unavailable:", error, file=sys.stderr)
+
+    def save_place(self):
+        """Saves the window's size and place when they changed."""
+        import winframe
+
+        hwnd = self.hwnd()
+        # Started in the tray and not opened yet: nothing to save.
+        if not hwnd or (self.start_hidden and not win32.user32.IsWindowVisible(hwnd)):
+            return
+        place = winframe.place(hwnd)
+        if place and place != self.place:
+            backend.save_json(WINDOW_FILE, place)
+            self.place = place
+
+    def place_loop(self):
+        """Every 20 s, so it's also saved when Windows shuts down."""
+        while not self.quitting:
+            time.sleep(20)
+            try:
+                if not self.quitting:
+                    self.save_place()
+            except Exception as error:  # noqa: BLE001
+                backend.log_error("window place", repr(error))
 
     def hwnd(self) -> int:
         if not self.frame_hwnd:
@@ -569,9 +614,13 @@ class MainWindow:
         state["told"] = (told + new)[-50:]
         self.b.save_user()
 
+    def toggle_quiet(self):
+        self.b.settings["quiet"] = not self.b.settings["quiet"]
+        self.b.save_settings()
+
     def update_offer(self, version: str) -> bool:
         """Only while the window is hidden: otherwise the top bar shows it."""
-        if self.visible():
+        if self.visible() or self.b.settings.get("quiet"):
             return False
         text = "Click to see what's new and update."
         return self.tray.notify(f"Popped {version} is available", text, "#/settings/updates")
@@ -581,6 +630,12 @@ class MainWindow:
             self.wake()
             self.window.show()
             hwnd = self.hwnd() if win32 else None
+            if hwnd and self.start_hidden:  # Started in the tray: opens for the first time.
+                self.start_hidden = False
+                if self.place.get("max"):
+                    import winframe
+
+                    winframe.command(hwnd, "max")
             if hwnd:
                 import winframe
 
@@ -618,6 +673,10 @@ class MainWindow:
             pass
 
     def quit(self):
+        try:
+            self.save_place()
+        except Exception as error:  # noqa: BLE001
+            backend.log_error("window place", repr(error))
         self.quitting = True
         try:  # Automatic updates: install a downloaded update now that Popped quits.
             if self.b.updater:

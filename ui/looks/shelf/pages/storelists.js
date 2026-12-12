@@ -5,7 +5,7 @@ const P = window.Popped, $ = P.$, $$ = P.$$, esc = P.esc;
 
 /* Only games with achievements: on by default, shared by the store front and its lists. */
 export const achOnly = () => localStorage.getItem("shelf.storeAch") !== "0";
-export const setAchOnly = on => localStorage.setItem("shelf.storeAch", on ? "1" : "0");
+export const setAchOnly = on => P.keep("shelf.storeAch", on ? "1" : "0");
 
 /* The currency's sign, worked out from a price Steam gave ("17,99€" or "$17.99"). */
 let cur = { sign: "", before: false };
@@ -199,8 +199,8 @@ export function rememberViewed(a) {
   try {
     const list = JSON.parse(localStorage.getItem(RECENT) || "[]").filter(x => x.appid !== a.appid);
     list.unshift({ appid: a.appid, name: a.name, assets: { header: a.header || "" } });
-    localStorage.setItem(RECENT, JSON.stringify(list.slice(0, 12)));
+    P.keep(RECENT, JSON.stringify(list.slice(0, 12)));
   } catch { /* A full or broken store: skip it. */ }
 }
 export function viewed() { try { return JSON.parse(localStorage.getItem(RECENT) || "[]"); } catch { return []; } }
-export function clearViewed() { localStorage.removeItem(RECENT); }
+export function clearViewed() { P.keep(RECENT, null); }

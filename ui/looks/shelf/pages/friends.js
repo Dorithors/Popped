@@ -4,7 +4,7 @@ import { drawShUser, spFill, spShell } from "./profile.js";
 import { av, I, pctBar, stateCls, vsBar } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
-let frQ = "", frSort = "status";
+let frQ = "", frSort = P.kept("shelf.friendSort", "status");
 export async function pFriends(main) {
   if (!S.has_data) return pConnect(main);
   main.innerHTML = `<div class="sh-page"><div class="sh-lib-head"><h2>Friends <span class="sh-count" id="shFCnt"></span></h2>
@@ -52,7 +52,7 @@ export async function pFriends(main) {
     if (st.running) setTimeout(() => P.route.name === "friends" && load(true), 1500);
   };
   $("#shFrQ").oninput = P.debounce(e => { frQ = e.target.value.trim(); draw(); }, 80);
-  $("#shFrSort").onchange = e => { frSort = e.target.value; draw(); };
+  $("#shFrSort").onchange = e => { frSort = e.target.value; P.keep("shelf.friendSort", frSort); draw(); };
   $("#shFRef").onclick = async () => { await P.api.refresh_friends(); P.invalidate(); setTimeout(() => load(true), 300); };
   load(false);
 }

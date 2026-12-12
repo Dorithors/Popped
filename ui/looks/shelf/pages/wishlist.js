@@ -3,7 +3,7 @@ import { pConnect } from "./connect.js";
 import { DECK_ICON, DECK_PLAY, diffTag, I, revClass } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, esc = P.esc;
 
-let WF = { sale: false, sort: "diff" };
+let WF = { sale: P.kept("shelf.wishSale") === "1", sort: P.kept("shelf.wishSort", "diff") };
 function wishRow(i) {
   const r = i.reviews;
   return `<a class="sh-rel sh-wrow2" href="#/app/${i.appid}" title="${esc(i.name)}">
@@ -38,8 +38,8 @@ export async function pWishlist(main) {
         <label class="sh-sortby">Sort by <select class="sh-select" id="shWSort">${[...(timed ? [["c100", "Quickest to 100%"]] : []), ["diff", "Easiest achievements"], ["discount", "Biggest discount"], ["reviews", "Best reviewed"], ["name", "Name"]].map(([v, l]) => `<option value="${v}" ${WF.sort === v ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
       <div class="sh-wish2">${items.length ? group("On sale", sale) + group("Full price", full)
         : `<div class="sh-empty">${w.refreshed_at ? "No wishlisted games found." : "Load your wishlist to see which games have easy achievements and which are on sale."}</div>`}</div></div>`;
-    $("#shWSale").onclick = () => { WF.sale = !WF.sale; draw(); };
-    $("#shWSort").onchange = e => { WF.sort = e.target.value; draw(); };
+    $("#shWSale").onclick = () => { WF.sale = !WF.sale; P.keep("shelf.wishSale", WF.sale ? "1" : "0"); draw(); };
+    $("#shWSort").onchange = e => { WF.sort = e.target.value; P.keep("shelf.wishSort", WF.sort); draw(); };
     $("#shWRef").onclick = async () => { await P.api.refresh_wishlist(); w.running = true; draw(); wait(); };
   };
   const wait = async () => {

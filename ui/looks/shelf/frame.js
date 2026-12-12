@@ -229,7 +229,7 @@ function ring(g) {
   if (g.done) return `<i class="sh-row-cup" title="100% (${g.total_ach}/${g.total_ach})">${P.CUP}</i>`;
   const r = 6, c = 2 * Math.PI * r, p = Math.max(0, Math.min(100, g.pct || 0));
   return `<svg class="sh-ring" viewBox="0 0 16 16" title="${g.unlocked}/${g.total_ach} · ${Math.floor(p)}%"><title>${g.unlocked}/${g.total_ach} · ${Math.floor(p)}%</title>
-    <circle cx="8" cy="8" r="${r}" class="tr"/><circle cx="8" cy="8" r="${r}" class="fg" stroke-dasharray="${(c * p / 100).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 8 8)"/></svg>`;
+    <circle cx="8" cy="8" r="${r}" class="tr"/>${g.unlocked ? `<circle cx="8" cy="8" r="${r}" class="fg" stroke-dasharray="${(c * p / 100).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 8 8)"/>` : ""}</svg>`;
 }
 
 /* Left game list, grouped by status. */
@@ -266,7 +266,7 @@ export async function drawSide() {
   el.scrollTop = top;
   $$(".sh-grp-h", el).forEach(b => b.onclick = () => {
     const k = b.dataset.grp; side.collapsed.has(k) ? side.collapsed.delete(k) : side.collapsed.add(k);
-    localStorage.setItem("shelf.collapsed", JSON.stringify([...side.collapsed])); drawSide();
+    P.keep("shelf.collapsed", JSON.stringify([...side.collapsed])); drawSide();
   });
 }
 /* The dropdown and toggles above the left list. */
@@ -281,9 +281,9 @@ function sideToolsState() {
 }
 export function sideChange(patch) {
   Object.assign(side, patch);
-  localStorage.setItem("shelf.show", side.show);
-  localStorage.setItem("shelf.recent", side.recent ? "1" : "0");
-  localStorage.setItem("shelf.installedOnly", side.installed ? "1" : "0");
+  P.keep("shelf.show", side.show);
+  P.keep("shelf.recent", side.recent ? "1" : "0");
+  P.keep("shelf.installedOnly", side.installed ? "1" : "0");
   sideToolsState(); drawSide(); libDraw?.();
 }
 function wireSideTools() {

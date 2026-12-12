@@ -96,7 +96,7 @@ function meOverview(body, o) {
       ${o.first_unlock ? `<section class="sh-fp-sec"><h3>Your first achievement</h3>${achLine(o.first_unlock)}<div class="sh-dim small">${P.fmtDate(o.first_unlock.t)}</div></section>` : ""}
     </div></div>`;
 }
-let meBadgeKind = "all", meBadgeSort = "date";
+let meBadgeKind = "all", meBadgeSort = P.kept("shelf.badgeSort", "date");
 async function meBadges(body) {
   body.innerHTML = `<div class="sh-dim">Loading badges…</div>`;
   const r = await P.data.meBadges();
@@ -114,7 +114,7 @@ async function meBadges(body) {
             <span>${x.level != null && x.appid ? `Level ${x.level} · ` : ""}${x.xp != null ? `${P.nf.format(x.xp)} XP` : ""}</span>
             <em>${x.t ? `Unlocked ${P.fmtDate(x.t)}` : esc(x.unlocked)}${x.scarcity ? ` · ${P.nf.format(x.scarcity)} people have it` : ""}</em></div></a>`).join("") || `<div class="sh-dim small">No badges here.</div>`}</div>`;
     $$("[data-bk]", body).forEach(b => b.onclick = () => { meBadgeKind = b.dataset.bk; draw(); });
-    $("#shBdSort", body).onchange = e => { meBadgeSort = e.target.value; draw(); };
+    $("#shBdSort", body).onchange = e => { meBadgeSort = e.target.value; P.keep("shelf.badgeSort", meBadgeSort); draw(); };
   };
   draw();
 }

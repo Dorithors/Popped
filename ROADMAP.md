@@ -49,7 +49,7 @@ Layout:
 - [ ] **Achievement list:** choose what each row shows, and the default sort and grouping.
 
 Per game:
-- [ ] **Custom art:** your own cover, hero, logo or icon for any game, from a file or picked from SteamGridDB.
+- [x] **Custom art:** your own cover, hero, logo or icon for any game, from a file or picked from SteamGridDB.
 - [ ] **Rename games:** your own display name, for example without "™" or edition text.
 - [ ] **Popup style per game:** a different popup style or sound for one game.
 - [ ] **Difficulty per game:** override the difficulty and time estimate Popped shows.

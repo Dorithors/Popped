@@ -73,7 +73,7 @@ Use the dark theme, the light one, or the same as Windows.
 ![A game page in the light theme](docs/images/light.jpg)
 
 ### And also
-- **In-game companion:** a window on your second monitor, or an overlay, with your map, checklist, guides and notes. Make your own pin map or save a link to your favourite map (Map Genie maps show inside the companion). It opens by itself when you start a game. The hotkey is Ctrl+Shift+Tab, and you can change it.
+- **In-game companion:** a window on your second monitor, or an overlay, with your map, checklist, guides and notes. Make your own pin map or save a link to your favourite map (Map Genie maps show inside the companion). It can open by itself when you start a game, if you turn that on. The hotkey is Ctrl+Shift+Tab, and you can change it.
 - **Text size:** make everything bigger or smaller, from 90% to 150%, in **Settings › Look & window** or with Ctrl + and Ctrl −.
 - **Downloads:** a bar at the bottom shows what Steam is downloading. Click it for the queue and recently updated games.
 - **Recent games:** start them from Popped's tray icon or by right-clicking it on the taskbar.
@@ -81,7 +81,10 @@ Use the dark theme, the light one, or the same as Windows.
 - **Export:** save your library, achievement history, notes and play sessions as CSV (for Excel or Google Sheets) or JSON, in **Settings › Backup & export**. Library and your achievement history have their own export button, which follows your filters.
 - **Keyboard shortcuts:** press ? to see them all, and set your own in **Settings › Keyboard shortcuts**. Two of them also work while you're in a game: the companion, and show or hide Popped.
 - **Calendar:** deadlines with reminders, Steam in-game events, and when you'll finish each game at your current pace.
-- **Alerts:** Windows notifications for wishlist sales, friends, your streak and patch notes.
+- **Your own art:** pick your own cover, background, logo, icon or wide picture for any game, from a file or from SteamGridDB. Right-click a game › Properties › Artwork.
+- **Quiet mode:** one switch, and only achievement popups show up by themselves. It's in **Settings › Alerts** and in the tray menu.
+- **Alerts:** Windows notifications for wishlist sales, friends, your streak, patch notes and new achievements in games you finished.
+- **Almost there:** Home shows the games where you only need a few more achievements.
 - **100% celebration:** finish a game and Popped celebrates it once you stop playing, with your numbers and your rarest achievement. The game's page turns gold, and you can play the celebration again there.
 - **Share cards:** PNG images of a perfect game, your profile or your year.
 - **Discord status:** like "41/63 (65%) · goal 2/3". You need your own Discord application ID for this.
@@ -155,11 +158,12 @@ Popped can send Windows notifications for:
 - a friend perfecting or overtaking you on a game you both own;
 - an achievement you still need that can't be unlocked any more;
 - an evening reminder when your unlock streak is about to end;
+- new achievements in a game you finished;
 - updates to games you track;
 - deadlines and in-game events;
 - weekly challenge results.
 
-Turn each one on or off in **Settings › Alerts**. Alerts work while Popped runs, also in the tray.
+Only deadline reminders and updates to tracked games are on when you start with Popped. Turn each one on or off in **Settings › Alerts**. Alerts work while Popped runs, also in the tray.
 
 ## Privacy and safety
 

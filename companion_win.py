@@ -22,7 +22,7 @@ except ImportError:  # Not Windows.
     win32 = winframe = None
 
 TITLE = "Popped companion"
-DEFAULTS = {"mode": "auto", "hotkey": "Ctrl+Shift+Tab", "auto_open": True}
+DEFAULTS = {"mode": "auto", "hotkey": "Ctrl+Shift+Tab", "auto_open": False}
 MODIFIERS = {"ctrl": 0x2, "control": 0x2, "shift": 0x4, "alt": 0x1, "win": 0x8}
 KEYS = {
     "tab": 0x09,

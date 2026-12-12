@@ -26,7 +26,7 @@ Popped only fetches what it needs to show you, directly from your PC:
 | Steam store and Steam Community | Store pages, prices, reviews, guides, discussions, public profiles, events | The pages being looked up |
 | Steam's image servers | Game art and icons | Image addresses |
 | Steam Hunters (steamhunters.com, on by default, Settings › Refresh & art) | Times to 100%, achievements that can't be unlocked any more, hunter numbers in the store and on profiles | The IDs of your games and wishlist, the store games you open, and the SteamIDs of profiles you view |
-| SteamGridDB (optional) | Art Steam doesn't have, Discord icons | Your SteamGridDB key and game IDs |
+| SteamGridDB (optional) | Art Steam doesn't have, art you pick yourself, Discord icons | Your SteamGridDB key and game IDs |
 | YouTube Data API (optional, googleapis.com) | Finding guide videos | Your YouTube API key and the search words (game and achievement names) |
 | YouTube's player (youtube-nocookie.com) | Playing a guide video you click | The video being played |
 | Map Genie (mapgenie.io, optional) | Showing a Map Genie map you saved, through their embed | The map page being shown |

@@ -155,8 +155,8 @@ class Discord:
         return (
             self.sgdb_icon(appid)
             or (store.get("sgdb") or {}).get("icon")
-            or (store.get("assets") or {}).get("icon")
-            or game.get("icon")
+            or backend.icon_url((store.get("assets") or {}).get("icon"))
+            or backend.icon_url(game.get("icon"))
             or f"{CDN}/{appid}/header.jpg"
         )
 

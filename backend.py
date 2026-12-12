@@ -26,7 +26,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.3.2"  # Shown by the installer.
+VERSION = "0.3.3"  # Shown by the installer.
 # Installed copies keep data in %APPDATA%\Popped, so updating or uninstalling never touches it.
 # A copy run from its own folder keeps data\ next to it.
 INSTALLED = (HERE / "installed.txt").exists()
@@ -122,6 +122,7 @@ def check_data_version() -> dict:
 
 F_SETTINGS = DATA / "settings.json"
 F_USER = DATA / "user.json"
+F_VIEW = DATA / "view.json"  # How you left the pages: sorts, filters, cover size.
 F_LIBRARY = DATA / "library.json"
 F_HLTB_OLD = DATA / "hltb_cache.json"  # Left by Popped 0.1.
 F_STORE = DATA / "store_cache.json"
@@ -158,21 +159,29 @@ DEFAULT_SETTINGS = {
     "companion": {
         "mode": "auto",
         "hotkey": "Ctrl+Shift+Tab",
-        "auto_open": True,
+        "auto_open": False,
     },  # In-game companion.
     "native_titlebar": False,  # True: Windows' own title bar (on the next start).
     "update_channel": "stable",  # Installed copies: "stable" or "beta".
     "update_mode": "ask",  # Installed copies: "ask" or "auto".
     "close_action": "ask",  # Closing the window: "ask", "tray" or "quit".
+    "quiet": False,  # Quiet mode: only achievement popups, nothing else shows by itself.
+    # Only alerts for things you set up yourself are on from the start.
     "alerts": {
-        "sales": True,
-        "friends": True,
-        "streak": True,
+        "sales": False,
+        "friends": False,
+        "streak": False,
         "patches": True,
+        "deadlines": True,
+        "events": False,
+        "challenges": False,
+        "unobtainable": False,
+        "added": "app",  # "app" (a message in Popped), "windows" (a notification too) or "off".
         "streak_time": "20:00",
     },
     "hide_spoilers": True,  # Blur hidden achievements you haven't unlocked yet.
     "start_page": "home",  # "home" or "last": the page Popped opens on.
+    "home_almost": True,  # Home: games with only a few achievements left.
     "home_feed": "news",  # Home: "news" or "changelogs".
     "news_sources": ["steam", "pc", "deck"],  # See feeds.NEWS_GROUPS.
     "release_filters": ["reviewed"],  # Home's New on PC filters.
@@ -185,10 +194,25 @@ DEFAULT_SETTINGS = {
     "session_poll_seconds": 90,
     "notify": {},
 }
+# Up to 0.3.2 these were all on. Copies from before that keep them.
+OLD_ALERTS = ("sales", "friends", "streak", "events", "challenges", "unobtainable")
+
+
+def keep_old_defaults(saved) -> dict:
+    """Settings saved by 0.3.2 or older: what was on without being saved stays on."""
+    if not isinstance(saved, dict) or not saved or saved.get("_calm_v"):
+        return saved
+    for name, keys in (("alerts", OLD_ALERTS), ("companion", ("auto_open",))):
+        old = saved.get(name) if isinstance(saved.get(name), dict) else {}
+        saved[name] = {**dict.fromkeys(keys, True), **old}
+    return saved
+
+
 DEFAULT_USER = {
     "tracked": [],
     "hidden": [],
     "no_popups": [],
+    "added": [],  # [{"appid", "game", "n", "told"}]: finished games that got new achievements.
     "store_skip": [],  # Store: games you aren't interested in.
     "store_seen": [],  # Store: discovery queue games already shown, newest last.
     "notes": {},
@@ -288,7 +312,7 @@ def deep_merge(base: dict, over: dict) -> dict:
     return out
 
 
-OLD_ICON_HOST = "https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/"
+OLD_ICON_HOST = re.compile(r"https://[\w.-]+/steamcommunity/public/images/apps/")
 NEW_ICON_HOST = "https://shared.fastly.steamstatic.com/community_assets/images/apps/"
 
 
@@ -314,12 +338,11 @@ def started_pct(pct, all_pcts: list) -> float | None:
 
 
 def icon_url(url: str) -> str:
-    """Moves old achievement icon addresses to Steam's current host."""
-    return (
-        NEW_ICON_HOST + url[len(OLD_ICON_HOST) :]
-        if isinstance(url, str) and url.startswith(OLD_ICON_HOST)
-        else url
-    )
+    """Moves old game and achievement icon addresses to Steam's current host.
+    The old hosts don't have the icons of newer games.
+    """
+    old = OLD_ICON_HOST.match(url) if isinstance(url, str) else None
+    return NEW_ICON_HOST + url[old.end() :] if old else url
 
 
 def _same_kind(base, v) -> bool:
@@ -474,7 +497,8 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
 
         backup.apply_pending()  # A restored backup goes in place before anything is read.
         self.data_info = check_data_version()
-        self.settings = typed_merge(DEFAULT_SETTINGS, load_json(F_SETTINGS, {}))
+        self.settings = typed_merge(DEFAULT_SETTINGS, keep_old_defaults(load_json(F_SETTINGS, {})))
+        self.settings["_calm_v"] = 1
         self.clean_settings()
         self.settings["notify"] = deep_merge(DEFAULT_NOTIFY, self.settings.get("notify") or {})
         if not self.settings.get("_sort_v2"):  # Library opens on the most recently played games.
@@ -555,6 +579,14 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
 
     # ---------------- persistence ----------------
     def _index(self):
+        for g in self.lib.get("games", []):
+            for a in g.get("achievements", []):
+                for kind in (
+                    "icon",
+                    "icongray",
+                ):  # Steam gives an address without a file for no icon.
+                    if (a.get(kind) or "").endswith("/"):
+                        a[kind] = ""
         self._games_by_id = {g["appid"]: g for g in self.lib.get("games", [])}
 
     def save_user(self):
@@ -576,6 +608,14 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
 
         u["tracked"], u["hidden"] = ids(u["tracked"]), ids(u["hidden"])
         u["no_popups"] = ids(u["no_popups"])
+        u["added"] = [
+            x
+            for x in u["added"]
+            if isinstance(x, dict)
+            and isinstance(x.get("appid"), int)
+            and isinstance(x.get("n"), int)
+            and isinstance(x.get("game"), str)
+        ]
         u["store_skip"], u["store_seen"] = ids(u["store_skip"]), ids(u["store_seen"])
         u["times"] = {
             k: v
@@ -664,6 +704,8 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
         }
         if self.settings.get("theme") not in ("dark", "light", "system"):
             self.settings["theme"] = "dark"
+        if self.settings["alerts"]["added"] not in ("app", "windows", "off"):
+            self.settings["alerts"]["added"] = "app"
         if self.settings.get("low_res") not in ("game", "always", "off"):
             self.settings["low_res"] = "game"
 

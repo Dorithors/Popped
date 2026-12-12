@@ -13,17 +13,7 @@ import challenges
 import forecast
 
 ALERTS_FILE = backend.DATA / "alerts.json"
-DEFAULTS = {
-    "sales": True,
-    "friends": True,
-    "streak": True,
-    "patches": True,
-    "deadlines": True,
-    "events": True,
-    "challenges": True,
-    "unobtainable": True,
-    "streak_time": "20:00",
-}
+DEFAULTS = backend.DEFAULT_SETTINGS["alerts"]
 HOUR, DAY = 3600, 86400
 
 
@@ -56,6 +46,7 @@ class Alerts:
             "sales": (self.check_sales, 6 * HOUR),
             "friends": (self.check_friends, 6 * HOUR),
             "unobtainable": (self.check_unobtainable, 6 * HOUR),
+            "added": (self.check_added, 60),
         }
 
     @property
@@ -66,12 +57,15 @@ class Alerts:
         with self.lock:
             backend.save_json(ALERTS_FILE, self.data)
 
-    def push(self, kind: str, title: str, text: str, route: str = ""):
+    def push(self, kind: str, title: str, text: str, route: str = "", quiet: bool = False):
+        """Saves the alert and shows it in Windows (quiet, or Quiet mode: only saves it)."""
         self.data["history"].insert(
             0, {"t": time.time(), "kind": kind, "title": title, "text": text, "route": route}
         )
         del self.data["history"][100:]
         self.save()
+        if quiet or (self.app.settings.get("quiet") and kind != "test"):
+            return
         try:
             self.notify(title, text, route)
         except Exception:  # noqa: BLE001
@@ -85,7 +79,10 @@ class Alerts:
         time.sleep(45)  # Let startup settle first.
         while True:
             for kind, (check, every) in self.checks.items():
-                if not self.settings.get(kind) or time.time() - self.last_run.get(kind, 0) < every:
+                if (
+                    self.settings.get(kind) in (None, False, "off")
+                    or time.time() - self.last_run.get(kind, 0) < every
+                ):
                     continue
                 self.last_run[kind] = time.time()
                 try:
@@ -349,6 +346,28 @@ class Alerts:
         for old in [k for k in seen if float(k.split(":")[1]) < now - 90 * DAY]:
             seen.pop(old)
         self.save()
+
+    def check_added(self):
+        """A game you finished got new achievements (found by the refresh)."""
+        app = self.app
+        new = [x for x in app.user.get("added") or [] if not x.get("told")]
+        if not new:
+            return
+        for x in new:
+            x["told"] = True
+        app.save_user()
+        # Popped shows its own message, so only with the window hidden, and only if you want it.
+        quiet = self.settings["added"] != "windows" or bool(
+            app.ui_hooks.get("visible", lambda: False)()
+        )
+        for x in new:
+            self.push(
+                "added",
+                f"{x['game']} got {plural(x['n'], 'new achievement')}!",
+                "It's not at 100% any more. Time to get it back!",
+                f"#/game/{x['appid']}",
+                quiet=quiet,
+            )
 
     def check_challenges(self):
         """Monday from 9:00: last week's results. Anytime: a race was won."""

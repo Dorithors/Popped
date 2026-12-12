@@ -104,7 +104,7 @@ async function drawStatsForecast(el) {
         <div><b>${when ? esc(P.fcWhen(when)) : "–"}</b><span>${noTimes ? "set your own times on game pages to see when they're all done" : `all of them done${atRate}`}</span></div></div>
       ${act.length ? `<div class="sh-fc-act">The ${P.plural(act.length, "game")} you played in the last 90 days (${P.nf.format(Math.round(actH))} h left): done <b>${esc(P.fcWhen(actWhen))}</b>${atRate}</div>` : ""}
       ${noTimes ? "" : `<div class="sh-fc-what"><label>What if I played <input class="sh-input" type="number" id="shFcH" min="0.5" max="100" step="0.5" value="${wh}"> hours a week</label></div>`}
-      ${soon.length ? `<h4 class="sh-fc-h4">Next to finish</h4>${soon.map(x => `<a class="sh-fc-g" href="#/game/${x.appid}"><i class="sh-ficon" style="${x.icon ? `background-image:url('${esc(P.cached(x.icon))}')` : ""}"></i>
+      ${soon.length ? `<h4 class="sh-fc-h4">Next to finish</h4>${soon.map(x => `<a class="sh-fc-g" href="#/game/${x.appid}"><i class="sh-ficon" style="${x.icon ? `background-image:url('${esc(P.gameIcon(x))}')` : ""}"></i>
         <span>${esc(x.name)}</span><em>${x.unlocked}/${x.total_ach}</em><b>${esc(P.fcWhen(x.date))}</b></a>`).join("")}` : `<div class="sh-dim small">Play a bit so Popped can learn your pace.</div>`}`;
     if ($("#shFcH", el)) $("#shFcH", el).onchange = e => { wh = Math.max(0.5, +e.target.value || wh); draw(); };
   };

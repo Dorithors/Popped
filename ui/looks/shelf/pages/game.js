@@ -4,7 +4,7 @@ import { fileItems, openProps } from "../menus.js";
 import { diffTag, flagTags, I, inSteam, menu, pctBar, spoiler } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
-let achSort = "easy", achSet = { appid: 0, id: null };   // The set the list is filtered to.
+let achSort = P.kept("shelf.achSort", "easy"), achSet = { appid: 0, id: null };   // The set the list is filtered to.
 export async function pGame(main, arg) {
   const g = await P.data.game(+arg);
   // Games without achievements show their store page.
@@ -73,7 +73,7 @@ export async function pGame(main, arg) {
     ...(g.installed ? fileItems(g) : [{ label: "Install…", on: () => P.actions.install(g.appid, g.name) }]),
   ], { align: "right" });
   $("#shAchSort").value = achSort;
-  $("#shAchSort").onchange = e => { achSort = e.target.value; drawAchs(g); };
+  $("#shAchSort").onchange = e => { achSort = e.target.value; P.keep("shelf.achSort", achSort); drawAchs(g); };
   $("#shNote").oninput = e => { g.note.text = e.target.value; P.actions.saveNote(g.appid, g.note.text, g.note.working); };
   drawAchs(g);
   if (g.has_friends) drawFriends(g);
@@ -188,7 +188,7 @@ function pickGoal(g) {
   const sel = new Set(g.session_goal || []);
   const ov = P.overlay(`<div class="sh-goalpick"><h3>Session goal</h3><p class="sh-dim small">Pick up to 12 achievements you want to unlock this session.</p>
     <div class="sh-goal-list">${cand.map(a => `<label class="${spoiler(by[a]) ? "spoiler" : ""}"><input type="checkbox" value="${esc(a)}" ${sel.has(a) ? "checked" : ""}>
-      <i class="sh-ficon" style="${by[a].icon ? `background-image:url('${esc(P.cached(by[a].icongray || by[a].icon))}')` : ""}"></i><div><b>${esc(by[a].name)}</b><span>${esc(by[a].desc || "")}</span></div><em>${by[a].pct ?? "–"}%</em></label>`).join("")
+      <i class="sh-ficon" style="${by[a].icon ? `background-image:url('${esc(P.cached(by[a].icongray || by[a].icon))}')${P.greyIcon(by[a])}` : ""}"></i><div><b>${esc(by[a].name)}</b><span>${esc(by[a].desc || "")}</span></div><em>${by[a].pct ?? "–"}%</em></label>`).join("")
       || `<div class="sh-dim">Nothing left to unlock.</div>`}</div>
     <div class="sh-goal-acts"><button class="sh-btn ghost" id="gpClear">Clear goal</button><span class="sh-sp"></span><button class="sh-btn ghost" id="gpCancel">Cancel</button><button class="sh-btn primary" id="gpSave">Save goal</button></div></div>`, "sh-goal-ov");
   const boxes = $$("input[type=checkbox]", ov);
@@ -258,7 +258,7 @@ function achRow(a, working, g) {
     <div class="sh-ach-p"><b>${a.pct == null ? "–" : a.pct + "%"}</b><span>of players</span>${pctBar(a.pct, a.pct == null ? "" : a.pct < 1 ? "r4" : a.pct < 5 ? "r3" : a.pct < 20 ? "r2" : "r1")}</div>
     ${a.achieved ? "" : `<button class="sh-wk ${working.has(a.api) ? "on" : ""}" data-api="${esc(a.api)}" title="${working.has(a.api) ? "Working on it" : "Mark as working on it"}">${working.has(a.api) ? I.star : I.starO}</button>`}</div>`;
 }
-let achView = "list";
+let achView = P.kept("shelf.achView", "list");
 export const setOf = (a, g) => a.set != null && (g?.set_list || []).length ? g.set_list.find(x => x.id === a.set) : null;
 /* Achievement sets. */
 function drawSets(g) {
@@ -284,7 +284,7 @@ function drawSets(g) {
   const all = $("#shSetsAll", el); if (all) all.onclick = () => { el.dataset.all = el.dataset.all ? "" : "1"; drawSets(g); };
 }
 export function drawAchs(g) {
-  $$("[data-av]").forEach(b => { b.classList.toggle("on", b.dataset.av === achView); b.onclick = () => { achView = b.dataset.av; drawAchs(g); }; });
+  $$("[data-av]").forEach(b => { b.classList.toggle("on", b.dataset.av === achView); b.onclick = () => { achView = b.dataset.av; P.keep("shelf.achView", achView); drawAchs(g); }; });
   const sortSel = $("#shAchSort"); if (sortSel) sortSel.hidden = achView === "plan";
   if (achView === "plan") return drawPlan(g);
   const working = new Set(g.note.working || []);
@@ -313,7 +313,7 @@ export function drawAchs(g) {
     g.note.working = [...w]; P.actions.saveNote(g.appid, g.note.text, g.note.working); drawAchs(g);
   });
   const wk = g.achievements.filter(a => working.has(a.api) && !a.achieved);
-  $("#shWorking").innerHTML = wk.length ? `<div class="sh-menu-h">Working on</div>${wk.map(a => `<div class="sh-wk-row"><i style="${a.icon ? `background-image:url('${esc(P.cached(a.icongray || a.icon))}')` : ""}"></i><span>${esc(a.name)}</span><em>${a.pct ?? "–"}%</em></div>`).join("")}`
+  $("#shWorking").innerHTML = wk.length ? `<div class="sh-menu-h">Working on</div>${wk.map(a => `<div class="sh-wk-row"><i style="${a.icon ? `background-image:url('${esc(P.cached(a.icongray || a.icon))}')${P.greyIcon(a)}` : ""}"></i><span>${esc(a.name)}</span><em>${a.pct ?? "–"}%</em></div>`).join("")}`
     : `<div class="sh-dim small">Star an achievement to keep it listed here.</div>`;
 }
 async function drawFriends(g) {

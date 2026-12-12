@@ -58,7 +58,7 @@ async function drawCont(el, cands) {
 }
 
 const ago2 = t => t ? P.ago(t) : "";
-let feedFilter = "all", feedShown = 12;
+let feedFilter = P.kept("shelf.feedFilter", "all"), feedShown = 12;
 async function drawFeed(el, force) {
   const mode = S.settings.home_feed === "changelogs" ? "changelogs" : "news";
   el.innerHTML = `<header><h3>${mode === "news" ? "News" : "Patch notes"}</h3><span class="sh-dim small">${mode === "news" ? "" : "Games you played in the last 30 days and games you track"}</span>
@@ -69,6 +69,7 @@ async function drawFeed(el, force) {
   const body = $(".sh-feed-b", el); if (!body) return;
   if (!f.items?.length) { body.innerHTML = `<div class="sh-dim small">${f.error ? esc(f.error) : mode === "news" ? "No news right now." : "No recent patch notes."}</div>`; return; }
   const groups = f.groups || [];
+  if (!groups.some(([k]) => k === feedFilter)) feedFilter = "all";   // That source is off now.
   const draw = () => {
     const list = mode === "news" && feedFilter !== "all" ? f.items.filter(i => i.group === feedFilter) : f.items;
     body.className = "sh-feed-b";
@@ -76,7 +77,7 @@ async function drawFeed(el, force) {
         `<button data-ff="${k}" class="${feedFilter === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div>` : ""}
       ${list.slice(0, feedShown).map(mode === "news" ? newsItem : noteItem).join("")}
       ${list.length > feedShown ? `<button class="sh-btn ghost sh-more" id="shFeedMore">Show more</button>` : ""}`;
-    $$("[data-ff]", body).forEach(b => b.onclick = () => { feedFilter = b.dataset.ff; feedShown = 12; draw(); });
+    $$("[data-ff]", body).forEach(b => b.onclick = () => { feedFilter = b.dataset.ff; P.keep("shelf.feedFilter", feedFilter); feedShown = 12; draw(); });
     const m = $("#shFeedMore", body); if (m) m.onclick = () => { feedShown += 12; draw(); };
   };
   draw();
@@ -194,7 +195,7 @@ export async function pHome(main) {
     <section class="sh-cont" id="shCont"></section>
     ${sect({ type: "recent" }, -1)}
     <div class="sh-home2"><section class="sh-panel sh-feed" id="shFeed"></section>
-      <div class="sh-home2-r"><section class="sh-panel sh-upc" id="shUpc" hidden></section><section class="sh-panel sh-pins" id="shPins" hidden></section><section class="sh-panel sh-rels" id="shRels"></section><section class="sh-panel sh-fact" id="shFAct" hidden></section></div></div>
+      <div class="sh-home2-r"><section class="sh-panel sh-upc" id="shUpc" hidden></section><section class="sh-panel sh-pins" id="shPins" hidden></section><section class="sh-panel" id="shAlmost" hidden></section><section class="sh-panel sh-rels" id="shRels"></section><section class="sh-panel sh-fact" id="shFAct" hidden></section></div></div>
     ${shelves.map(sect).join("")}
     <div class="sh-addshelf"><button class="sh-btn ghost" id="shAdd">${I.plus}Add shelf</button></div></div>`;
   drawCont($("#shCont"), contCandidates(L, H));
@@ -203,6 +204,7 @@ export async function pHome(main) {
   if (S.settings.friends?.enabled !== false) drawFriendActivity($("#shFAct"));
   drawPins($("#shPins"), H.pins || []);
   drawUpcoming($("#shUpc"));
+  drawAlmost($("#shAlmost"), P.almostThere(L.games));
   $$("[data-scroll]", main).forEach(b => b.onclick = () => {
     const row = b.closest(".sh-shelf").querySelector(".sh-shelf-row"); row.scrollBy({ left: +b.dataset.scroll * row.clientWidth * .8, behavior: "smooth" });
   });
@@ -220,6 +222,15 @@ export async function pHome(main) {
   };
 }
 
+/* Home: games with only a few achievements left. */
+function drawAlmost(el, games) {
+  el.hidden = !games.length || S.settings.home_almost === false;
+  if (el.hidden) return;
+  el.innerHTML = `<header><h3>Almost there</h3></header>
+    ${games.slice(0, 5).map(g => `<a class="sh-upc-r sh-alm" href="#/game/${g.appid}">${P.img(g, "icon", { cls: "sh-alm-i", fallback: "letter" })}
+      <div><b>${esc(g.name)}</b><span>${g.left} of ${g.total_ach} left${g.rarest_pct != null ? ` · rarest ${g.rarest_pct}%` : ""}</span></div>${diffTag(g)}</a>`).join("")}`;
+}
+
 /* Home: pinned achievements. */
 function drawPins(el, pins) {
   if (!el) return;
@@ -228,7 +239,7 @@ function drawPins(el, pins) {
   const done = pins.filter(p => p.achieved).length;
   el.innerHTML = `<header><h3>To-do</h3><span class="sh-count">(${pins.length - done} left)</span>${done ? `<button class="sh-link" id="shPinClr">Clear ${done} unlocked</button>` : ""}</header>
     ${pins.map(p => `<div class="sh-pin ${p.achieved ? "done" : ""}" data-open="${p.appid}:${esc(p.api)}">
-      <i class="sh-ficon" style="${(p.achieved ? p.icon : p.icongray || p.icon) ? `background-image:url('${esc(P.cached(p.achieved ? p.icon : p.icongray || p.icon))}')` : ""}"></i>
+      <i class="sh-ficon" style="${(p.achieved ? p.icon : p.icongray || p.icon) ? `background-image:url('${esc(P.cached(p.achieved ? p.icon : p.icongray || p.icon))}')${P.greyIcon(p)}` : ""}"></i>
       <div><b>${p.hidden && !p.achieved && S.settings.hide_spoilers !== false ? "Hidden achievement" : esc(p.name)}</b><span>${esc(p.game)} · ${p.achieved ? `Unlocked ${P.ago(p.t)}` : `${p.pct ?? "–"}% of players`}</span></div>
       ${p.achieved ? `<em class="sh-pin-ok">${I.check}</em>` : ""}<button class="sh-ico" data-unpin="${p.appid}:${esc(p.api)}" title="Unpin">${I.x}</button></div>`).join("")}`;
   $$("[data-open]", el).forEach(r => r.onclick = e => {

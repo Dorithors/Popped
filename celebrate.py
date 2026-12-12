@@ -21,6 +21,11 @@ def done_at(game: dict) -> int:
     return max((a.get("t") or 0 for a in game["achievements"]), default=0)
 
 
+def wanted(b) -> bool:
+    """Not in Quiet mode: then you can still play it from the game's page."""
+    return b.settings["notify"].get("celebrate", True) and not b.settings.get("quiet")
+
+
 def update(b) -> None:
     """Finds newly finished games. Call it whenever the library changed."""
     games = {g["appid"]: g for g in b.lib.get("games") or []}
@@ -39,7 +44,7 @@ def update(b) -> None:
     # A game that got new achievements can be finished again.
     seen = {a for a in before if a in done or a not in games}
     new = sorted((a for a in done if a not in seen), key=lambda a: done[a])
-    if not b.settings["notify"].get("celebrate", True):
+    if not wanted(b):
         new = []
     hidden = set(b.user.get("hidden") or [])
     new = [a for a in new if a not in hidden][-AT_ONCE:]
@@ -52,7 +57,7 @@ def update(b) -> None:
 
 def waiting(b) -> list[int]:
     """Finished games to celebrate now. Waits until you're done playing."""
-    if not b.new_perfect or not b.settings["notify"].get("celebrate", True):
+    if not b.new_perfect or not wanted(b):
         return []
     # Tools like Wallpaper Engine run all day, so those don't count as playing.
     if any(appid not in notifier.TOOLS for appid in notifier.running_apps()):

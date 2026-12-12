@@ -20,11 +20,15 @@ import feeds
 import friends
 import library
 import live
+import ownart
 import refresh
 import report
 import steamlocal
 import store
 import updater
+
+
+VIEW_LOCK = threading.Lock()
 
 
 class Api(
@@ -36,6 +40,7 @@ class Api(
     library.LibraryApi,
     friends.FriendsApi,
     live.LiveApi,
+    ownart.OwnArtApi,
     celebrate.CelebrateApi,
     store.StoreApi,
     feeds.FeedsApi,
@@ -69,6 +74,8 @@ class Api(
             "has_data": bool(b.lib.get("games")),
             "pace": b.pace_factor(),
             "art_base": f"http://127.0.0.1:{b.art_port}" if b.art_port else "",
+            "view": self._view(),
+            "own_art": ownart.every() if b.art_port else {},
             "frame": "custom" if b.ui_hooks.get("win") else "native",
             "text_used": getattr(b, "text_used", None),
             "icon": self.app_icon(),
@@ -83,6 +90,25 @@ class Api(
         fn = self._b.ui_hooks.get("win")
         return fn(str(what)) if fn else False
 
+    # How you left the pages (sorts, filters, cover size). The page keeps a copy, but that one
+    # is tied to its address, so this file is the one that counts.
+    def _view(self):
+        data = backend.load_json(backend.F_VIEW, {})
+        data = data if isinstance(data, dict) else {}
+        return {k: v for k, v in data.items() if isinstance(v, str)}
+
+    def save_view(self, changes):
+        with VIEW_LOCK:
+            view = self._view()
+            for key, value in dict(changes or {}).items():
+                view.pop(key, None)
+                if isinstance(value, str) and len(key) < 80 and len(value) < 50_000:
+                    view[key] = value
+            while len(view) > 1000:
+                view.pop(next(iter(view)))
+            backend.save_json(backend.F_VIEW, view)
+        return True
+
     def status(self):
         b = self._b
         try:
@@ -96,6 +122,7 @@ class Api(
             "wishlist": {k: b.wishlist.get(k) for k in ("running", "done", "total", "error")},
             "session": b.session_status(),
             "low_res": b.low_res(),
+            "quiet": bool(b.settings["quiet"]),
             "perfect": celebrate.waiting(b) if b.ui_hooks.get("visible", lambda: True)() else [],
             "update": b.updater.offer() if getattr(b, "updater", None) else "",
         }

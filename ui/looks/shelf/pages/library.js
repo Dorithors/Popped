@@ -7,6 +7,21 @@ const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 export let libDraw = null;   // Redraws Library when the left list changes.
 
 let LF = null, filtersOpen = false;
+/* Your filters and sort stay after a restart. A new default sort in Settings wins over the old choice. */
+function savedFilters(L) {
+  const F = LF = P.freshFilters();
+  try {
+    const old = JSON.parse(P.kept("shelf.libFilters", "{}"));
+    if (old.sort && P.SORTS[old.sort] && old.def === S.settings.default_sort) F.sort = old.sort;
+    F.noOnline = !!old.noOnline;
+    for (const k of Object.keys(F)) if (F[k] instanceof Set && Array.isArray(old[k])) F[k] = new Set(old[k]);
+    const offered = Object.fromEntries(LIB_GROUPS(L).map(([k, , opts]) => [k, new Set(opts.map(o => o[0]))]));
+    for (const k of Object.keys(F)) if (F[k] instanceof Set) F[k] = new Set([...F[k]].filter(v => offered[k]?.has(v)));   // Gone since then, like a collection.
+  } catch { /* ignore */ }
+  return F;
+}
+const saveFilters = F => P.keep("shelf.libFilters", JSON.stringify({ def: S.settings.default_sort, sort: F.sort, noOnline: F.noOnline,
+  ...Object.fromEntries(Object.entries(F).filter(([, v]) => v instanceof Set && v.size).map(([k, v]) => [k, [...v]])) }));
 const LIB_GROUPS = L => [
   ["status", "Status", P.GROUPS.map(([k, l]) => [k, l])],
   ["diff", "Difficulty", ["easy", "moderate", "hard", "brutal", "maxed", "unknown"].map(d => [d, P.DIFF[d]])],
@@ -53,7 +68,7 @@ function libSections(list, L, by) {
 export async function pLibrary(main) {
   if (!S.has_data) return pConnect(main);
   const L = await P.data.lib();
-  LF = LF || P.freshFilters();
+  LF = LF || savedFilters(L);
   const F = LF, groups = LIB_GROUPS(L);
   // Time sorts only when a game has a time to 100%.
   const timed = L.games.some(g => g.est_left_h != null || g.c100_h != null);
@@ -84,6 +99,7 @@ export async function pLibrary(main) {
   let shown = [];   // For the export button.
   const draw = () => {
     if (P.route.name !== "library" || !$("#shGrid")) return;   // Left the page.
+    saveFilters(F);
     const list = shown = P.filterGames(shownGames(L), F), n = P.filterCount(F);
     $("#shLibT").textContent = side.show === "ach" ? "All games" : SHOW.find(([k]) => k === side.show)[1];
     $("#shCnt").textContent = `(${list.length})`;
@@ -137,15 +153,15 @@ export async function pLibrary(main) {
     gridObs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) more(); }, { rootMargin: "600px 0px" });
     more();
   };
-  const saveShut = () => localStorage.setItem("shelf.libShut", JSON.stringify([...libShut].slice(-300)));
+  const saveShut = () => P.keep("shelf.libShut", JSON.stringify([...libShut].slice(-300)));
   libDraw = draw;
   $("#shFOpen").onclick = () => { filtersOpen = !filtersOpen; $("#shFPanel").hidden = !filtersOpen; $("#shFOpen").classList.toggle("open", filtersOpen); };
   $$("#shFPanel input[data-k]").forEach(i => i.onchange = () => { const s = F[i.dataset.k]; i.checked ? s.add(i.value) : s.delete(i.value); draw(); });
   $("#shExp").onclick = () => shown.length ? P.exportAsk({ what: "library", ids: shown.map(g => g.appid), label: `Export ${P.nf.format(shown.length)} game${shown.length === 1 ? "" : "s"}` }) : P.toast("There are no games to export.");
   $("#shNoOnline").onchange = e => { F.noOnline = e.target.checked; draw(); };
   $("#shSort").onchange = e => { F.sort = e.target.value; draw(); };
-  $("#shGroup").onchange = e => { libGroup = e.target.value; localStorage.setItem("shelf.libGroup", libGroup); draw(); };
-  $("#shCovW").oninput = e => { covW = +e.target.value; $("#shGrid").style.setProperty("--cov-w", covW + "px"); localStorage.setItem("shelf.coverW", covW); };
+  $("#shGroup").onchange = e => { libGroup = e.target.value; P.keep("shelf.libGroup", libGroup); draw(); };
+  $("#shCovW").oninput = e => { covW = +e.target.value; $("#shGrid").style.setProperty("--cov-w", covW + "px"); P.keep("shelf.coverW", covW); };
   $("#shLQ").oninput = P.debounce(e => { F.q = e.target.value; draw(); }, 120);
   tilt($("#shGrid"));
   draw();

@@ -137,22 +137,27 @@ P.art = {
   hero: g => uniq([g.assets?.hero, `${CDN}${g.appid}/library_hero.jpg`, `${AKA}${g.appid}/library_hero.jpg`, g.assets?.sg_hero]),
   logo: g => uniq([g.assets?.logo, `${CDN}${g.appid}/logo.png`, `${AKA}${g.appid}/logo.png`, g.assets?.sg_logo]),
   header: g => uniq([g.assets?.header, g.header, `${CDN}${g.appid}/header.jpg`, `${AKA}${g.appid}/header.jpg`]),
-  icon: g => uniq([g.icon, g.assets?.icon, g.assets?.sg_icon]),
+  icon: g => uniq([P.iconUrl(g.icon), P.iconUrl(g.assets?.icon), g.assets?.sg_icon]),
 };
 /* Local art cache: images come from data/art through localhost. A 404 means there's no art. */
 P.artBase = "";
+P.ownArt = {};   // Art you picked yourself: {appid: {kind: version}}.
 P.artSrc = (g, kind) => {
   if (!P.artBase) return P.art[kind](g);
+  const mine = P.ownArt[g.appid]?.[kind];
+  if (mine) return [`${P.artBase}/art/${g.appid}/${kind}?own=${mine}`];
   // An exact URL from the item goes first, then the game's art.
   const own = kind === "header" ? (g.assets?.header || g.header) : kind === "icon" ? (g.icon || g.assets?.icon) : g.assets?.[kind];
   return uniq([own && P.cached(own), `${P.artBase}/art/${g.appid}/${kind}?v=${S.settings.art_v || 0}`]);
 };
 /* Any other Steam image (achievement icons, avatars) through the cache. */
-/* Old achievement icon addresses are moved to Steam's current host. */
-P.iconUrl = url => typeof url === "string" && url.startsWith("https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/")
-  ? "https://shared.fastly.steamstatic.com/community_assets/images/apps/" + url.slice(66) : url;
+/* Old icon addresses are moved to Steam's current host. The old ones don't have newer games. */
+P.iconUrl = url => typeof url === "string"
+  ? url.replace(/^https:\/\/[\w.-]+\/steamcommunity\/public\/images\/apps\//, "https://shared.fastly.steamstatic.com/community_assets/images/apps/") : url;
 P.cached = url => (url = P.iconUrl(url), P.artBase && /^https:\/\/([^/]+\.)?(steamstatic\.com|steampowered\.com|steamgriddb\.com|steamusercontent\.com|akamaihd\.net)\//.test(url || ""))
   ? `${P.artBase}/img?u=${encodeURIComponent(url)}` : (url || "");
+/* A game's icon as a background image address. `icon` when the item has no appid art of its own. */
+P.gameIcon = g => P.ownArt[g.appid]?.icon && P.artBase ? P.artSrc(g, "icon")[0] : P.cached(g.icon);
 /* <img> that tries a list of URLs. When all fail it uses the fallback:
  *   "built"  -> cover built from the header
  *   "header" -> the wide header image
@@ -170,15 +175,43 @@ P.builtCover = (g, hdr) => {
     <img class="pc-built-hdr" alt="" src="${P.esc(src[0] || "")}" data-fb="${P.esc(JSON.stringify(src.slice(1)))}" data-final="hide" onerror="Popped._imgFail(this)">
     <div class="pc-built-name">${P.esc(g.name)}</div></div>`;
 };
+/* Something stands in for a picture that didn't load. Try a few more times, it may have been a hiccup. */
+const ART_RETRY = [10, 60, 300];
+function retryArt(el, urls, put, n = 0) {
+  if (n >= ART_RETRY.length || P.IS_WEB) return;
+  const next = k => {
+    if (!el.parentNode) return;
+    if (k >= urls.length) return retryArt(el, urls, put, n + 1);
+    const i = new Image();
+    i.onload = () => { i.onload = i.onerror = null; put(i); };
+    i.onerror = () => next(k + 1);
+    i.src = urls[k];
+  };
+  setTimeout(() => next(0), ART_RETRY[n] * 1000);
+}
+/* Some games have no locked icon: grey out the normal one. */
+P.greyIcon = a => !a.achieved && a.icon && !a.icongray ? ";filter:grayscale(1) brightness(.75)" : "";
 P._imgFail = img => {
+  const tried = img._tried ||= [];
+  if (!img._waits) tried.push(img.src);
   const fb = JSON.parse(img.dataset.fb || "[]");
   if (fb.length) { img.dataset.fb = JSON.stringify(fb.slice(1)); img.src = fb[0]; return; }
   const g = { appid: +img.dataset.appid, name: img.dataset.name || "" };
   const fin = img.dataset.final, hdr = JSON.parse(img.dataset.hdr || "[]");
-  if (fin === "built") img.outerHTML = P.builtCover(g, hdr);
-  else if (fin === "header" && hdr.length) { img.dataset.final = "hide"; img.dataset.fb = JSON.stringify(hdr.slice(1)); img.src = hdr[0]; img.classList.add("is-header"); }
-  else if (fin === "text") img.outerHTML = `<div class="pc-logo-text">${P.esc(g.name)}</div>`;
-  else if (fin === "letter") img.outerHTML = `<span class="pc-letter ${img.className}">${P.esc((g.name || "?").trim()[0] || "?")}</span>`;
+  const standIn = html => {
+    const t = document.createElement("template"); t.innerHTML = html;
+    const el = t.content.firstElementChild;
+    img.replaceWith(el);
+    retryArt(el, tried, i => { i.className = img.className; i.alt = img.alt; el.replaceWith(i); });
+  };
+  if (fin === "built") standIn(P.builtCover(g, hdr));
+  else if (fin === "header" && hdr.length) {
+    img._waits = true;   // The blurred header stays until the real picture loads.
+    retryArt(img, tried, i => { img.onerror = null; img.src = i.src; img.classList.remove("is-header"); img.style.display = ""; });
+    img.dataset.final = "hide"; img.dataset.fb = JSON.stringify(hdr.slice(1)); img.src = hdr[0]; img.classList.add("is-header"); }
+  else if (fin === "text") standIn(`<div class="pc-logo-text">${P.esc(g.name)}</div>`);
+  else if (fin === "letter") standIn(`<span class="pc-letter ${img.className}">${P.esc((g.name || "?").trim()[0] || "?")}</span>`);
+  else if (img._waits) img.style.display = "none";
   else img.remove();
 };
 
@@ -239,8 +272,34 @@ if (P.IS_APP) {
   };
   window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(syncMax, 150); });
 }
+/* How you left the pages (sorts, filters, cover size): in the page's own storage for a fast start,
+   and in Popped's data, because that storage is tied to an address and can be gone after a restart. */
+const KEPT = /^(shelf\.|cp\.|popped\.(export|lastPage)$)/;
+let keepNew = {}, keepTimer = 0, viewRead = false;
+P.kept = (key, dflt = "") => { try { return localStorage.getItem(key) ?? dflt; } catch (e) { return dflt; } };
+P.keep = (key, value) => {   // null removes it.
+  const v = value == null ? null : String(value);
+  if (P.kept(key, null) === v) return;
+  try { v == null ? localStorage.removeItem(key) : localStorage.setItem(key, v); } catch (e) { /* ignore */ }
+  if (P.IS_WEB) return;
+  keepNew[key] = v; clearTimeout(keepTimer); keepTimer = setTimeout(sendKept, 400);
+};
+function sendKept() { const send = keepNew; keepNew = {}; api.save_view(send).catch(() => {}); }
+/* Once per start. True when the page's own copy was missing something. */
+function readView(view) {
+  if (viewRead || P.IS_WEB || !view) return false;
+  viewRead = true;
+  let changed = false;
+  try {
+    for (const [k, v] of Object.entries(view)) if (KEPT.test(k) && localStorage.getItem(k) !== v) { localStorage.setItem(k, v); changed = true; }
+    for (const k of Object.keys(localStorage)) if (KEPT.test(k) && view[k] == null) keepNew[k] = localStorage.getItem(k);   // From before 0.3.3.
+    if (Object.keys(keepNew).length) sendKept();
+  } catch (e) { /* ignore */ }
+  return changed;
+}
 async function loadBootstrap() {
   const b = await api.bootstrap();
+  if (readView(b.view)) S.viewChanged = true;
   S.frame = P.IS_APP ? b.frame || "native" : "browser";
   S.icon = b.icon || null;
   S.version = b.version || ""; S.installed = !!b.installed;
@@ -250,7 +309,7 @@ async function loadBootstrap() {
   S.text_used = b.text_used ?? S.settings.text_size ?? 100;
   applyTheme(S.settings.theme || "dark");
   if (!P.IS_APP) browserZoom(S.settings.text_size || 100);
-  P.artBase = b.art_base || "";
+  P.artBase = b.art_base || ""; P.ownArt = b.own_art || {};
   P.setFavicon();
   try { localStorage.setItem("popped.startPage", S.settings.start_page || "home"); } catch (e) { /* ignore */ }
   return b;
@@ -349,6 +408,9 @@ document.addEventListener("mouseover", e => {
 
 /* Game status groups. */
 P.finished = g => !!(g.done || g.maxed);
+/* Just a few achievements to go, fewest left first. */
+P.almostThere = games => games.filter(g => !P.finished(g) && !g.unobtainable_left && g.left <= 5 && g.pct >= 80)
+  .sort((a, b) => a.left - b.left || (b.rarest_pct ?? 0) - (a.rarest_pct ?? 0));
 P.status = g => g.done ? "perfect" : g.tracked ? "tracking" : g.unlocked ? "progress" : "new";
 P.GROUPS = [["tracking", "Tracking"], ["progress", "In progress"], ["new", "Not started"], ["perfect", "Perfect"]];
 
@@ -441,6 +503,18 @@ P.actions = {
   async browseFiles(appid) { const r = await api.browse_local_files(appid); if (!r.ok) P.toast(r.message); },
   async setPopups(appid, on, name) { await api.set_popups(appid, on); P.toast(on ? `Popups are on for ${name || "this game"}` : `No popups for ${name || "this game"}`); },
   async play(appid, name) { await api.launch(appid); P.toast(`Starting ${name || "the game"}…`); P.emit("session", (await api.status()).session); },
+  /* Your own art: a file, a SteamGridDB address, or null for Steam's own. */
+  async setArt(appid, kind, from) {
+    let r;
+    if (from instanceof File) {
+      if (from.size > 20 * 1024 * 1024) return P.toast("That picture is over 20 MB."), false;
+      const data = await new Promise(res => { const f = new FileReader(); f.onload = () => res(String(f.result)); f.onerror = () => res(""); f.readAsDataURL(from); });
+      r = await api.set_art(appid, kind, data.split(",")[1] || "");
+    } else r = from ? await api.choose_art(appid, kind, from) : await api.clear_art(appid, kind);
+    if (!r?.ok) return P.toast(r?.message || "Something went wrong when saving the picture."), false;
+    P.ownArt = r.own_art; P.invalidate();
+    return true;
+  },
   async track(appid, on, name) { await api.set_tracked(appid, on); P.invalidate(); P.toast(`${on ? "Now tracking" : "Stopped tracking"} ${name || "this game"}`); P.emit("changed"); },
   async hide(appid, on) { await api.set_hidden(appid, on); P.invalidate(); if (on) P.toast("Game hidden. You can unhide it in Settings › Library."); P.emit("changed"); },
   saveNote: P.debounce((appid, text, working) => api.save_note(appid, text, working), 400),
@@ -510,10 +584,11 @@ P.POPUPS = [
 P.popupTiers = style => style.startsWith("ps") ? [["bronze", "Bronze"], ["silver", "Silver"], ["gold", "Gold"], ["platinum", "Platinum"]]
   : [["normal", "Normal"], ["rare", "Rare"], ["complete", "Completed"]];
 P.lookById = id => P.LOOKS.find(l => l.id === id);
-/* Choosing a look also switches the popup style to the look's own. */
+/* Choosing a look also picks its popup style, unless you picked another one yourself. */
 P.setLook = async id => {
   const L = P.lookById(id); if (!L || !L.ready) return;
-  await api.save_settings({ look: id, notify: { style: L.popup } });
+  const old = P.lookById(S.settings.look), yours = old && S.settings.notify?.style !== old.popup;
+  await api.save_settings({ look: id, ...(yours ? {} : { notify: { style: L.popup } }) });
   location.hash = "";
   location.reload();
 };
@@ -568,7 +643,7 @@ async function onRoute() {
   pageCache.delete(hash);
   P.nav = { back: trailAt > 0, forward: trailAt < trail.length - 1 };
   P.emit("nav", P.nav);
-  if (!["connect"].includes(P.route.name)) try { localStorage.setItem("popped.lastPage", hash); } catch (e) { /* ignore */ }
+  if (!["connect"].includes(P.route.name)) P.keep("popped.lastPage", hash);
   if (!LOOK) return;   // The look picker is still open: the chosen look draws this page once it's there.
   try {
     if (kept && (kind === "back" || kind === "forward") && Date.now() - kept.t < PAGE_TTL && LOOK.restore) await LOOK.restore(P.route, kept.saved);
@@ -866,7 +941,7 @@ P.exportForm = async (el, only, done) => {
     c.kind = box.querySelector("[name=pcExpK]:checked").value;
     if (std) { c.standard = std.checked; std.closest("label").hidden = c.kind !== "csv"; }
     go.disabled = !only && !c.what.length;
-    try { localStorage.setItem("popped.export", JSON.stringify(c)); } catch (e) { /* ignore */ }
+    P.keep("popped.export", JSON.stringify(c));
   };
   box.onchange = read; read();
   go.onclick = async () => {
@@ -933,7 +1008,7 @@ async function updWatch() {
     const st = await api.update_status().catch(() => null);
     if (st) dataNewer(st);
     if (!st?.enabled) return;
-    if (st.show_notes && !document.querySelector(".pc-overlay")) P.showWhatsNew();
+    if (st.show_notes && !S.settings.quiet && !document.querySelector(".pc-overlay")) P.showWhatsNew();
   };
   await look();
   setInterval(look, 10 * 60 * 1000);   // Only reads the state of the daily check.
@@ -942,7 +1017,7 @@ async function updWatch() {
 P.updWatch = updWatch;
 /* Achievements you unlocked while Popped was closed: one small message until you close it. */
 P.checkMissed = async () => {
-  if (P.IS_WEB || document.querySelector(".pc-missed")) return;
+  if (P.IS_WEB || S.settings.quiet || document.querySelector(".pc-missed")) return;
   const list = await api.missed_unlocks().catch(() => []);
   if (!list?.length || document.querySelector(".pc-missed")) return;
   const games = [...new Map(list.map(a => [a.appid, a.game])).values()], one = games.length === 1;
@@ -951,18 +1026,35 @@ P.checkMissed = async () => {
     : `${list.length} new achievement${list.length === 1 ? "" : "s"} since last time`;
   const names = one ? list.map(a => a.name) : games;
   const more = names.length > 3 ? ` and ${names.length - 3} more` : "";
-  const el = document.createElement("div"); el.className = `pc-missed${full.length ? " full" : ""}`;
-  el.innerHTML = `<a href="${one || full.length === 1 ? `#/game/${full[0]?.[0] || list[0].appid}` : "#/me/history"}">${list[0].icon ? `<img src="${esc(P.cached(list[0].icon))}" alt="">` : ""}
-    <span><b>${title}</b><small>${one ? `${esc(games[0])}: ` : ""}${names.slice(0, 3).map(esc).join(", ")}${more}</small></span></a>
-    <button aria-label="Close" title="Close">×</button>`;
-  const done = () => { el.remove(); api.missed_seen(); };
-  el.querySelector("a").onclick = done; el.querySelector("button").onclick = done;
-  const img = el.querySelector("img"); if (img) img.onerror = () => img.remove();
-  document.body.appendChild(el);
+  smallNote({ cls: full.length ? "full" : "", title, href: one || full.length === 1 ? `#/game/${full[0]?.[0] || list[0].appid}` : "#/me/history",
+    img: list[0].icon ? `<img src="${esc(P.cached(list[0].icon))}" alt="">` : "",
+    text: `${one ? `${esc(games[0])}: ` : ""}${names.slice(0, 3).map(esc).join(", ")}${more}`,
+    done: () => { api.missed_seen(); P.checkAdded(); } });
 };
+/* A finished game got new achievements. */
+P.checkAdded = async () => {
+  if (P.IS_WEB || S.settings.quiet || document.querySelector(".pc-missed")) return;
+  const list = await api.added_games().catch(() => []);
+  if (!list?.length || document.querySelector(".pc-missed")) return;
+  const one = list.length === 1, names = list.map(x => x.game);
+  smallNote({ title: one ? `${esc(names[0])} got ${P.plural(list[0].n, "new achievement")}!` : `${list.length} games you finished got new achievements!`,
+    href: one ? `#/game/${list[0].appid}` : "#/library", img: one ? P.img(list[0], "icon", {}) : "",
+    text: one ? "It's not at 100% any more. Time to get it back!" : `${names.slice(0, 3).map(esc).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`,
+    done: () => api.added_seen() });
+};
+/* One small message, bottom left. Stays until you close it. */
+function smallNote({ cls, title, text, href, img, done: seen }) {
+  const el = document.createElement("div"); el.className = `pc-missed ${cls || ""}`;
+  el.innerHTML = `<a href="${href}">${img}<span><b>${title}</b><small>${text}</small></span></a>
+    <button aria-label="Close" title="Close">×</button>`;
+  const done = () => { el.remove(); seen(); };
+  el.querySelector("a").onclick = done; el.querySelector("button").onclick = done;
+  const pic = el.querySelector("img"); if (pic && !pic.dataset.final) pic.onerror = () => pic.remove();
+  document.body.appendChild(el);
+}
 let missedChecked = false;
-P.on("routed", () => { if (!missedChecked) { missedChecked = true; P.checkMissed(); } });
-P.on("refreshed", () => P.checkMissed());
+P.on("routed", () => { if (!missedChecked) { missedChecked = true; P.checkMissed().then(P.checkAdded); } });
+P.on("refreshed", () => P.checkMissed().then(P.checkAdded));
 /* Once, after the first page is drawn (also after the first-run look picker). */
 let backupsChecked = false;
 P.on("routed", () => { if (!backupsChecked) { backupsChecked = true; P.checkBackups(); } });
@@ -1085,10 +1177,14 @@ async function poll() {
   try {
     const st = await api.status();
     if ((st.low_res || "") !== P.lowRes) setLowRes(st.low_res || "");
+    if (st.quiet != null && S.settings.quiet !== st.quiet && !("quiet" in pending)) {   // Switched in the tray.
+      S.settings.quiet = st.quiet;
+      if (P.route?.name === "settings") P.rerender();
+    }
     P.emit("status", st);
     setUpdate(st.update || "");
     const active = new Set((st.downloads || []).filter(d => d.state === "downloading").map(d => d.appid));
-    for (const id of lastDownloading) if (!active.has(id) && !(st.downloads || []).some(d => d.appid === id && d.state !== "update"))
+    for (const id of lastDownloading) if (!active.has(id) && !(st.downloads || []).some(d => d.appid === id && d.state !== "update") && !S.settings.quiet)
       P.toast(`${(prevDl.find(d => d.appid === id) || {}).name || "Your game"} is ready to play!`);
     lastDownloading = active; prevDl = st.downloads || [];
     if (wasRunning && !st.refresh.running) {
@@ -1273,6 +1369,7 @@ P.settingsModel = () => {
     { id: "home", group: "General", title: "Home", rows: [
       { type: "select", path: "home_feed", label: "Feed", sub: "Game news, or patch notes for games you track and played in the last 30 days", value: s.home_feed || "news",
         options: [["news", "News"], ["changelogs", "Patch notes"]] },
+      { type: "toggle", path: "home_almost", label: "Almost there", sub: "Games with 5 or fewer achievements left", value: s.home_almost !== false },
       { type: "custom", id: "newsSources", label: "News sources", sub: "Shows the headline, a short part and a link" },
     ] },
 
@@ -1334,7 +1431,7 @@ P.settingsModel = () => {
         value: cp.mode || "auto", options: [["auto", "Auto"], ["window", "Window on another monitor"], ["overlay", "Overlay over the game"]] },
       { type: "key", id: "companion", label: "Hotkey", sub: "Opens and closes it from anywhere, also in a game" },
       { type: "toggle", path: "companion.auto_open", label: "Open when a game starts", sub: "Opens on your other monitor without taking focus. With one monitor you get a notification with the hotkey instead.",
-        value: cp.auto_open !== false },
+        value: !!cp.auto_open },
       { type: "buttons", label: "Try it", buttons: [["Open the companion", () => P.settingsApi.openCompanion()]] },
     ] },
     { id: "discord", group: "While you play", title: "Discord", lead: "Show the game you're hunting and your progress on your Discord profile. Popped only talks to the Discord app on this PC.", rows: [
@@ -1359,14 +1456,18 @@ P.settingsModel = () => {
       { type: "number", path: "friends.max_shared_games", label: "Shared games per friend", sub: "More is more accurate, but slower", value: s.friends.max_shared_games, min: 5, max: 500, step: 5 },
     ] },
     { id: "alerts", group: "Friends & alerts", title: "Alerts", lead: "Windows notifications from Popped, also when it runs in the tray.", rows: [
-      { type: "toggle", path: "alerts.sales", label: "Wishlist sales", sub: "A game on your wishlist goes on sale", value: al.sales !== false },
-      { type: "toggle", path: "alerts.friends", label: "Friends", sub: "A friend 100%s a game you both own, or passes you in one", value: al.friends !== false },
-      { type: "toggle", path: "alerts.challenges", label: "Friend challenges", sub: "Last week's results on Monday, and when someone wins a race to 100%", value: al.challenges !== false },
-      { type: "toggle", path: "alerts.unobtainable", label: "Achievements that can't be unlocked any more", sub: "Steam Hunters marks an achievement you still need in a game you're hunting", value: al.unobtainable !== false },
+      { type: "toggle", path: "quiet", label: "Quiet mode", sub: "Only achievement popups. No notifications, messages or celebrations, and the companion doesn't open by itself. Also in the tray menu.", value: !!s.quiet },
+      head("What you get"),
+      { type: "toggle", path: "alerts.sales", label: "Wishlist sales", sub: "A game on your wishlist goes on sale", value: !!al.sales },
+      { type: "toggle", path: "alerts.friends", label: "Friends", sub: "A friend 100%s a game you both own, or passes you in one", value: !!al.friends },
+      { type: "toggle", path: "alerts.challenges", label: "Friend challenges", sub: "Last week's results on Monday, and when someone wins a race to 100%", value: !!al.challenges },
+      { type: "toggle", path: "alerts.unobtainable", label: "Achievements that can't be unlocked any more", sub: "Steam Hunters marks an achievement you still need in a game you're hunting", value: !!al.unobtainable },
+      { type: "select", path: "alerts.added", label: "New achievements in finished games", sub: "A game you have at 100% gets new ones", value: al.added || "app",
+        options: [["app", "A message in Popped"], ["windows", "A notification too"], ["off", "Off"]] },
       { type: "toggle", path: "alerts.patches", label: "Updates to tracked games", sub: "Patch notes for games you track", value: al.patches !== false },
-      { type: "toggle", path: "alerts.events", label: "In-game events", sub: "An event starts in a game you're hunting, or ends while you still need its achievements", value: al.events !== false },
+      { type: "toggle", path: "alerts.events", label: "In-game events", sub: "An event starts in a game you're hunting, or ends while you still need its achievements", value: !!al.events },
       { type: "toggle", path: "alerts.deadlines", label: "Deadline reminders", sub: "Before and on the day of your deadline", value: al.deadlines !== false },
-      { type: "toggle", path: "alerts.streak", label: "Streak reminder", sub: "In the evening, when your streak would end today", value: al.streak !== false },
+      { type: "toggle", path: "alerts.streak", label: "Streak reminder", sub: "In the evening, when your streak would end today", value: !!al.streak },
       { type: "select", path: "alerts.streak_time", label: "Remind me at", value: al.streak_time || "20:00",
         options: ["18:00", "19:00", "20:00", "21:00", "22:00", "23:00"].map(t => [t, t]) },
       head("Check it"),
@@ -1489,6 +1590,8 @@ window.addEventListener("beforeunload", () => P.saveSnapshot());
 P.on("homeDrawn", () => setTimeout(() => P.saveSnapshot(), 4000));
 (async function boot() {
   if (window.POPPED_NO_BOOT) return;   // The in-game companion uses the core without a look.
+  // The look needs the scripts after this one too (keys, tour, ...).
+  if (document.readyState === "loading") await new Promise(r => document.addEventListener("DOMContentLoaded", r, { once: true }));
 
   // "When Popped opens: the page I was last on" (Settings › Home).
   try {
@@ -1507,12 +1610,14 @@ P.on("homeDrawn", () => setTimeout(() => P.saveSnapshot(), 4000));
     await loadBootstrap();                                  // Then the live data.
     bootingFromSnap = false;
     if (S.settings.look !== look0.id) { localStorage.removeItem(SNAP_KEY); location.reload(); return; }
+    if (S.viewChanged) { location.reload(); return; }       // The look already read the old ones.
     await onRoute();
     poll();
     updWatch();
     return;
   }
   await loadBootstrap();
+  if (S.viewChanged && !location.hash && S.settings.start_page === "last" && P.kept("popped.lastPage")) history.replaceState(null, "", P.kept("popped.lastPage"));
   const look = P.lookById(S.settings.look);
   if (!look || !look.ready) { P.showPicker({ firstRun: true }); return; }
   document.documentElement.dataset.look = look.id;

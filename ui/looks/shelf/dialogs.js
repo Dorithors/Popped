@@ -13,7 +13,7 @@ export async function openAch(g, api) {
   const q = encodeURIComponent(`${g.name} ${a.name}`);
   const ov = P.overlay(`<div class="sh-achp ${spoiler(a) ? "spoiler" : ""}">
     <button class="sh-ico sh-achp-x" title="Close (Esc)">${I.x}</button>
-    <div class="sh-achp-top"><div class="sh-achp-ico ${a.achieved ? "" : "gray"}" style="${ico ? `background-image:url('${esc(P.cached(ico))}')` : ""}">${ico ? "" : I.trophy}</div>
+    <div class="sh-achp-top"><div class="sh-achp-ico ${a.achieved ? "" : "gray"}" style="${ico ? `background-image:url('${esc(P.cached(ico))}')${P.greyIcon(a)}` : ""}">${ico ? "" : I.trophy}</div>
       <div><div class="sh-achp-game"><a href="#/game/${g.appid}">${esc(g.name)}</a></div>
         <h2 class="sh-spoil">${esc(a.name)}</h2><p class="sh-spoil">${esc(a.desc || "No description.")}</p>
         ${spoiler(a) ? `<button class="sh-btn ghost small" id="achReveal">Reveal hidden achievement</button>` : ""}</div></div>

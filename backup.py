@@ -32,6 +32,7 @@ MAX_SIZE = 2 * 1024**3  # Unpacked.
 # Caches and files of this PC. Never in a restore point or a backup, and never replaced.
 SKIP = {"art", "webview", "EBWebView", "updates", "restore-points", "backups"}
 SKIP |= {"instance.json", "error.log", "Cache", "Code Cache", "GPUCache", PENDING, STATE, OPEN}
+SKIP |= {"window.json"}  # Where the window was on this PC's screens.
 SKIP |= {"GrShaderCache", "ShaderCache", "DawnGraphiteCache", "DawnWebGPUCache"}
 # Also left out of backups: Popped makes these again by itself.
 SKIP_BACKUP = SKIP | {"feeds.json", "update.json", "jump-list.txt", "popped.ico"}
@@ -335,7 +336,8 @@ class AutoBackup:
             return False
         result = self.run()
         late = now - (info.get("last") or info.get("since") or now)
-        if not result["ok"] and late > 2 * WEEK and not info.get("warned") and self.notify:
+        tell = self.notify and not self.b.settings.get("quiet")
+        if not result["ok"] and late > 2 * WEEK and not info.get("warned") and tell:
             text = f"No backup for two weeks. {result['message']}"
             self.notify("Automatic backup", text, "#/settings/backup")
             save_state(warned=True)

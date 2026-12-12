@@ -27,10 +27,11 @@ NIN_BALLOONUSERCLICK = WM_USER + 5
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
 NIF_MESSAGE, NIF_ICON, NIF_TIP, NIF_INFO = 0x1, 0x2, 0x4, 0x10
 NIIF_USER, NIIF_LARGE_ICON = 0x4, 0x20
+MF_CHECKED = 0x8
 MF_STRING, MF_GRAYED, MF_SEPARATOR, TPM_RETURNCMD, TPM_RIGHTBUTTON = 0x0, 0x1, 0x800, 0x100, 0x2
 CMD_GAME = 2000  # Recent games are CMD_GAME + their place in the list.
 IMAGE_ICON, LR_LOADFROMFILE = 1, 0x10
-CMD_OPEN, CMD_REFRESH, CMD_QUIT = 1001, 1002, 1003
+CMD_OPEN, CMD_REFRESH, CMD_QUIT, CMD_QUIET = 1001, 1002, 1003, 1004
 
 
 class GUID(ctypes.Structure):
@@ -188,11 +189,14 @@ class Tray:
         on_click=None,
         recent=None,
         on_play=None,
+        quiet=None,
+        on_quiet=None,
     ):
         self.title, self.icon_path = title, icon
         self.on_open, self.on_refresh = on_open, on_refresh
         self.on_quit, self.on_click = on_quit, on_click
         self.recent, self.on_play = recent, on_play  # recent() gives [{appid, name}].
+        self.quiet, self.on_quiet = quiet, on_quiet  # quiet() tells if Quiet mode is on.
         self.hwnd = None
         self.hicon = self.hicon_big = None
         self.click_tag = None
@@ -256,6 +260,9 @@ class Tray:
             user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_STRING, CMD_OPEN, "Open Popped")
         user32.AppendMenuW(menu, MF_STRING, CMD_REFRESH, "Refresh from Steam")
+        if self.quiet:
+            tick = MF_CHECKED if self.quiet() else 0
+            user32.AppendMenuW(menu, MF_STRING | tick, CMD_QUIET, "Quiet mode")
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_STRING, CMD_QUIT, "Quit Popped")
         point = wintypes.POINT()
@@ -265,6 +272,7 @@ class Tray:
         command = user32.TrackPopupMenu(menu, flags, point.x, point.y, 0, self.hwnd, None)
         user32.DestroyMenu(menu)
         actions = {CMD_OPEN: self.on_open, CMD_REFRESH: self.on_refresh, CMD_QUIT: self.on_quit}
+        actions[CMD_QUIET] = self.on_quiet
         if CMD_GAME <= command < CMD_GAME + len(games):
             safe(self.on_play, games[command - CMD_GAME]["appid"])
         else:

@@ -15,6 +15,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import requests
 
 import backend
+import celebrate
 
 
 # --------------------------------------------------------------------------- #
@@ -74,6 +75,7 @@ def clean_name(name: str) -> str:
 DECK = {0: "unknown", 1: "unsupported", 2: "playable", 3: "verified"}
 
 
+PERFECT_PER_REFRESH = 25  # Finished games asked for new achievements per refresh.
 FETCH_STALL = 90  # Seconds without any result before a refresh gives up on the rest.
 
 
@@ -449,7 +451,7 @@ class RefreshPart(backend.BackendPart):
             # Global unlock rates of other games refresh in daily slices, 7-13 days after their last fetch,
             # at most 1/7 of the library per refresh.
             day = 86400
-            todo, keep, due = [], [], []
+            todo, keep, due, finished = [], [], [], []
             for b in basics:
                 old = prev.get(b["appid"])
                 if (
@@ -458,7 +460,12 @@ class RefreshPart(backend.BackendPart):
                     and old.get("last_played") == b["last_played"]
                     and self._recheck.get(b["appid"], 0) < time.time()
                 ):
-                    if time.time() - old.get("fetched_at", 0) > (7 + b["appid"] % 7) * day:
+                    age = time.time() - old.get("fetched_at", 0)
+                    if age > day and any(a["pct"] is None for a in old["achievements"]):
+                        todo.append(b)  # New achievements get their global % later.
+                    elif age > day and celebrate.is_perfect(old):
+                        finished.append((old.get("fetched_at", 0), b, old))
+                    elif age > (7 + b["appid"] % 7) * day:
                         due.append((old.get("fetched_at", 0), b, old))
                     else:
                         keep.append({**old, **b})
@@ -475,6 +482,10 @@ class RefreshPart(backend.BackendPart):
                     todo.append(b)
                 else:
                     todo.append(b)
+            # Finished games are asked daily: a game can get new achievements.
+            finished.sort(key=lambda x: x[0])
+            todo += [b for _, b, _ in finished[:PERFECT_PER_REFRESH]]
+            keep += [{**old, **b} for _, b, old in finished[PERFECT_PER_REFRESH:]]
             due.sort(key=lambda x: x[0])
             cap = math.ceil(len(prev) / 7) if prev else len(due)
             todo += [b for _, b, _ in due[:cap]]
@@ -527,6 +538,7 @@ class RefreshPart(backend.BackendPart):
                 pool.shutdown(wait=False, cancel_futures=True)
             games = self.add_local_unlocks(keep + results, steamid)
             self.find_missed(games, steamid)
+            self.find_added(games, steamid)
 
             # Save the library now, so it shows while store details and art load.
             # The UI reloads when progress["lib_at"] changes.
@@ -630,10 +642,28 @@ class RefreshPart(backend.BackendPart):
             out.append(g)
         return out
 
+    def find_added(self, games: list[dict], steamid: str):
+        """Games you finished that got new achievements, so they're not 100% any more."""
+        if (self.lib.get("player") or {}).get("steamid") != steamid:
+            return
+        old = {g["appid"]: g for g in self.lib.get("games", []) if celebrate.is_perfect(g)}
+        hidden = set(self.user.get("hidden", []))
+        found = []
+        for g in games:
+            if g["appid"] not in old or g["appid"] in hidden or celebrate.is_perfect(g):
+                continue
+            had = {a["api"] for a in old[g["appid"]]["achievements"]}
+            new = [a for a in g["achievements"] if a["api"] not in had]
+            if new:
+                found.append({"appid": g["appid"], "game": g["name"], "n": len(new), "told": False})
+        if found:
+            ids = {x["appid"] for x in found}
+            rest = [x for x in self.user.get("added") or [] if x["appid"] not in ids]
+            self.user["added"] = (found + rest)[:20]
+            self.save_user()
+
     def find_missed(self, games: list[dict], steamid: str):
         """Unlocks from while Popped was closed. Only checked on the first refresh."""
-        import celebrate
-
         if self.missed_checked:
             return
         self.missed_checked = True
@@ -709,6 +739,19 @@ class RefreshPart(backend.BackendPart):
             a["name"]: float(a["percent"])
             for a in ((gl or {}).get("achievementpercentages") or {}).get("achievements", [])
         }
+        if any(a["apiname"] not in pcts for a in achs):
+            # Steam's other list sometimes has the rest. Otherwise keep what we had.
+            more = backend.steam_get(
+                "IPlayerService/GetGameAchievements/v1/",
+                {"appid": basic["appid"], "language": "english"},
+            )
+            known = {k: v["pct"] for k, v in old_meta.items() if v.get("pct") is not None}
+            for a in ((more or {}).get("response") or {}).get("achievements") or []:
+                try:
+                    known[a["internal_name"]] = float(a["player_percent_unlocked"])
+                except (KeyError, TypeError, ValueError):
+                    pass
+            pcts = {**known, **pcts}
         out = []
         for a in achs:
             api = a["apiname"]
@@ -969,6 +1012,23 @@ class RefreshApi:
 
     def missed_seen(self):
         self._b.missed = []
+        return True
+
+    def added_games(self):
+        """Finished games that got new achievements. Leaves out ones you finished again."""
+        b = self._b
+        if b.settings["alerts"]["added"] == "off" or b.settings["quiet"]:
+            return []
+        games = b._games_by_id
+        return [
+            x
+            for x in b.user.get("added") or []
+            if x["appid"] in games and not celebrate.is_perfect(games[x["appid"]])
+        ]
+
+    def added_seen(self):
+        self._b.user["added"] = []
+        self._b.save_user()
         return True
 
     def refresh_wishlist(self):

@@ -94,7 +94,7 @@ async function newRace(r) {
   let pick = null;
   const drawList = q => {
     $("#rpList", ov).innerHTML = games.filter(g => !q || g.name.toLowerCase().includes(q)).slice(0, 60).map(g => `<label class="${pick?.appid === g.appid ? "on" : ""}"><input type="radio" name="rp" value="${g.appid}" ${pick?.appid === g.appid ? "checked" : ""}>
-      <i class="sh-ficon" style="${g.icon ? `background-image:url('${esc(P.cached(g.icon))}')` : ""}"></i><div><b>${esc(g.name)}</b><span>You: ${Math.floor(g.pct)}%${g.est_left_h != null ? ` · ≈ ${P.fmtH(g.est_left_h)} left` : ""}</span></div>
+      <i class="sh-ficon" style="${g.icon ? `background-image:url('${esc(P.gameIcon(g))}')` : ""}"></i><div><b>${esc(g.name)}</b><span>You: ${Math.floor(g.pct)}%${g.est_left_h != null ? ` · ≈ ${P.fmtH(g.est_left_h)} left` : ""}</span></div>
       <em class="sh-race-owners">${g.owners.slice(0, 5).map(s => who[s] ? chAv(who[s]) : "").join("")}${g.owners.length > 5 ? `+${g.owners.length - 5}` : ""}</em></label>`).join("")
       || `<div class="sh-dim small">${games.length ? "No match." : "None of your friends own one of your unfinished games. Try refreshing friends."}</div>`;
     $$("#rpList input", ov).forEach(i => i.onchange = () => { pick = games.find(g => g.appid === +i.value); drawWho(); });

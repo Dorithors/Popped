@@ -27,6 +27,7 @@ from requests.adapters import HTTPAdapter
 import appicon
 import backend
 import maps
+import ownart
 import steamlocal
 
 ART = backend.ROOT / "art"  # Shared by every account.
@@ -46,7 +47,7 @@ EXT = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/
 http = requests.Session()  # Own pool for many images at once.
 http.headers["User-Agent"] = backend.session.headers["User-Agent"]
 http.mount("https://", HTTPAdapter(pool_connections=8, pool_maxsize=32))
-CACHE_V = 2  # Bump to drop the ".none" markers.
+CACHE_V = 3  # Bump to drop the ".none" markers.
 
 locks: dict[str, threading.Lock] = {}
 locks_guard = threading.Lock()
@@ -95,7 +96,12 @@ def art_urls(b, appid: int, kind: str) -> list[str]:
             f"{CDN}{appid}/header.jpg",
             f"{AKA}{appid}/header.jpg",
         ],
-        "icon": [game.get("icon"), a.get("icon"), sg.get("icon")],
+        "icon": [
+            backend.icon_url(game.get("icon")),
+            backend.icon_url(a.get("icon")),
+            game.get("icon"),
+            sg.get("icon"),
+        ],
     }[kind]
     return [url for url in dict.fromkeys(urls) if url and allowed(url)]
 
@@ -135,16 +141,25 @@ def find(base: Path) -> Path | None:
     return next((p for ext in EXT.values() if (p := base.with_suffix(ext)).exists()), None)
 
 
+def tried(marker: Path) -> set[str]:
+    """The addresses a ".none" marker stands for, without their "?t=..." part."""
+    return {line.split("?")[0] for line in marker.read_text("utf-8").splitlines()}
+
+
 def fetch_cached(base: Path, key: str, urls: list[str]) -> Path | None:
     """The cached image at base, else the first of urls that works, saved there.
-    When none exists, a ".none" marker skips them for MISS_DAYS.
+    When none exists, a ".none" marker skips them for MISS_DAYS, or until there's a new address.
     """
     with lock(key):
         found = find(base)
         if found:
             return found
         miss = base.with_suffix(".none")
-        if miss.exists() and time.time() - miss.stat().st_mtime < MISS_DAYS * 86400:
+        if (
+            miss.exists()
+            and time.time() - miss.stat().st_mtime < MISS_DAYS * 86400
+            and {url.split("?")[0] for url in urls} <= tried(miss)
+        ):
             return None
         transient = False
         for url in urls:
@@ -162,12 +177,15 @@ def fetch_cached(base: Path, key: str, urls: list[str]) -> Path | None:
                 return out
         if not transient:  # Nothing found: remember it.
             base.parent.mkdir(parents=True, exist_ok=True)
-            miss.write_bytes(b"")
+            miss.write_text("\n".join(urls), "utf-8")
         return None
 
 
 def get_art(b, appid: int, kind: str) -> Path | None:
-    """Path of the cached image, downloaded first if needed. None if the game has no such art."""
+    """Your own picture, else the cached image (downloaded first if needed). None: no such art."""
+    own = ownart.find(appid, kind)
+    if own:
+        return own
     return fetch_cached(ART / str(appid) / kind, f"{appid}/{kind}", art_urls(b, appid, kind))
 
 
@@ -233,6 +251,12 @@ def serve(b) -> int:
         def log_message(self, format, *args):
             pass
 
+        def page_origin(self) -> str:
+            """Where the page is from, when it's one on this PC."""
+            origin = self.headers.get("Origin") or ""
+            local = urlparse(origin).hostname in ("127.0.0.1", "localhost")
+            return origin if local else ""
+
         def send_file(self, path: Path | None, cors: bool = False):
             if not path:
                 self.send_response(404)
@@ -246,8 +270,11 @@ def serve(b) -> int:
             self.send_header("Content-Length", str(len(body)))
             # Already on disk, so no second copy in the window's cache.
             self.send_header("Cache-Control", "no-store")
-            if cors:  # Only public Steam art, never your screenshots or maps.
-                self.send_header("Access-Control-Allow-Origin", "*")
+            # Public Steam art for anyone, your own art only for pages on this PC (share cards).
+            # Never your screenshots or maps.
+            origin = self.page_origin() if ownart.FOLDER in path.parents else "*"
+            if cors and origin:
+                self.send_header("Access-Control-Allow-Origin", origin)
             self.end_headers()
             self.wfile.write(body)
 

@@ -21,7 +21,7 @@ function shell() {
     <div class="cp-sess" id="cpSess" hidden></div>
     <nav class="cp-tabs">${[["map", "Map"], ["check", "Checklist"], ["guides", "Guides"], ["notes", "Notes"]].map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join("")}</nav>
     <main class="cp-body" id="cpBody"></main>`;
-  $$("[data-tab]").forEach(b => b.onclick = () => { st.tab = b.dataset.tab; localStorage.setItem("cp.tab", st.tab); st.reader = null; draw(); });
+  $$("[data-tab]").forEach(b => b.onclick = () => { st.tab = b.dataset.tab; P.keep("cp.tab", st.tab); st.reader = null; draw(); });
   $("#cpClose").onclick = () => api.companion("hide");
   $("#cpPick").onchange = async e => {
     const v = e.target.value;
@@ -44,7 +44,7 @@ async function fillPicker() {
 async function load(appid, pinned) {
   st.appid = appid; st.pinned = !!pinned; st.reader = null; st.mapUrl = "";
   const s = await api.companion_state(appid);
-  st.game = s.game; st.settings = s.settings; closeTitle(); P.artBase = s.art_base || P.artBase;
+  st.game = s.game; st.settings = s.settings; closeTitle(); P.artBase = s.art_base || P.artBase; P.ownArt = s.own_art || {};
   st.g = s.known ? await api.game(appid) : null;
   head(s); draw();
 }
@@ -125,7 +125,7 @@ async function drawMap(body) {
   if (emb && view === "embed") {
     body.innerHTML = `${links}<iframe class="cp-embed" src="${esc(emb)}" title="${esc(saved.title || "Map")}" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen"></iframe>
       <div class="cp-dim small">Map by Map Genie, shown with their embed.${r.pinmap ? "" : ` <button class="cp-link" id="cpMakeMap">Make your own pin map instead</button>`}</div>`;
-    const mk = $("#cpMakeMap"); if (mk) mk.onclick = () => pickImage(() => { localStorage.setItem("cp.mapview." + st.appid, "pins"); drawMap(body); });
+    const mk = $("#cpMakeMap"); if (mk) mk.onclick = () => pickImage(() => { P.keep("cp.mapview." + st.appid, "pins"); drawMap(body); });
   } else if (r.pinmap) {
     body.innerHTML = `${links}<div class="cp-pinmap" id="cpPinmap"></div>`;
     drawPinMap($("#cpPinmap"), r.pinmap);
@@ -134,7 +134,7 @@ async function drawMap(body) {
       <button class="cp-btn" id="cpMakeMap">${I.pin}Make your own map</button><p class="cp-dim">Pick a map image, place pins and link them to achievements.</p></div>`;
     $("#cpMakeMap").onclick = () => pickImage(() => drawMap(body));
   }
-  body.querySelectorAll("[data-mv]").forEach(btn => btn.onclick = () => { localStorage.setItem("cp.mapview." + st.appid, btn.dataset.mv); drawMap(body); });
+  body.querySelectorAll("[data-mv]").forEach(btn => btn.onclick = () => { P.keep("cp.mapview." + st.appid, btn.dataset.mv); drawMap(body); });
   $("#cpMapEdit").onclick = () => editMapLink(saved, () => drawMap(body));
 }
 
@@ -238,7 +238,7 @@ function drawCheck(body) {
   const hide = a => a.hidden && !got.has(a.api) && P.state.settings?.hide_spoilers !== false;
   const row = (api, i) => { const a = by[api]; if (!a) return ""; const done = got.has(api);
     return `<div class="cp-item ${done ? "done" : ""} ${hide(a) ? "spoiler" : ""}">
-      <span class="cp-chk">${done ? I.check : ""}</span><i class="cp-ico2" style="${(done ? a.icon : a.icongray || a.icon) ? `background-image:url('${esc(P.cached(done ? a.icon : a.icongray || a.icon))}')` : ""}"></i>
+      <span class="cp-chk">${done ? I.check : ""}</span><i class="cp-ico2" style="${(done ? a.icon : a.icongray || a.icon) ? `background-image:url('${esc(P.cached(done ? a.icon : a.icongray || a.icon))}')${done ? "" : P.greyIcon(a)}` : ""}"></i>
       <div><b>${i != null ? `<em>${i + 1}.</em> ` : ""}${esc(a.name)}</b><span>${esc(a.desc || "")}</span>${a.prog && !done ? `<span class="cp-prog"><i><b style="width:${P.progPct(a.prog).toFixed(1)}%"></b></i>${P.progText(a.prog)}</span>` : ""}${g.ach_notes?.[api] ? `<span class="cp-note">${esc(g.ach_notes[api])}</span>` : ""}</div><em class="cp-pct">${a.pct ?? "–"}%</em></div>`; };
   body.innerHTML = `${goal.length ? `<section class="cp-sec"><h3>${I.flag}Session goal</h3>${goal.map(a => row(a)).join("")}</section>` : ""}
     <section class="cp-sec"><h3>${(g.plan || []).length ? "Your hunt plan" : "Hunt plan (auto order)"} <span>${order.length - left.length} of ${order.length} done</span></h3>
@@ -329,7 +329,7 @@ const closeTitle = () => { $("#cpClose").title = "Hide" + (st.settings?.hotkey ?
 (async function boot() {
   shell();
   const s = await api.companion_state(null);
-  st.settings = s.settings; closeTitle(); P.artBase = s.art_base || "";
+  st.settings = s.settings; closeTitle(); P.artBase = s.art_base || ""; P.ownArt = s.own_art || {};
   lastReq = (s.req || [0])[0]; lastRun = s.running || 0;
   const b = await api.bootstrap(); P.state.settings = b.settings;
   const asked = (s.req || [])[2] > Date.now() / 1000 - 30 ? s.req[1] : 0;   // Opened from a game page: show that game.

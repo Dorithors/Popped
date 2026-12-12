@@ -12,6 +12,7 @@ import webbrowser
 import backend
 import desktop
 import notifier
+import ownart
 
 
 QUIET_EVERY = 4 * 3600  # While Popped stays open.
@@ -24,7 +25,9 @@ class LivePart(backend.BackendPart):
         """A game with achievements started: open the companion."""
         cfg = self.settings.get("companion") or {}
         fn = self.ui_hooks.get("companion_auto")
-        if not fn or not cfg.get("auto_open", True) or int(appid) not in self._games_by_id:
+        if not fn or not cfg.get("auto_open") or int(appid) not in self._games_by_id:
+            return
+        if self.settings.get("quiet"):
             return
         try:
             fn(int(appid))
@@ -317,10 +320,11 @@ class LiveApi:
             "known": bool(g),
             "session": b.session_status(),
             "settings": {
-                **{"mode": "auto", "hotkey": "Ctrl+Shift+Tab", "auto_open": True},
+                **{"mode": "auto", "hotkey": "Ctrl+Shift+Tab", "auto_open": False},
                 **(b.settings.get("companion") or {}),
             },
             "art_base": f"http://127.0.0.1:{b.art_port}" if b.art_port else "",
+            "own_art": ownart.every() if b.art_port else {},
             "req": b.ui_hooks.get("companion_req") or [0, 0],
         }  # [n, appid]: "Open in-game companion" for this game.
         if g:
