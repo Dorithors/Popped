@@ -686,21 +686,17 @@ P.md = text => {
   }
   return out + (list ? "</ul>" : "");
 };
-const UPD_LATER = "popped.updLater";   // "Later": hide the button for this version until tomorrow.
-function updButton(st) {
-  document.querySelector(".pc-upd")?.remove();
-  const lt = st?.latest;
-  if (!st?.enabled || !st.available || !lt) return;
-  if (st.mode === "ask" && st.skipped === lt.version) return;
-  try { const l = JSON.parse(localStorage.getItem(UPD_LATER) || "null"); if (l && l.v === lt.version && Date.now() - l.at < 864e5) return; } catch (e) { /* ignore */ }
-  const auto = st.mode === "auto";
-  if (auto && !st.ready) return;   // Still downloading.
-  const b = document.createElement("button");
-  b.className = "pc-upd";
-  b.innerHTML = `<i></i>${auto ? `Restart to update to ${esc(lt.version)}` : `Popped ${esc(lt.version)} is available!`}`;
-  b.onclick = () => P.showUpdate(st);
-  document.body.appendChild(b);
+/* The look draws its own update button. `P.update` is the version that's waiting, or "". */
+P.update = "";
+function setUpdate(version) {
+  if (version === P.update) return;
+  P.update = version;
+  P.emit("update", version);
 }
+P.openUpdate = async () => {
+  const st = await api.update_status();
+  if (st.available && !document.querySelector(".pc-updd")) P.showUpdate(st);
+};
 P.showUpdate = st => {
   const lt = st.latest || {};
   const when = lt.published ? new Date(lt.published).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }) : "";
@@ -714,9 +710,9 @@ P.showUpdate = st => {
   // Skipped a few versions? Then show what they brought too.
   api.update_changes(true).then(r => { if (ov.isConnected && r.items.length > 1) ov.querySelector(".pc-notes").innerHTML = changesHtml(r); }).catch(() => { });
   const msg = ov.querySelector(".pc-upd-msg");
-  ov.querySelector(".pc-upd-later").onclick = () => { localStorage.setItem(UPD_LATER, JSON.stringify({ v: lt.version, at: Date.now() })); closeOverlay(); updButton(null); };
+  ov.querySelector(".pc-upd-later").onclick = () => closeOverlay();
   const skip = ov.querySelector(".pc-upd-skip");
-  if (skip) skip.onclick = async () => { closeOverlay(); updButton(await api.update_skip(lt.version)); P.toast(`Skipped ${lt.version}. Popped will tell you when the next version is out.`); };
+  if (skip) skip.onclick = async () => { closeOverlay(); await api.update_skip(lt.version); setUpdate(""); P.toast(`Skipped ${lt.version}. Popped will tell you when the next version is out.`); };
   const go = ov.querySelector(".pc-upd-go");
   if (go) go.onclick = async () => {
     go.disabled = true; ov.querySelectorAll(".pc-ask-b button").forEach(x => x.disabled = true);
@@ -929,7 +925,6 @@ P.checkForUpdates = async () => {
   if (st.error) P.toast(st.error);
   else if (st.available) P.showUpdate(st);
   else P.toast(`You're up to date! (Popped ${st.current})`);
-  updButton(st);
   return st;
 };
 async function updWatch() {
@@ -939,7 +934,6 @@ async function updWatch() {
     if (st) dataNewer(st);
     if (!st?.enabled) return;
     if (st.show_notes && !document.querySelector(".pc-overlay")) P.showWhatsNew();
-    updButton(st);
   };
   await look();
   setInterval(look, 10 * 60 * 1000);   // Only reads the state of the daily check.
@@ -952,11 +946,14 @@ P.checkMissed = async () => {
   const list = await api.missed_unlocks().catch(() => []);
   if (!list?.length || document.querySelector(".pc-missed")) return;
   const games = [...new Map(list.map(a => [a.appid, a.game])).values()], one = games.length === 1;
+  const full = [...new Map(list.filter(a => a.done).map(a => [a.appid, a.game]))];
+  const title = full.length === 1 ? `You got 100% in ${esc(full[0][1])}!` : full.length ? `You got 100% in ${full.length} games!`
+    : `${list.length} new achievement${list.length === 1 ? "" : "s"} since last time`;
   const names = one ? list.map(a => a.name) : games;
   const more = names.length > 3 ? ` and ${names.length - 3} more` : "";
-  const el = document.createElement("div"); el.className = "pc-missed";
-  el.innerHTML = `<a href="${one ? `#/game/${list[0].appid}` : "#/me/history"}">${list[0].icon ? `<img src="${esc(P.cached(list[0].icon))}" alt="">` : ""}
-    <span><b>${list.length} new achievement${list.length === 1 ? "" : "s"} since last time</b><small>${one ? `${esc(games[0])}: ` : ""}${names.slice(0, 3).map(esc).join(", ")}${more}</small></span></a>
+  const el = document.createElement("div"); el.className = `pc-missed${full.length ? " full" : ""}`;
+  el.innerHTML = `<a href="${one || full.length === 1 ? `#/game/${full[0]?.[0] || list[0].appid}` : "#/me/history"}">${list[0].icon ? `<img src="${esc(P.cached(list[0].icon))}" alt="">` : ""}
+    <span><b>${title}</b><small>${one ? `${esc(games[0])}: ` : ""}${names.slice(0, 3).map(esc).join(", ")}${more}</small></span></a>
     <button aria-label="Close" title="Close">×</button>`;
   const done = () => { el.remove(); api.missed_seen(); };
   el.querySelector("a").onclick = done; el.querySelector("button").onclick = done;
@@ -1089,13 +1086,14 @@ async function poll() {
     const st = await api.status();
     if ((st.low_res || "") !== P.lowRes) setLowRes(st.low_res || "");
     P.emit("status", st);
+    setUpdate(st.update || "");
     const active = new Set((st.downloads || []).filter(d => d.state === "downloading").map(d => d.appid));
     for (const id of lastDownloading) if (!active.has(id) && !(st.downloads || []).some(d => d.appid === id && d.state !== "update"))
       P.toast(`${(prevDl.find(d => d.appid === id) || {}).name || "Your game"} is ready to play!`);
     lastDownloading = active; prevDl = st.downloads || [];
     if (wasRunning && !st.refresh.running) {
       await loadBootstrap(); P.invalidate();
-      if (!st.refresh.error) { P.toast("Your library is up to date"); onRoute(); }
+      if (!st.refresh.error && !st.refresh.quiet) { P.toast("Your library is up to date"); onRoute(); }
       P.emit("refreshed", st.refresh);
     }
     wasRunning = st.refresh.running;
@@ -1309,6 +1307,7 @@ P.settingsModel = () => {
     /* ---------------- While you play ---------------- */
     { id: "popups", group: "While you play", title: "Achievement popups", lead: "Turn off Steam's own popup (Steam › Settings › Notifications) so you don't get two. Popups only show over borderless and windowed games.", rows: [
       { type: "toggle", path: "notify.enabled", label: "Show popups", value: n.enabled },
+      { type: "toggle", path: "notify.celebrate", label: "Celebrate 100%", sub: "Finished a game? Popped shows a celebration after you close it. You can play it again on the game's page.", value: n.celebrate !== false },
       { type: "toggle", path: "notify.missed", label: "Show missed achievements", sub: "When Popped opens: achievements you unlocked while it was closed", value: n.missed !== false },
       head("Style"),
       { type: "custom", id: "popupStyle", label: "Popup style", sub: "Your look picks one by default" },

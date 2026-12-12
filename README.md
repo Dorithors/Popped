@@ -82,6 +82,7 @@ Use the dark theme, the light one, or the same as Windows.
 - **Keyboard shortcuts:** press ? to see them all, and set your own in **Settings › Keyboard shortcuts**. Two of them also work while you're in a game: the companion, and show or hide Popped.
 - **Calendar:** deadlines with reminders, Steam in-game events, and when you'll finish each game at your current pace.
 - **Alerts:** Windows notifications for wishlist sales, friends, your streak and patch notes.
+- **100% celebration:** finish a game and Popped celebrates it once you stop playing, with your numbers and your rarest achievement. The game's page turns gold, and you can play the celebration again there.
 - **Share cards:** PNG images of a perfect game, your profile or your year.
 - **Discord status:** like "41/63 (65%) · goal 2/3". You need your own Discord application ID for this.
 - **More:** multiple Steam accounts, look up any public profile and use your own app icon.
@@ -99,7 +100,7 @@ Popped needs **Windows 10 or 11** (64-bit). Everything else is included, except 
 
 Popped installs in `%LOCALAPPDATA%\Programs\Popped` and keeps your data in `%APPDATA%\Popped`, so updating never touches it. The uninstaller asks before deleting it.
 
-**Updates:** Popped checks for updates when it starts and once a day. Choose **Automatic** (installs when you quit) or **Ask me first** (shows what's new first). Skipped a few versions? You see the changes of all of them, also later in **Help › What's new**. You can change this in **Settings › Updates**. Want new features early? Set **Release channel** to **Beta**. Beta versions can have bugs, but Popped saves a restore point before every update.
+**Updates:** Popped checks for updates when it starts and once a day. When there is one, a green **Update** button shows up at the top right. Choose **Automatic** (installs when you quit) or **Ask me first** (shows what's new first). Skipped a few versions? You see the changes of all of them, also later in **Help › What's new**. You can change this in **Settings › Updates**. Want new features early? Set **Release channel** to **Beta**. Beta versions can have bugs, but Popped saves a restore point before every update.
 
 **New PC?** Save a backup in **Settings › Backup & export** and double-click the `.popped` file on your other PC, or choose **Restore a backup** on the connect page. Your settings, notes, plans, sounds, library and accounts all come along. Only your API keys don't, so you add those again. You can also let Popped back up every week to a folder you pick.
 
@@ -117,7 +118,7 @@ python -m venv .venv
 
 A copy run from source keeps its data in `data\` next to `popped.py` and doesn't update itself.
 
-**First refresh:** your games and achievements show up after about a minute, and you can already use Popped while it loads. After that, Popped refreshes by itself when it opens and after you close a game.
+**First refresh:** your games and achievements show up after about a minute, and you can already use Popped while it loads. After that, Popped refreshes by itself when it opens, after you close a game and every few hours while it stays open. No internet? It tries again once you're back online.
 
 Game art is saved in the `art` folder, so covers show instantly, even offline. This can be a few hundred MB for a big library. You can delete the folder anytime, it fills up again.
 

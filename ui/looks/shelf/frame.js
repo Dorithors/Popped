@@ -96,6 +96,7 @@ export async function mount(root) {
         <button class="sh-ico sh-lowres" id="shLowRes" hidden>${I.leaf}</button>
         <button class="sh-streak" id="shStreak" hidden></button>
         <div class="sh-sync" id="shSync"></div>
+        <button class="sh-upd" id="shUpd" hidden>${I.download}<span>Update</span></button>
       </div>
     </header>
     <div class="sh-body">
@@ -127,6 +128,9 @@ export async function mount(root) {
   const titles = () => { $("#shBack").title = "Back" + P.keyHint("back"); $("#shFwd").title = "Forward" + P.keyHint("forward"); $("#shFind").title = "Search everything" + P.keyHint("search"); };
   titles(); P.on("keys", titles);
   P.on("nav", n => { $("#shBack").disabled = !n.back; $("#shFwd").disabled = !n.forward; });
+  const drawUpdate = v => { const b = $("#shUpd"); b.hidden = !v; b.title = `Popped ${v} is available. See what's new and update.`; };
+  $("#shUpd").onclick = () => P.openUpdate();
+  P.on("update", drawUpdate); drawUpdate(P.update);
   P.on("status", drawSync);
   P.on("status", st => drawDownloads(st.downloads || []));
   P.on("session", drawSession);
@@ -222,8 +226,9 @@ function drawSession(s) {
 
 /* Small progress ring for the game list. */
 function ring(g) {
+  if (g.done) return `<i class="sh-row-cup" title="100% (${g.total_ach}/${g.total_ach})">${P.CUP}</i>`;
   const r = 6, c = 2 * Math.PI * r, p = Math.max(0, Math.min(100, g.pct || 0));
-  return `<svg class="sh-ring ${g.done ? "done" : ""}" viewBox="0 0 16 16" title="${g.unlocked}/${g.total_ach} · ${Math.floor(p)}%"><title>${g.unlocked}/${g.total_ach} · ${Math.floor(p)}%</title>
+  return `<svg class="sh-ring" viewBox="0 0 16 16" title="${g.unlocked}/${g.total_ach} · ${Math.floor(p)}%"><title>${g.unlocked}/${g.total_ach} · ${Math.floor(p)}%</title>
     <circle cx="8" cy="8" r="${r}" class="tr"/><circle cx="8" cy="8" r="${r}" class="fg" stroke-dasharray="${(c * p / 100).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 8 8)"/></svg>`;
 }
 

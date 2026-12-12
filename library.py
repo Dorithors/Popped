@@ -677,12 +677,14 @@ class LibraryApi:
             for a in achs
         ]
         goal = b.user.get("session_goal") or {}
+        import celebrate
         import forecast
 
         fc = forecast.game(b, s)
         dls = [d for d in forecast.deadlines(b) if d.get("appid") == appid]
         return {
             **s,
+            "perfect": celebrate.info(b, appid),
             "forecast": fc,
             "deadlines": dls,
             "achievements": achs,

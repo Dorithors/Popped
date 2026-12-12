@@ -14,6 +14,9 @@ import desktop
 import notifier
 
 
+QUIET_EVERY = 4 * 3600  # While Popped stays open.
+
+
 class LivePart(backend.BackendPart):
     """The Backend's part for the live session and the companion."""
 
@@ -58,23 +61,48 @@ class LivePart(backend.BackendPart):
                 threading.Thread(target=fn, daemon=True).start()
         return reason
 
+    # ---------------- Automatic refreshes ----------------
+    def wants_refresh(self) -> bool:
+        s = self.settings
+        return bool(s.get("auto_refresh") and s.get("key") and s.get("user"))
+
+    def auto_tick(self):
+        """Checked every few seconds: starts the refreshes that are due."""
+        if not self.auto_after_play or not self.wants_refresh() or self.progress["running"]:
+            return
+        now = time.time()
+        if self.offline:  # The last refresh couldn't reach Steam.
+            if now >= self._next_try:
+                self._next_try = now + 60
+                if backend.steam_online():
+                    self.offline = False
+                    self.defer("refresh", self.start_refresh)
+            return
+        due = [x for x in self._refresh_at if x[0] <= now]
+        if due:
+            self._refresh_at = [x for x in self._refresh_at if x[0] > now]
+            self._after_game = False
+            quiet = all(x[1] for x in due)
+            self.defer("refresh", lambda: self.start_refresh(quiet=quiet))
+            return
+        # Popped can stay in the tray for days.
+        last = max(self.lib.get("refreshed_at") or 0, self._last_auto)
+        if now - last > QUIET_EVERY:
+            self._last_auto = now
+            self.defer("refresh", lambda: self.start_refresh(quiet=True))
+
     def game_ended(self, appid: int):
         """A game closed: refresh shortly after, so new achievements and playtime show."""
         if not (
             self.auto_after_play and self.settings.get("auto_refresh") and self.settings.get("key")
         ):
             return
-        if time.time() - self._last_auto < 120:
-            return
-        self._last_auto = time.time()
+        now = time.time()
         self._after_game = True
-
-        def later():
-            time.sleep(20)  # Steam's API takes a moment to catch up on playtime.
-            self._after_game = False
-            self.defer("refresh", self.start_refresh)
-
-        threading.Thread(target=later, daemon=True).start()
+        self._recheck[int(appid)] = now + 900
+        # Steam takes a moment to catch up, sometimes minutes: so look again later, quietly.
+        # Another game closing in between moves both, so one refresh covers them all.
+        self._refresh_at = [(now + 20, False), (now + 300, True)]
 
     # ---------------- Live session ----------------
     def launch(self, appid: int):

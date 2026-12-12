@@ -117,6 +117,8 @@ class Updater:
         self.lock = threading.Lock()
         self.busy = None  # checking, downloading or installing.
         self.downloaded_bytes = 0
+        self.offline = False  # The last check couldn't reach GitHub.
+        self.on_offer = None  # Called with the version when an update is waiting.
         self.arrived()
 
     # State.
@@ -168,6 +170,28 @@ class Updater:
     def available(self) -> bool:
         latest = self.latest()
         return bool(latest and version_key(latest["version"]) > version_key(backend.VERSION))
+
+    def offer(self) -> str:
+        """The version to show as an update, or ""."""
+        if not self.enabled or not self.available():
+            return ""
+        version = (self.latest() or {})["version"]
+        if version == self.state.get("skipped") or (self.mode() == "auto" and not self.ready()):
+            return ""
+        return version
+
+    def tell(self):
+        """One Windows notification per version. on_offer says if it was shown."""
+        version = self.offer()
+        if (
+            version
+            and self.mode() == "ask"
+            and self.on_offer
+            and self.state.get("told") != version
+            and self.on_offer(version)
+        ):
+            self.state["told"] = version
+            self.save()
 
     def ready(self) -> bool:
         """The newest installer is downloaded and checked."""
@@ -236,8 +260,10 @@ class Updater:
                     "asset": installer_asset(release),
                 }
                 self.state["error"] = None
+                self.offline = False
             except Exception as error:  # noqa: BLE001
                 self.state["error"] = error_text(error, NO_GITHUB)
+                self.offline = isinstance(error, (requests.ConnectionError, requests.Timeout))
             finally:
                 self.state["checked_at"] = time.time()
                 self.busy = None
@@ -630,12 +656,20 @@ class Updater:
     def start(self):
         def loop():
             time.sleep(20)  # Let startup and the first refresh go first.
+            # Always at startup, unless you just restarted Popped.
+            force = time.time() - self.state.get("checked_at", 0) > 600
             while True:
                 try:
-                    self.check()
+                    self.check(force)
+                    force = False
+                    self.tell()
                 except Exception:  # noqa: BLE001
                     pass
-                time.sleep(3600)  # check() only asks GitHub once a day.
+                if self.offline:  # Try again soon, not tomorrow.
+                    force = True
+                    time.sleep(120)
+                else:
+                    time.sleep(3600)  # check() only asks GitHub once a day.
 
         if self.enabled:
             threading.Thread(target=loop, daemon=True, name="updater").start()

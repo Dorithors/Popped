@@ -10,7 +10,8 @@ export async function pGame(main, arg) {
   // Games without achievements show their store page.
   if (!g) { history.replaceState(null, "", `#/app/${+arg}`); return P.rerender(); }
   const sid = g.steamid;
-  main.innerHTML = `<div class="sh-game">
+  const won = g.perfect;
+  main.innerHTML = `<div class="sh-game ${won ? "won" : ""}">
     <div class="sh-hero">${P.img(g, "hero", { fallback: "header", cls: "sh-hero-img" })}<div class="sh-hero-shade"></div>
       <div class="sh-logo">${P.img(g, "logo", { fallback: "text", cls: "sh-logo-img", alt: g.name })}</div></div>
     <div class="sh-bar">
@@ -26,6 +27,10 @@ export async function pGame(main, arg) {
         <a class="sh-ico big" href="#/app/${g.appid}" title="Store page">${I.ext}</a>
         <button class="sh-ico big" id="shMore" title="More">${I.gear}</button></div>
     </div>
+    ${won ? `<div class="sh-won"><i>${P.CUP}</i><div class="sh-won-t"><b>100% complete</b>
+        <span>Your ${P.nth(won.nth)} perfect game${won.last ? ` · finished ${P.fmtDate(won.last)} ${P.daysText(won.days)}` : ""}</span></div>
+      ${won.rarest ? `<button class="sh-won-r" id="shWonR" title="Your rarest achievement in this game">${won.rarest.icon ? `<img src="${esc(P.cached(won.rarest.icon))}" alt="">` : ""}<span><b>${esc(won.rarest.name)}</b><small>Your rarest: ${won.rarest.pct}%</small></span></button>` : ""}
+      <button class="sh-btn" id="shWonGo">${I.play}Play the celebration</button></div>` : ""}
     <div class="sh-sub">${flagTags(g)}<div class="sh-goalchip" id="shGoalChip"></div><span class="sh-sub-sp"></span><div class="sh-friends-mini" id="shFrMini"></div></div>
     <div class="sh-cols"><div class="sh-colmain">
       <section class="sh-panel sh-achs"><header><div class="sh-tabs2 sh-achview"><button data-av="list">Achievements</button><button data-av="plan">Hunt plan</button></div>
@@ -51,6 +56,10 @@ export async function pGame(main, arg) {
           <div class="sh-links"><a href="https://steamcommunity.com/app/${g.appid}/guides/">Guides ${I.ext}</a>
           ${sid ? `<a href="https://steamcommunity.com/profiles/${sid}/stats/${g.appid}/achievements">Your achievements on Steam ${I.ext}</a>` : ""}</div></section>
       </div></div></div>`;
+  if (won) {
+    $("#shWonGo").onclick = () => P.celebrate({ ...g, ...won });
+    $("#shWonR")?.addEventListener("click", () => openAch(g, won.rarest.api));
+  }
   wirePlay(g);
   drawGameForecast(g);
   $("#shTrack").onclick = () => P.actions.track(g.appid, !g.tracked, g.name);

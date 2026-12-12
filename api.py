@@ -10,6 +10,7 @@ import threading
 
 import alerts
 import backend
+import celebrate
 import challenges
 import community
 import desktop
@@ -35,6 +36,7 @@ class Api(
     library.LibraryApi,
     friends.FriendsApi,
     live.LiveApi,
+    celebrate.CelebrateApi,
     store.StoreApi,
     feeds.FeedsApi,
     community.ReaderApi,
@@ -94,6 +96,8 @@ class Api(
             "wishlist": {k: b.wishlist.get(k) for k in ("running", "done", "total", "error")},
             "session": b.session_status(),
             "low_res": b.low_res(),
+            "perfect": celebrate.waiting(b) if b.ui_hooks.get("visible", lambda: True)() else [],
+            "update": b.updater.offer() if getattr(b, "updater", None) else "",
         }
 
     # Settings.

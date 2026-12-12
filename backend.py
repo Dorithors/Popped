@@ -26,7 +26,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.3.1"  # Shown by the installer.
+VERSION = "0.3.2"  # Shown by the installer.
 # Installed copies keep data in %APPDATA%\Popped, so updating or uninstalling never touches it.
 # A copy run from its own folder keeps data\ next to it.
 INSTALLED = (HERE / "installed.txt").exists()
@@ -377,6 +377,22 @@ def steam_get(path: str, params: dict):
     return http_get_json(f"{STEAM_API}/{path}", params)
 
 
+class NoSteam(RuntimeError):
+    """Steam didn't answer at all: no internet, or Steam is down."""
+
+    def __init__(self):
+        super().__init__(
+            "Popped can't reach Steam right now. Check your internet connection or try again later."
+        )
+
+
+def steam_online() -> bool:
+    try:
+        return session.get(f"{STEAM_API}/ISteamWebAPIUtil/GetServerInfo/v1/", timeout=5).ok
+    except requests.RequestException:
+        return False
+
+
 CDN = "https://shared.cloudflare.steamstatic.com/store_item_assets/"
 
 
@@ -494,6 +510,11 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
         self.auto_after_play = False  # Main app only: refresh when a game closes.
         self.ui_hooks: dict = {}  # "hide", "quit" and "alerts" from popped.py.
         self._last_auto = 0.0
+        self._refresh_at: list[tuple[float, bool]] = []  # (when, quiet)
+        self._recheck: dict[int, float] = {}  # {appid: until}: just played, so always ask Steam.
+        self.offline = False  # The last refresh couldn't reach Steam.
+        self._next_try = 0.0
+        self.new_perfect: list[int] = []  # Finished games that still get a celebration.
         self._after_game = False  # A refresh is coming 20 s after a game.
         self._deferred: dict = {}  # Background work waiting for low-resource mode to end.
         self._games_by_id = {}
@@ -513,6 +534,16 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
                 self.settings["diff"] = dict(DEFAULT_SETTINGS["diff"])
             self.settings["_diff_v"] = 2
             self.save_settings()
+
+        self.find_perfect()
+
+    def find_perfect(self):
+        import celebrate
+
+        try:
+            celebrate.update(self)
+        except Exception as e:  # noqa: BLE001  Never stops a refresh or a popup.
+            log_error("celebrate.update", repr(e))
 
     def repair_sessions(self):
         import sessions
@@ -650,7 +681,9 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
         if re.fullmatch(r"7656\d{13}", user):
             return user
         data = steam_get("ISteamUser/ResolveVanityURL/v1/", {"key": key, "vanityurl": user})
-        resp = (data or {}).get("response", {})
+        if data is None:
+            raise NoSteam
+        resp = data.get("response", {})
         if resp.get("success") == 1:
             return resp["steamid"]
         if data and data.get("_error") in (401, 403):

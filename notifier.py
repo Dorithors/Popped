@@ -25,6 +25,7 @@ SCAN_SECONDS = 3  # Looking through every app takes about 8 ms, so not on every 
 
 DEFAULT_NOTIFY = {
     "enabled": True,
+    "celebrate": True,  # The 100% celebration.
     "missed": True,  # Show what you unlocked while Popped was closed.
     "style": "ps5",  # ps3, ps4, ps5, x360, xone, xseries or steam.
     "position": "default",  # default, top-left, top-center, top-right, bottom-left, bottom-center or bottom-right.
@@ -403,6 +404,7 @@ class Notifier:
             if completed:  # A 100% popup follows the last achievement.
                 show(self.completion_payload(payload, payload["game"], "All achievements unlocked"))
         backend.save_json(backend.F_LIBRARY, self.app.lib)
+        self.app.find_perfect()
 
     def completion_payload(self, payload: dict, name: str, desc: str, progress=None) -> dict:
         return self.build_payload(

@@ -332,7 +332,8 @@ class RefreshPart(backend.BackendPart):
     """The Backend's part for refreshing from Steam."""
 
     # ---------------- Refresh pipeline ----------------
-    def start_refresh(self, full: bool = False):
+    def start_refresh(self, full: bool = False, quiet: bool = False):
+        """`quiet`: the page doesn't redraw or say it's done."""
         if self.progress["running"]:
             return {"ok": False, "message": "Already refreshing"}
         if not self.settings["key"] or not self.settings["user"]:
@@ -344,6 +345,7 @@ class RefreshPart(backend.BackendPart):
             "total": 0,
             "message": "",
             "error": "",
+            "quiet": quiet,
         }
         threading.Thread(target=self._refresh, args=(full,), daemon=True).start()
         return {"ok": True}
@@ -366,7 +368,9 @@ class RefreshPart(backend.BackendPart):
             ps = backend.steam_get(
                 "ISteamUser/GetPlayerSummaries/v2/", {"key": key, "steamids": steamid}
             )
-            p = (((ps or {}).get("response") or {}).get("players") or [{}])[0]
+            if ps is None:
+                raise backend.NoSteam
+            p = ((ps.get("response") or {}).get("players") or [{}])[0]
             player = {
                 "steamid": steamid,
                 "name": p.get("personaname", "Steam player"),
@@ -384,6 +388,8 @@ class RefreshPart(backend.BackendPart):
                     "include_played_free_games": 1,
                 },
             )
+            if owned is None:
+                raise backend.NoSteam
             if not owned or "_error" in owned:
                 raise RuntimeError("Steam refused the library request. Check your API key.")
             games_raw = (owned.get("response") or {}).get("games")
@@ -450,6 +456,7 @@ class RefreshPart(backend.BackendPart):
                     old
                     and old.get("playtime_h") == b["playtime_h"]
                     and old.get("last_played") == b["last_played"]
+                    and self._recheck.get(b["appid"], 0) < time.time()
                 ):
                     if time.time() - old.get("fetched_at", 0) > (7 + b["appid"] % 7) * day:
                         due.append((old.get("fetched_at", 0), b, old))
@@ -518,7 +525,7 @@ class RefreshPart(backend.BackendPart):
                             noach_at[str(res["appid"])] = time.time()
             finally:
                 pool.shutdown(wait=False, cancel_futures=True)
-            games = keep + results
+            games = self.add_local_unlocks(keep + results, steamid)
             self.find_missed(games, steamid)
 
             # Save the library now, so it shows while store details and art load.
@@ -576,12 +583,17 @@ class RefreshPart(backend.BackendPart):
             except Exception:  # noqa: BLE001
                 pass
             self.repair_sessions()
+            self.find_perfect()
 
-            if self.settings["friends"]["enabled"] and not self.friends.get("refreshed_at"):
+            friends_at = self.friends.get("refreshed_at") or 0
+            if self.settings["friends"]["enabled"] and time.time() - friends_at > 20 * 3600:
                 self._p("Loading friends")
                 self._refresh_friends()
             self._p("Done", message="")
+            self.offline = False
         except Exception as e:
+            self.offline = isinstance(e, backend.NoSteam)
+            self._next_try = time.time() + 30
             self.progress["error"] = str(e)
         finally:
             self.progress["running"] = False
@@ -591,8 +603,37 @@ class RefreshPart(backend.BackendPart):
                 except Exception:  # noqa: BLE001
                     pass
 
+    def add_local_unlocks(self, games: list[dict], steamid: str) -> list[dict]:
+        """Adds unlocks from Steam's files on this PC. Steam's Web API can be minutes behind,
+        and a game isn't asked for again until you play it again.
+        """
+        import steamlocal
+
+        out = []
+        for g in games:
+            try:
+                files = steamlocal.stats_files(steamid, g["appid"])
+                # Only files that changed around or after the last answer: reading them all takes seconds.
+                new = files and files[1].stat().st_mtime > g.get("fetched_at", 0) - 86400
+                got = (steamlocal.unlocked(steamid, g["appid"]) or {}) if new else {}
+            except Exception:  # noqa: BLE001  no file or an odd one: keep Steam's answer
+                got = {}
+            if any(a["api"] in got and not a["achieved"] for a in g.get("achievements", [])):
+                # Copies, because find_missed still needs the old library.
+                achs = [
+                    {**a, "achieved": True, "t": got[a["api"]]}
+                    if a["api"] in got and not a["achieved"]
+                    else a
+                    for a in g["achievements"]
+                ]
+                g = {**g, "achievements": achs}
+            out.append(g)
+        return out
+
     def find_missed(self, games: list[dict], steamid: str):
         """Unlocks from while Popped was closed. Only checked on the first refresh."""
+        import celebrate
+
         if self.missed_checked:
             return
         self.missed_checked = True
@@ -608,7 +649,7 @@ class RefreshPart(backend.BackendPart):
         }
         quiet = set(self.user.get("no_popups", []))
         found = [
-            {"appid": g["appid"], "game": g["name"], "t": a["t"]}
+            {"appid": g["appid"], "game": g["name"], "t": a["t"], "done": celebrate.is_perfect(g)}
             | {k: a[k] for k in ("api", "name", "icon")}
             for g in games
             if g["appid"] not in quiet

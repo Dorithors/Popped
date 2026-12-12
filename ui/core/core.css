@@ -155,12 +155,7 @@ body > *:not(#app) { app-region: no-drag; }
 .pc-share-b > button:disabled { opacity: .5; cursor: default; }
 .pc-share-show { padding: 3px 10px; margin-left: 6px; }
 
-/* updates: the "Update available" button and the changelog dialog (core.js updButton / showUpdate) */
-.pc-upd { position: fixed; right: 18px; bottom: 18px; z-index: 7000; display: flex; align-items: center; gap: 9px;
-  border: 0; padding: 9px 14px; font: 13px "Segoe UI", system-ui, sans-serif; color: #fff; cursor: pointer;
-  background: linear-gradient(90deg, #47bfff, #1a6fc2); box-shadow: 0 6px 18px rgba(0,0,0,.45); }
-.pc-upd:hover { filter: brightness(1.1); }
-.pc-upd i { width: 8px; height: 8px; border-radius: 50%; background: var(--kbffffff, #fff); }
+/* updates: the changelog dialog (core.js showUpdate) */
 .pc-missed { position: fixed; left: 18px; bottom: 56px; z-index: 7000; display: flex; max-width: 420px; background: #1b2028; color: #dfe3e6;
   border-left: 3px solid #e5c14a; font: 13px "Segoe UI", system-ui, sans-serif; box-shadow: 0 6px 20px rgba(0,0,0,.4); animation: toastIn .18s ease-out; }
 .pc-missed a { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 10px 4px 10px 12px; color: inherit; text-decoration: none; }
@@ -171,6 +166,39 @@ body > *:not(#app) { app-region: no-drag; }
 .pc-missed small { font-size: 12px; color: #a9b4bd; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .pc-missed button { flex: none; width: 34px; border: 0; background: none; color: #a9b4bd; font-size: 18px; cursor: pointer; }
 .pc-missed button:hover { color: #fff; }
+/* The 100% celebration (celebrate.js). The same in both themes, because it's drawn over game art. */
+html .pc-overlay.pc-cel-ov { padding: 0; background: #07090c; z-index: 60; }
+html .pc-overlay.pc-cel-ov .pc-ov-box { width: 100%; height: 100%; max-width: none; max-height: none; background: none; box-shadow: none; }
+.pc-cel { position: relative; height: 100%; overflow: hidden; color: #f2ead2; font: 15px "Segoe UI", system-ui, sans-serif; text-align: center; }
+.pc-cel-bg { position: absolute; inset: 0; animation: celZoom 9s ease-out both; }
+.pc-cel-bg img { width: 100%; height: 100%; object-fit: cover; object-position: center top; }
+.pc-cel::before { content: ""; position: absolute; inset: 0; z-index: 1; background: radial-gradient(ellipse at 50% 35%, rgba(7, 9, 12, .55), rgba(7, 9, 12, .92) 75%); }
+.pc-cel canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
+.pc-cel-in { position: relative; z-index: 2; height: 100%; box-sizing: border-box; overflow: auto; display: flex; flex-direction: column; align-items: center; padding: 24px 20px; }
+.pc-cel-in > :first-child { margin-top: auto; } .pc-cel-in > :last-child { margin-bottom: auto; }
+.pc-cel-in > * { flex: none; animation: celUp .5s ease-out .9s both; }
+.pc-cel-in > .pc-cel-cup { width: 132px; height: 132px; filter: drop-shadow(0 0 34px rgba(229, 193, 74, .45)); animation: celDrop .8s cubic-bezier(.3, 1.5, .5, 1) both; }
+.pc-overlay .pc-cel-cup svg { width: 100%; height: 100%; }
+.pc-cel h2 { margin: 6px 0 0; font-size: 64px; line-height: 1.05; font-weight: 700; color: #e5c14a; animation-delay: .45s; }
+.pc-cel h3 { margin: 2px 0 0; font-size: 26px; font-weight: 600; color: #fff; max-width: 820px; }
+.pc-cel p { margin: 6px 0 0; font-size: 16px; } .pc-cel p b { color: #e5c14a; }
+.pc-cel-nums { display: flex; gap: 46px; margin: 22px 0 8px; }
+.pc-cel-nums b { display: block; font-size: 32px; font-weight: 600; color: #fff; font-variant-numeric: tabular-nums; }
+.pc-cel-nums span, .pc-cel-dates { font-size: 13px; color: #c3bda9; }
+.pc-cel-rare { display: flex; align-items: center; gap: 14px; text-align: left; margin-top: 18px; padding: 10px 18px 10px 10px; background: rgba(0, 0, 0, .45); border-left: 3px solid #e5c14a; max-width: 460px; }
+.pc-cel-rare img { width: 52px; height: 52px; } .pc-cel-rare div { display: flex; flex-direction: column; min-width: 0; }
+.pc-cel-rare span { font-size: 12px; color: #e5c14a; } .pc-cel-rare b { color: #fff; font-size: 15px; } .pc-cel-rare small { color: #c3bda9; font-size: 12.5px; }
+.pc-cel-b { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 26px; }
+.pc-cel-b button { border: 0; border-radius: 2px; padding: 10px 18px; background: rgba(255, 255, 255, .14); color: #fff; font: 600 14px "Segoe UI", system-ui, sans-serif; cursor: pointer; }
+.pc-cel-b button:hover { background: rgba(255, 255, 255, .24); }
+.pc-cel-b .pc-cel-ok { background: #e5c14a; color: #231a02; } .pc-cel-b .pc-cel-ok:hover { background: #f2d36a; }
+@keyframes celDrop { from { transform: translateY(-70vh) rotate(-14deg); opacity: 0; } }
+@keyframes celUp { from { transform: translateY(18px); opacity: 0; } }
+@keyframes celZoom { from { transform: scale(1.12); } }
+.low-res .pc-cel *, .low-res .pc-cel { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .pc-cel * { animation: none !important; } }
+@media (max-height: 720px) { .pc-cel-in > .pc-cel-cup { width: 100px; height: 100px; } .pc-cel h2 { font-size: 52px; } .pc-cel-nums { margin-top: 14px; } .pc-cel-rare { margin-top: 12px; } .pc-cel-b { margin-top: 18px; } }
+.pc-missed.full b { color: #e5c14a; }
 .pc-updd { max-width: 560px; }
 .pc-updd a { color: var(--kt66c0f4, #66c0f4); }
 .pc-notes { max-height: min(52vh, 420px); overflow: auto; margin: 8px 0 4px; padding: 12px 14px; background: rgba(0, 0, 0, calc(0.22 * var(--shade, 1)));

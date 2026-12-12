@@ -97,11 +97,6 @@ def page_route(page: str) -> str:
     return "#/" + page if re.fullmatch(r"[a-z0-9/_-]{1,60}", page or "") else ""
 
 
-def wants_refresh(b: backend.Backend) -> bool:
-    settings = b.settings
-    return bool(settings.get("auto_refresh") and settings.get("key") and settings.get("user"))
-
-
 # Popup overlay window.
 class Overlay:
     """A window that shows popups, then hides itself."""
@@ -313,6 +308,7 @@ def low_res_loop(b: backend.Backend, on_check=None):
     def run():
         while True:
             try:
+                b.auto_tick()
                 reason = b.low_res_tick()
                 if on_check:
                     on_check(reason)
@@ -456,8 +452,11 @@ class MainWindow:
             on_play=b.launch,
         ).start()
         alert_loop = alerts.Alerts(b, self.tray.notify).start()
+        b.ui_hooks["visible"] = self.visible
         b.ui_hooks.update(show=self.show, hide=self.hide, quit=self.quit, alerts=alert_loop)
         backup.AutoBackup(b, self.tray.notify).start()
+        if b.updater:
+            b.updater.on_offer = self.update_offer
         self.companion = companion_win.Companion(self.webview, self.api, b, UI)
         self.companion.on_window_key = self.toggle_window
         self.companion.start_hotkey()
@@ -473,11 +472,16 @@ class MainWindow:
         b.ui_hooks["discord"] = discord_rpc.Discord(b).start()  # Discord status while you play.
         self.window.events.closing += self.on_closing
         self.window.events.closed += lambda: self.quitting or self.quit()
-        low_res_loop(b, self.low_res_memory)
+
+        def check(reason):
+            self.low_res_memory(reason)
+            self.tell_perfect()
+
+        low_res_loop(b, check)
         self.window.events.restored += self.wake
         self.window.events.maximized += self.wake
         self.window.events.minimized += lambda: self.low_res_memory(b.low_res())
-        if wants_refresh(b):
+        if b.wants_refresh():
             b.defer("refresh", b.start_refresh)
 
     def low_res_memory(self, reason: str):
@@ -543,6 +547,34 @@ class MainWindow:
         if what != "state":
             winframe.command(hwnd, what)
         return winframe.is_max(hwnd)
+
+    def visible(self) -> bool:
+        """Open and not minimised."""
+        if not win32:
+            return True
+        hwnd = self.hwnd()
+        return bool(hwnd and win32.user32.IsWindowVisible(hwnd) and not win32.user32.IsIconic(hwnd))
+
+    def tell_perfect(self):
+        """Finished a game while the window is hidden? One notification, then it waits."""
+        import celebrate
+
+        state = self.b.user.get("perfect") or {}
+        told = state.get("told") or []
+        new = [] if self.visible() else [a for a in celebrate.waiting(self.b) if a not in told]
+        if not new:
+            return
+        name = self.b._games_by_id[new[-1]]["name"]
+        self.tray.notify(f"You got 100% in {name}!"[:63], "Click to celebrate!", "")
+        state["told"] = (told + new)[-50:]
+        self.b.save_user()
+
+    def update_offer(self, version: str) -> bool:
+        """Only while the window is hidden: otherwise the top bar shows it."""
+        if self.visible():
+            return False
+        text = "Click to see what's new and update."
+        return self.tray.notify(f"Popped {version} is available", text, "#/settings/updates")
 
     def show(self, route: str = ""):
         try:
@@ -845,7 +877,7 @@ def run_browser(b: backend.Backend, port: int = 0, open_tab: bool = True):
     b.auto_after_play = True
     url = f"http://127.0.0.1:{server.server_address[1]}/ui/index.html"
     print(f"Popped is running at {url}  (Ctrl+C to stop)")
-    if wants_refresh(b):
+    if b.wants_refresh():
         b.defer("refresh", b.start_refresh)
     if open_tab:
         webbrowser.open(url)
