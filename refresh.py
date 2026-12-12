@@ -519,6 +519,7 @@ class RefreshPart(backend.BackendPart):
             finally:
                 pool.shutdown(wait=False, cancel_futures=True)
             games = keep + results
+            self.find_missed(games, steamid)
 
             # Save the library now, so it shows while store details and art load.
             # The UI reloads when progress["lib_at"] changes.
@@ -574,6 +575,7 @@ class RefreshPart(backend.BackendPart):
                 forecast.record(self)  # Daily playtime snapshot for the forecast.
             except Exception:  # noqa: BLE001
                 pass
+            self.repair_sessions()
 
             if self.settings["friends"]["enabled"] and not self.friends.get("refreshed_at"):
                 self._p("Loading friends")
@@ -588,6 +590,33 @@ class RefreshPart(backend.BackendPart):
                     self.after_refresh()
                 except Exception:  # noqa: BLE001
                     pass
+
+    def find_missed(self, games: list[dict], steamid: str):
+        """Unlocks from while Popped was closed. Only checked on the first refresh."""
+        if self.missed_checked:
+            return
+        self.missed_checked = True
+        last = self.lib.get("refreshed_at")
+        if not last or (self.lib.get("player") or {}).get("steamid") != steamid:
+            return  # A new library: everything would count as new.
+        # Unlocks that got a popup are marked as achieved in the old library already.
+        had = {
+            (g["appid"], a["api"])
+            for g in self.lib.get("games", [])
+            for a in g.get("achievements", [])
+            if a["achieved"]
+        }
+        quiet = set(self.user.get("no_popups", []))
+        found = [
+            {"appid": g["appid"], "game": g["name"], "t": a["t"]}
+            | {k: a[k] for k in ("api", "name", "icon")}
+            for g in games
+            if g["appid"] not in quiet
+            for a in g.get("achievements", [])
+            # A day of room, because Steam's Web API can be behind.
+            if a["achieved"] and a["t"] > last - 86400 and (g["appid"], a["api"]) not in had
+        ]
+        self.missed = sorted(found, key=lambda a: -a["t"])
 
     def _fetch_game(self, key, steamid, basic, old) -> dict:
         data = backend.steam_get(
@@ -891,6 +920,15 @@ class RefreshApi:
 
     def refresh(self, full=False):
         return self._b.start_refresh(bool(full))
+
+    def missed_unlocks(self):
+        """What you unlocked while Popped was closed, newest first."""
+        b = self._b
+        return b.missed if b.settings["notify"].get("missed", True) else []
+
+    def missed_seen(self):
+        self._b.missed = []
+        return True
 
     def refresh_wishlist(self):
         return self._b.start_wishlist_refresh()

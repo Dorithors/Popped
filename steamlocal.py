@@ -4,6 +4,7 @@ Nothing here writes to Steam's files.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -55,6 +56,34 @@ def steam_root() -> Path | None:
         return notifier.steam_path()
     except Exception:  # noqa: BLE001
         return None
+
+
+def accounts() -> list[dict]:
+    """Steam accounts that signed in on this PC, the last one first."""
+    root = steam_root()
+    if not root:
+        return []
+    try:
+        text = (root / "config" / "loginusers.vdf").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    found = []
+    for steamid, user in (parse_vdf(text).get("users") or {}).items():
+        if not re.fullmatch(r"7656119\d{10}", steamid) or not isinstance(user, dict):
+            continue
+        user = {key.lower(): value for key, value in user.items()}
+        when = str(user.get("timestamp", ""))
+        order = (user.get("mostrecent") == "1", int(when) if when.isdigit() else 0)
+        name = user.get("personaname") or steamid  # Never the account name: that's for signing in.
+        try:
+            png = (root / "config" / "avatarcache" / f"{steamid}.png").read_bytes()
+        except OSError:
+            png = b""
+        avatar = ""
+        if png and len(png) < 1_000_000:
+            avatar = "data:image/png;base64," + base64.b64encode(png).decode()
+        found.append((order, {"steamid": steamid, "name": name, "avatar": avatar}))
+    return [account for _, account in sorted(found, key=lambda f: f[0], reverse=True)]
 
 
 def libraries() -> list[Path]:

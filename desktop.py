@@ -14,6 +14,7 @@ import webbrowser
 from pathlib import Path
 
 import backend
+import steamlocal
 
 
 def _clipboard_png(data: bytes) -> bool:
@@ -297,6 +298,10 @@ class DesktopApi:
         return {"ok": True}
 
     # ---------------- accounts ----------------
+    def steam_accounts(self):
+        """Steam accounts on this PC, for the connect page."""
+        return steamlocal.accounts()
+
     def accounts(self):
         """Every Steam account in Popped: the main one and extras."""
 

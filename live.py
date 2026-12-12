@@ -275,7 +275,7 @@ class LiveApi:
         """What the companion shows: the game, progress, session and goal."""
         b = self._b
         n = getattr(b, "notifier", None)
-        running = int(getattr(n, "sess_app", 0) or getattr(n, "current", 0) or 0)
+        running = int(getattr(n, "current", 0) or 0)
         aid = int(
             appid
             or running

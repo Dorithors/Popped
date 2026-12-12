@@ -26,7 +26,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.3"  # Shown by the installer.
+VERSION = "0.3.1"  # Shown by the installer.
 # Installed copies keep data in %APPDATA%\Popped, so updating or uninstalling never touches it.
 # A copy run from its own folder keeps data\ next to it.
 INSTALLED = (HERE / "installed.txt").exists()
@@ -488,6 +488,8 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
         self.session = None
         self.window: Any = None
         self.art_port = 0  # Art server port, 0 = not running.
+        self.missed: list[dict] = []  # Unlocks from while Popped was closed.
+        self.missed_checked = False  # Only the first refresh looks for them.
         self.after_refresh: Any = None  # Called when a refresh ends.
         self.auto_after_play = False  # Main app only: refresh when a game closes.
         self.ui_hooks: dict = {}  # "hide", "quit" and "alerts" from popped.py.
@@ -496,6 +498,7 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
         self._deferred: dict = {}  # Background work waiting for low-resource mode to end.
         self._games_by_id = {}
         self._index()
+        self.repair_sessions()
         if self.settings.get("_flags_v", 1) < 2 and self.lib.get(
             "games"
         ):  # New "seasonal" flag: read old descriptions again once.
@@ -510,6 +513,14 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
                 self.settings["diff"] = dict(DEFAULT_SETTINGS["diff"])
             self.settings["_diff_v"] = 2
             self.save_settings()
+
+    def repair_sessions(self):
+        import sessions
+
+        try:
+            sessions.repair(self.lib)
+        except Exception as e:  # noqa: BLE001  An odd entry: the log stays as it is.
+            log_error("sessions.repair", repr(e))
 
     # ---------------- persistence ----------------
     def _index(self):

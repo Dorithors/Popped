@@ -55,6 +55,7 @@ const TITLE_MENUS = () => ({
     { label: "Keyboard shortcuts", hint: P.keyText("shortcuts"), on: () => P.showShortcuts() },
     { label: "Test an achievement popup", on: () => P.go("settings/popups") },
     { sep: true },
+    { label: "What's new…", on: () => P.IS_WEB ? P.actions.openUrl("https://github.com/Dorithors/Popped/releases") : P.showWhatsNew() },
     { label: "Check for updates…", on: () => P.checkForUpdates() },
     { label: "Update settings", on: () => P.go("settings/updates") },
     { sep: true },

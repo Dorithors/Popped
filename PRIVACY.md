@@ -12,6 +12,8 @@ Everything is kept on your PC, in the country where you use it, in `%APPDATA%\Po
 - **Caches:** game art and similar files. They fill up again by themselves.
 - **Logs:** a play-session log built from which game Steam is running, and `error.log` when something goes wrong.
 
+On the connect page, Popped reads which Steam accounts are on this PC (name, SteamID and picture) so you can pick yours. Only the one you pick is saved.
+
 Uninstalling asks whether to delete this folder too. Restore points (Settings › Updates) are copies of the same data, kept in the same folder. Backups (Settings › Backup & export) hold the same data without your API keys. They are only saved where you choose, so if you pick a folder that syncs, like OneDrive, that service gets a copy too. The same goes for exports (CSV and JSON), which also never include your API keys.
 
 ## What Popped sends, and where

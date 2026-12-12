@@ -66,6 +66,34 @@ def stop(appid: int) -> None:
         backend.save_json(SESSIONS_FILE, log)
 
 
+def repair(lib: dict) -> int:
+    """Moves sessions saved under a helper (EALink) to the game you played."""
+    from notifier import HELPERS, TOOLS
+
+    skip = HELPERS | TOOLS
+    owned = [g for g in lib.get("owned") or [] if g["appid"] not in skip]
+    games = [g for g in lib.get("games") or [] if g["appid"] not in skip]
+    moved = 0
+    with lock:
+        log = load()
+        for session in log:
+            start, end = session["start"], session.get("end")
+            if session["appid"] not in HELPERS or not end:
+                continue
+            # The game with unlocks during the session, or the one that closed with it.
+            found = {
+                g["appid"]
+                for g in games
+                if any(start <= (a.get("t") or 0) <= end for a in g.get("achievements", []))
+            } or {g["appid"] for g in owned if abs((g.get("last_played") or 0) - end) <= 60}
+            if len(found) == 1:
+                session["appid"] = found.pop()
+                moved += 1
+        if moved:
+            backend.save_json(SESSIONS_FILE, log)
+    return moved
+
+
 def finished() -> list[dict]:
     """Every session long enough to keep. One that runs now ends now."""
     now = time.time()

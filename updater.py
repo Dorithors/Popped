@@ -139,9 +139,15 @@ class Updater:
     def arrived(self):
         """First start after an update: show its notes and remove the installer."""
         state = self.state
+        # The version that ran last. Before 0.3.1 that wasn't saved, but the last check comes close.
+        last = state.get("last_version") or state.get("from")
+        last = last or (state.get("latest") or {}).get("version")
+        if last and version_key(last) < version_key(backend.VERSION):
+            state["show_notes"] = backend.VERSION  # Also after running the installer yourself.
+            state["notes_since"] = last
+        state["last_version"] = backend.VERSION
         installing = state.get("installing")
         if installing and version_key(backend.VERSION) >= version_key(installing):
-            state["show_notes"] = backend.VERSION
             state.pop("installing", None)
             came_from = state.pop("from", None)
             if came_from and version_key(came_from) < version_key(backend.VERSION):
@@ -261,6 +267,57 @@ class Updater:
         if not releases:
             raise RuntimeError("No releases are published yet.")
         return max(releases, key=lambda release: version_key(tag_version(release)))
+
+    def changes(self, new: bool = False) -> dict:
+        """Release notes, newest first: everything since your last version,
+        or with `new` everything the available update brings.
+        """
+        latest = self.latest() or {}
+        if new:
+            since, upto = backend.VERSION, latest.get("version") or backend.VERSION
+        else:
+            since, upto = self.state.get("notes_since"), backend.VERSION
+            if since and version_key(since) >= version_key(upto):
+                since = None  # You went back a version.
+        releases, error = self.state.get("releases") or [], None
+        if not any(version_key(r["version"]) == version_key(upto) for r in releases):
+            try:
+                releases = [
+                    {
+                        "version": tag_version(r),
+                        "notes": r.get("body") or "",
+                        "url": r.get("html_url") or RELEASES,
+                        "published": r.get("published_at"),
+                    }
+                    for r in github_json(RELEASES_API)
+                    if isinstance(r, dict) and not r.get("draft") and find_installer(r)
+                ]
+                self.state["releases"] = releases
+                self.save()
+            except Exception as e:  # noqa: BLE001
+                error = error_text(e, NO_GITHUB)
+                releases = releases + ([latest] if latest.get("version") == upto else [])
+
+        def wanted(version: str) -> bool:
+            key = version_key(version)
+            if not since:
+                return key == version_key(upto)
+            return version_key(since) < key <= version_key(upto)
+
+        stable = {version_key(r["version"])[:4] for r in releases if not is_pre(r["version"])}
+        items = [
+            {k: r.get(k) for k in ("version", "notes", "url", "published")}
+            for r in releases
+            if wanted(r["version"])
+            # A beta's notes are also in its final version. Betas only show to beta users.
+            and not (
+                is_pre(r["version"])
+                and (version_key(r["version"])[:4] in stable or self.channel() != "beta")
+                and version_key(r["version"]) != version_key(upto)
+            )
+        ]
+        items.sort(key=lambda r: version_key(r["version"]), reverse=True)
+        return {"since": since, "upto": upto, "items": items, "error": error, "releases": RELEASES}
 
     # Downloading.
     def download(self) -> dict:
@@ -614,6 +671,20 @@ class UpdatesApi:
     def update_skip(self, version):
         u = self._upd()
         return u.skip(version) if u else self.update_status()
+
+    def update_changes(self, new=False):
+        u = self._upd()
+        return (
+            u.changes(bool(new))
+            if u
+            else {
+                "since": None,
+                "upto": backend.VERSION,
+                "items": [],
+                "error": None,
+                "releases": RELEASES,
+            }
+        )
 
     def update_notes_seen(self):
         u = self._upd()

@@ -1,7 +1,7 @@
 r"""Achievement notifier: finds unlocks while you play and shows a popup.
 
-  1. Every 0.5 s, read RunningAppID in the registry to see which game is running.
-  2. Watch the game's stats file in Steam\appcache\stats. Steam writes it the moment you unlock something.
+  1. Every 0.5 s, read in the registry which games are running.
+  2. Watch each game's stats file in Steam\appcache\stats. Steam writes it the moment you unlock something.
   3. When it changes, show a popup for anything new. The Steam Web API is the backup.
 Popups show over borderless and windowed games, not exclusive fullscreen.
 """
@@ -18,9 +18,14 @@ import sessions
 import steamlocal
 
 STEAM64_BASE = 76561197960265728
+STEAM_APPS = r"Software\Valve\Steam\Apps"
+HELPERS = {1182480}  # EALink, runs next to every EA game.
+TOOLS = {250820, 431960, 1325860}  # SteamVR, Wallpaper Engine, VTube Studio: a game goes first.
+SCAN_SECONDS = 3  # Looking through every app takes about 8 ms, so not on every check.
 
 DEFAULT_NOTIFY = {
     "enabled": True,
+    "missed": True,  # Show what you unlocked while Popped was closed.
     "style": "ps5",  # ps3, ps4, ps5, x360, xone, xseries or steam.
     "position": "default",  # default, top-left, top-center, top-right, bottom-left, bottom-center or bottom-right.
     "scale": 1.0,
@@ -86,12 +91,70 @@ def read_registry(name: str):
         return None
 
 
-def running_appid() -> int:
-    value = read_registry("RunningAppID")
+def steam_app(appid: int) -> dict:
+    """Steam's own notes on an app: installed, running, and when they last changed."""
     try:
-        return int(value or 0)
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, rf"{STEAM_APPS}\{appid}") as key:
+            out = {"changed": winreg.QueryInfoKey(key)[2]}
+            for name in ("Installed", "Running"):
+                try:
+                    out[name] = winreg.QueryValueEx(key, name)[0]
+                except OSError:
+                    out[name] = 0
+            return out
+    except (ImportError, OSError):
+        return {}
+
+
+def steam_app_ids() -> list[int]:
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, STEAM_APPS) as key:
+            names = [winreg.EnumKey(key, i) for i in range(winreg.QueryInfoKey(key)[0])]
+        return [int(name) for name in names if name.isdigit()]
+    except (ImportError, OSError):
+        return []
+
+
+def scan_running() -> list[int]:
+    """Apps Steam marks as running, the last one started first."""
+    running = []
+    for appid in steam_app_ids():
+        app = steam_app(appid)
+        if app.get("Installed") and app.get("Running"):
+            running.append((app["changed"], appid))
+    return [appid for _, appid in sorted(running, reverse=True)]
+
+
+last_scan: tuple[int, float, list[int]] = (0, 0.0, [])  # (RunningAppID, when, apps)
+
+
+def running_apps() -> list[int]:
+    """Every running game, the main one first.
+
+    Steam names only one app in RunningAppID, and that can be a helper or a tool.
+    """
+    global last_scan
+    try:
+        named = int(read_registry("RunningAppID") or 0)
     except (TypeError, ValueError):
-        return 0
+        named = 0
+    if not named:
+        return []  # Marks left behind by a crash don't count.
+    scan = last_scan
+    if scan[0] != named or time.monotonic() - scan[1] >= SCAN_SECONDS:
+        scan = last_scan = (named, time.monotonic(), scan_running())
+    apps = [named] + [appid for appid in scan[2] if appid != named]
+    # sorted() keeps the order, so this only moves the tools to the back.
+    return sorted((a for a in apps if a not in HELPERS), key=lambda a: a in TOOLS)
+
+
+def running_appid() -> int:
+    """The main running game, or 0."""
+    return next(iter(running_apps()), 0)
 
 
 def steam_path() -> Path | None:
@@ -104,19 +167,33 @@ def steam_path() -> Path | None:
     return None
 
 
+class Watch:
+    """One running game: what was unlocked already, and its stats file."""
+
+    def __init__(self, appid: int, stats_file: Path | None):
+        self.appid = appid
+        self.stats_file = stats_file
+        self.mtime = self.stats_mtime()
+        self.last_poll = time.time()
+        self.baseline: set[str] | None = None  # None: no answer yet.
+        self.api_answer: dict[str, dict] = {}  # The last GetPlayerAchievements, by apiname.
+
+    def stats_mtime(self) -> float:
+        try:
+            return self.stats_file.stat().st_mtime if self.stats_file else 0.0
+        except OSError:
+            return 0.0
+
+
 class Notifier:
     def __init__(self, app, show_callback):
         self.app = app
         self.show = show_callback  # show(payload) shows the popup.
-        self.current = 0
-        self.baseline: set[str] | None = set()
-        self.stats_file: Path | None = None
-        self.mtime = 0.0
-        self.last_poll = 0.0
+        self.current = 0  # The main running game.
+        self.watches: dict[int, Watch] = {}  # Every running game.
         self.history: list[dict] = []
         self.status = "idle"
         self.stopped = False
-        self.api_answer: dict[str, dict] = {}  # The last GetPlayerAchievements, by apiname.
         self.session_app = 0
         self.session_beat = 0.0
 
@@ -134,18 +211,18 @@ class Notifier:
     def steamid(self):
         return (self.app.lib.get("player") or {}).get("steamid")
 
-    def api_unlocked(self, appid: int) -> set[str] | None:
+    def api_unlocked(self, watch: Watch) -> set[str] | None:
         key = self.app.settings.get("key")
         if not key or not self.steamid:
             return None
         answer = backend.steam_get(
             "ISteamUserStats/GetPlayerAchievements/v1/",
-            {"key": key, "steamid": self.steamid, "appid": appid, "l": "english"},
+            {"key": key, "steamid": self.steamid, "appid": watch.appid, "l": "english"},
         )
         achievements = ((answer or {}).get("playerstats") or {}).get("achievements")
         if achievements is None:
             return None
-        self.api_answer = {a["apiname"]: a for a in achievements}
+        watch.api_answer = {a["apiname"]: a for a in achievements}
         return {a["apiname"] for a in achievements if a.get("achieved")}
 
     def local_unlocked(self, appid: int) -> dict[str, int] | None:
@@ -198,46 +275,56 @@ class Notifier:
                 pass
 
     def tick(self):
-        appid = running_appid()
-        self.track_session(appid)
+        apps = running_apps()
+        self.current = apps[0] if apps else 0
+        self.track_session(self.current)
         if not self.settings.get("enabled"):
+            self.watches.clear()
             self.status = "off"
             return
-        if appid != self.current:
-            self.current = appid
-            self.baseline, self.stats_file, self.mtime = None, None, 0.0
-            if appid:
-                local = self.local_unlocked(appid)
-                api = self.api_unlocked(appid)
-                # None means no answer yet. The first answer becomes the baseline.
-                answers = [found for found in (local, api) if found is not None]
-                self.baseline = set().union(*answers) if answers else None
-                self.stats_file = self.stats_path(appid)
-                self.mtime = self.stats_mtime()
-                self.last_poll = time.time()
-                game = self.app._games_by_id.get(appid)
-                self.status = f"watching {game['name'] if game else appid}"
+        for appid in [a for a in self.watches if a not in apps]:
+            del self.watches[appid]
+        for appid in apps:
+            watch = self.watches.get(appid)
+            if watch:
+                self.check(watch)
             else:
-                self.status = "waiting for a game"
-            return
-        if not appid:
+                self.watches[appid] = self.start_watch(appid)
+        if apps:
+            self.status = "watching " + ", ".join(self.game_name(a) for a in apps)
+        else:
             self.status = (
                 "waiting for a game" if sys.platform == "win32" else "only works on Windows"
             )
-            return
-        changed = self.stats_mtime() != self.mtime
-        due = time.time() - self.last_poll >= float(self.settings.get("poll_seconds", 20))
+
+    def game_name(self, appid: int) -> str:
+        return (self.app._games_by_id.get(appid) or {}).get("name") or str(appid)
+
+    def start_watch(self, appid: int) -> Watch:
+        watch = Watch(appid, self.stats_path(appid))
+        # None means no answer yet. The first answer becomes the baseline.
+        answers = [self.local_unlocked(appid), self.api_unlocked(watch)]
+        found = [answer for answer in answers if answer is not None]
+        watch.baseline = set().union(*found) if found else None
+        return watch
+
+    def check(self, watch: Watch):
+        """Shows popups for anything unlocked since the last check."""
+        appid = watch.appid
+        mtime = watch.stats_mtime()
+        changed = mtime != watch.mtime
+        due = time.time() - watch.last_poll >= float(self.settings.get("poll_seconds", 20))
         if not (changed or due):
             return
-        self.mtime = self.stats_mtime()
-        self.last_poll = time.time()
-        if changed and self.baseline is not None:
+        watch.mtime = mtime
+        watch.last_poll = time.time()
+        if changed and watch.baseline is not None:
             # Steam's stats file knows right away, the Web API can be minutes behind.
             local = self.local_unlocked(appid)
-            new = set(local or {}) - self.baseline
+            new = set(local or {}) - watch.baseline
             if new:
-                self.baseline |= new
-                self.announce(appid, new, times=local)
+                watch.baseline |= new
+                self.announce(watch, new, times=local)
                 return
             if local is not None:
                 changed = False  # A stat changed, not an achievement.
@@ -246,33 +333,28 @@ class Notifier:
         # The Web API as a backup.
         for wait in (0, 2, 4, 8) if changed else (0,):
             time.sleep(wait)
-            got = self.api_unlocked(appid)
+            got = self.api_unlocked(watch)
             if got is None:
                 continue
-            if self.baseline is None:  # First answer for this game: nothing new.
-                self.baseline = got
+            if watch.baseline is None:  # First answer for this game: nothing new.
+                watch.baseline = got
                 break
-            new = got - self.baseline
+            new = got - watch.baseline
             if new:
-                self.baseline |= got
-                self.announce(appid, new)
+                watch.baseline |= got
+                self.announce(watch, new)
                 break
 
-    def stats_mtime(self) -> float:
-        try:
-            return self.stats_file.stat().st_mtime if self.stats_file else 0.0
-        except OSError:
-            return 0.0
-
-    def announce(self, appid: int, new_apis: set[str], times: dict | None = None):
+    def announce(self, watch: Watch, new_apis: set[str], times: dict | None = None):
+        appid = watch.appid
         game = self.app._games_by_id.get(appid) or {}
         known = {a["api"]: a for a in game.get("achievements", [])}
-        answer = dict(self.api_answer)
+        answer = dict(watch.api_answer)
         total = len(answer) or game.get("total_ach", 0)  # Counted before local times are added.
         for api, unlocked_at in (times or {}).items():  # Unlock times from the stats file.
             if api in new_apis:
                 answer[api] = {**answer.get(api, {}), "unlocktime": unlocked_at}
-        unlocked_now = len(self.baseline or ())
+        unlocked_now = len(watch.baseline or ())
         new = sorted(new_apis, key=lambda api: answer.get(api, {}).get("unlocktime", 0))
 
         def unlock_time(api):

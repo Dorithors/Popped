@@ -434,6 +434,10 @@ def install():
 
     steamlocal.ach_progress = fake_progress
     steamlocal.installed = fake_installed
+    steamlocal.accounts = lambda: [
+        {"steamid": "76561197960287930", "name": "DemoHunter", "avatar": ""},
+        {"steamid": "76561197960287931", "name": "Second account", "avatar": ""},
+    ]
     steamlocal.libraries = lambda: ["C:/Demo Steam"]
     backend.steam_get = fake_steam_get
     backend.time = FastTime()

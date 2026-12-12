@@ -93,13 +93,13 @@ Popped needs **Windows 10 or 11** (64-bit). Everything else is included, except 
 
 1. Download **`Popped-Setup-<version>.exe`** from the [latest release](https://github.com/Dorithors/Popped/releases/latest) and run it. No admin rights needed.
    Setup isn't code signed yet, so Windows may say **"Windows protected your PC"**. Click **More info › Run anyway**. Every release is built from this repository, and its SHA-256 checksum is on the release page.
-2. Pick a look, choose how you want to update, then enter your Steam profile link and your [Steam Web API key](https://steamcommunity.com/dev/apikey).
+2. Pick a look, choose how you want to update, check that Popped found the right Steam account (or fill in your profile link), then paste your [Steam Web API key](https://steamcommunity.com/dev/apikey).
 3. On Steam, set **Profile › Edit Profile › Privacy Settings › Game details** to **Public**.
 4. When your games are in, a short tour shows you around. You can take it again in **Settings › Look & window** or **Help › Take the tour**.
 
 Popped installs in `%LOCALAPPDATA%\Programs\Popped` and keeps your data in `%APPDATA%\Popped`, so updating never touches it. The uninstaller asks before deleting it.
 
-**Updates:** Popped checks for updates when it starts and once a day. Choose **Automatic** (installs when you quit) or **Ask me first** (shows what's new first). You can change this in **Settings › Updates**. Want new features early? Set **Release channel** to **Beta**. Beta versions can have bugs, but Popped saves a restore point before every update.
+**Updates:** Popped checks for updates when it starts and once a day. Choose **Automatic** (installs when you quit) or **Ask me first** (shows what's new first). Skipped a few versions? You see the changes of all of them, also later in **Help › What's new**. You can change this in **Settings › Updates**. Want new features early? Set **Release channel** to **Beta**. Beta versions can have bugs, but Popped saves a restore point before every update.
 
 **New PC?** Save a backup in **Settings › Backup & export** and double-click the `.popped` file on your other PC, or choose **Restore a backup** on the connect page. Your settings, notes, plans, sounds, library and accounts all come along. Only your API keys don't, so you add those again. You can also let Popped back up every week to a folder you pick.
 
@@ -129,6 +129,7 @@ Game art is saved in the `art` folder, so covers show instantly, even offline. T
 - **Xbox and Steam styles:** a normal popup, a rare one (under 10% of players), and "Game completed".
 - Popups appear over games running in **borderless or windowed** mode, not exclusive fullscreen.
 - To get popups without opening Popped, turn on **Start with Windows** in Settings › Look & window. Popped then starts hidden in the tray.
+- Unlocked something while Popped was closed? A small message shows what you got the next time it opens.
 
 **How unlocks are found:** Popped sees which game Steam is running and watches the file Steam writes the moment you unlock something, so the popup shows right away. The Steam Web API is the backup.
 

@@ -707,10 +707,12 @@ P.showUpdate = st => {
   const ov = overlay(`<div class="pc-ask pc-updd"><h3>${esc(lt.name || `Popped ${lt.version}`)}</h3>
     <p class="pc-ask-dim">You have ${esc(st.current)}.${when ? ` Released ${esc(when)}.` : ""} <a href="${esc(lt.url || st.releases)}">Release page</a></p>
     ${lt.prerelease ? `<p class="pc-ask-dim">This is a beta version, so it can have bugs. If you find one, use Help › Report a problem.</p>` : ""}
-    <div class="pc-notes">${P.md(lt.notes) || "<p>There are no release notes for this version.</p>"}</div>
+    <div class="pc-notes" tabindex="0">${P.md(lt.notes) || "<p>There are no release notes for this version.</p>"}</div>
     <p class="pc-ask-dim pc-upd-msg">${st.installed ? "Popped will close, install the update and open again. Your data stays the same." : "You're running Popped from source. Get the update from the release page."}</p>
     <div class="pc-ask-b">${st.mode === "ask" ? `<button class="pc-upd-skip">Skip this version</button>` : ""}<button class="pc-upd-later">Later</button>
       ${st.installed ? `<button class="pc-ask-t pc-upd-go">Update now</button>` : ""}</div></div>`, "pc-ask-ov");
+  // Skipped a few versions? Then show what they brought too.
+  api.update_changes(true).then(r => { if (ov.isConnected && r.items.length > 1) ov.querySelector(".pc-notes").innerHTML = changesHtml(r); }).catch(() => { });
   const msg = ov.querySelector(".pc-upd-msg");
   ov.querySelector(".pc-upd-later").onclick = () => { localStorage.setItem(UPD_LATER, JSON.stringify({ v: lt.version, at: Date.now() })); closeOverlay(); updButton(null); };
   const skip = ov.querySelector(".pc-upd-skip");
@@ -728,15 +730,27 @@ P.showUpdate = st => {
     if (!r.ok) { clearInterval(tick); msg.textContent = r.message; ov.querySelectorAll(".pc-ask-b button").forEach(x => x.disabled = false); }
   };
 };
-P.showWhatsNew = st => {
-  const lt = st.latest && st.latest.version === st.current ? st.latest : null;
-  const ov = overlay(`<div class="pc-ask pc-updd"><h3>What's new in Popped ${esc(st.current)}</h3>
-    <div class="pc-notes">${lt ? P.md(lt.notes) || "<p>There are no release notes for this version.</p>" : `<p>Popped was updated to ${esc(st.current)}.</p>`}</div>
-    <div class="pc-ask-b">${lt ? `<button class="pc-upd-page">Release page</button>` : ""}<button class="pc-ask-t pc-upd-ok">OK</button></div></div>`, "pc-ask-ov");
-  ov.querySelector(".pc-upd-ok").onclick = () => closeOverlay();
-  const pg = ov.querySelector(".pc-upd-page");
-  if (pg) pg.onclick = () => P.actions.openUrl(lt.url);
+/* Every changelog after `since`, newest first. One version needs no version heading. */
+function changesHtml(r) {
+  const none = "<p>There are no release notes for this version.</p>";
+  const md = x => P.md(String(x.notes || "").replace(/\r/g, "").replace(/^#+ Note\s*\n[^#]*/m, "")) || none;   // The note is about running setup.
+  if (r.items.length === 1) return md(r.items[0]);
+  return r.items.map(x => `<section><h3>Popped ${esc(x.version)}<small>${x.published ? esc(new Date(x.published).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })) : ""}</small></h3>${md(x)}</section>`).join("");
+}
+/* Once after an update, and Help › What's new. */
+P.showWhatsNew = async () => {
   api.update_notes_seen();
+  const ov = overlay(`<div class="pc-ask pc-updd"><h3>What's new in Popped ${esc(S.version || "")}</h3>
+    <p class="pc-ask-dim pc-notes-s" hidden></p>
+    <div class="pc-notes" tabindex="0"><p>Loading…</p></div>
+    <div class="pc-ask-b"><button class="pc-upd-page">Release page</button><button class="pc-ask-t pc-upd-ok">OK</button></div></div>`, "pc-ask-ov");
+  ov.querySelector(".pc-upd-ok").onclick = () => closeOverlay();
+  ov.querySelector(".pc-upd-page").onclick = () => P.actions.openUrl("https://github.com/Dorithors/Popped/releases");
+  const r = await api.update_changes().catch(() => null);
+  if (!ov.isConnected) return;
+  const sub = ov.querySelector(".pc-notes-s");
+  if (r?.since && r.items.length) { sub.hidden = false; sub.textContent = `Everything since Popped ${r.since}, the version you had before.`; }
+  ov.querySelector(".pc-notes").innerHTML = r?.items.length ? changesHtml(r) : `<p>${esc(r?.error || "There are no release notes for this version.")}</p>`;
 };
 /* Help › About Popped. */
 P.showAbout = () => {
@@ -924,7 +938,7 @@ async function updWatch() {
     const st = await api.update_status().catch(() => null);
     if (st) dataNewer(st);
     if (!st?.enabled) return;
-    if (st.show_notes) P.showWhatsNew(st);
+    if (st.show_notes && !document.querySelector(".pc-overlay")) P.showWhatsNew();
     updButton(st);
   };
   await look();
@@ -932,6 +946,26 @@ async function updWatch() {
   setTimeout(look, 45 * 1000);         // After the check at startup.
 }
 P.updWatch = updWatch;
+/* Achievements you unlocked while Popped was closed: one small message until you close it. */
+P.checkMissed = async () => {
+  if (P.IS_WEB || document.querySelector(".pc-missed")) return;
+  const list = await api.missed_unlocks().catch(() => []);
+  if (!list?.length || document.querySelector(".pc-missed")) return;
+  const games = [...new Map(list.map(a => [a.appid, a.game])).values()], one = games.length === 1;
+  const names = one ? list.map(a => a.name) : games;
+  const more = names.length > 3 ? ` and ${names.length - 3} more` : "";
+  const el = document.createElement("div"); el.className = "pc-missed";
+  el.innerHTML = `<a href="${one ? `#/game/${list[0].appid}` : "#/me/history"}">${list[0].icon ? `<img src="${esc(P.cached(list[0].icon))}" alt="">` : ""}
+    <span><b>${list.length} new achievement${list.length === 1 ? "" : "s"} since last time</b><small>${one ? `${esc(games[0])}: ` : ""}${names.slice(0, 3).map(esc).join(", ")}${more}</small></span></a>
+    <button aria-label="Close" title="Close">×</button>`;
+  const done = () => { el.remove(); api.missed_seen(); };
+  el.querySelector("a").onclick = done; el.querySelector("button").onclick = done;
+  const img = el.querySelector("img"); if (img) img.onerror = () => img.remove();
+  document.body.appendChild(el);
+};
+let missedChecked = false;
+P.on("routed", () => { if (!missedChecked) { missedChecked = true; P.checkMissed(); } });
+P.on("refreshed", () => P.checkMissed());
 /* Once, after the first page is drawn (also after the first-run look picker). */
 let backupsChecked = false;
 P.on("routed", () => { if (!backupsChecked) { backupsChecked = true; P.checkBackups(); } });
@@ -1275,6 +1309,7 @@ P.settingsModel = () => {
     /* ---------------- While you play ---------------- */
     { id: "popups", group: "While you play", title: "Achievement popups", lead: "Turn off Steam's own popup (Steam › Settings › Notifications) so you don't get two. Popups only show over borderless and windowed games.", rows: [
       { type: "toggle", path: "notify.enabled", label: "Show popups", value: n.enabled },
+      { type: "toggle", path: "notify.missed", label: "Show missed achievements", sub: "When Popped opens: achievements you unlocked while it was closed", value: n.missed !== false },
       head("Style"),
       { type: "custom", id: "popupStyle", label: "Popup style", sub: "Your look picks one by default" },
       { type: "custom", id: "xboxColor", label: "Xbox accent colour", sub: "Xbox One circle and Xbox Series disc" },

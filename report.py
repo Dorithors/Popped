@@ -196,6 +196,8 @@ def popped_lines(b) -> list[str]:
         refresh += f", error: {progress['error']}"
     steam = f"Steam: {'found' if steamlocal.steam_root() else 'not found'}"
     steam += f", a game is running (app {running})" if running else ", no game running"
+    steam += f"; RunningAppID {notifier.read_registry('RunningAppID') or 0}"
+    steam += f", marked as running: {notifier.scan_running() or 'none'}"
     return [
         f"Version: {backend.VERSION}",
         f"Runs: {how_run(b)}",

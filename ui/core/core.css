@@ -161,12 +161,25 @@ body > *:not(#app) { app-region: no-drag; }
   background: linear-gradient(90deg, #47bfff, #1a6fc2); box-shadow: 0 6px 18px rgba(0,0,0,.45); }
 .pc-upd:hover { filter: brightness(1.1); }
 .pc-upd i { width: 8px; height: 8px; border-radius: 50%; background: var(--kbffffff, #fff); }
+.pc-missed { position: fixed; left: 18px; bottom: 56px; z-index: 7000; display: flex; max-width: 420px; background: #1b2028; color: #dfe3e6;
+  border-left: 3px solid #e5c14a; font: 13px "Segoe UI", system-ui, sans-serif; box-shadow: 0 6px 20px rgba(0,0,0,.4); animation: toastIn .18s ease-out; }
+.pc-missed a { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 10px 4px 10px 12px; color: inherit; text-decoration: none; }
+.pc-missed a:hover b { text-decoration: underline; }
+.pc-missed img { width: 38px; height: 38px; flex: none; }
+.pc-missed span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pc-missed b { color: #fff; font-weight: 600; }
+.pc-missed small { font-size: 12px; color: #a9b4bd; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.pc-missed button { flex: none; width: 34px; border: 0; background: none; color: #a9b4bd; font-size: 18px; cursor: pointer; }
+.pc-missed button:hover { color: #fff; }
 .pc-updd { max-width: 560px; }
 .pc-updd a { color: var(--kt66c0f4, #66c0f4); }
 .pc-notes { max-height: min(52vh, 420px); overflow: auto; margin: 8px 0 4px; padding: 12px 14px; background: rgba(0, 0, 0, calc(0.22 * var(--shade, 1)));
   color: var(--ktc6d4df, #c6d4df); font-size: 13.5px; line-height: 1.5; }
 .pc-notes h4 { margin: 10px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--ktffffff, #fff); }
 .pc-notes h4:first-child { margin-top: 0; }
+.pc-notes section + section { margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(var(--ink, 255, 255, 255), .12); }
+.pc-notes h3 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; font-size: 16px; font-weight: 600; color: var(--ktffffff, #fff); }
+.pc-notes h3 small { font-size: 12px; font-weight: 400; opacity: .65; }
 .pc-notes p { margin: 0 0 8px; }
 .pc-notes ul { margin: 0 0 8px; padding-left: 20px; }
 .pc-notes li { margin: 2px 0; }
