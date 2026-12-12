@@ -30,14 +30,14 @@
 **Continue hunting** picks your best next game and shows its three easiest achievements left. Below that are your recent games, your own shelves, a to-do list of pinned achievements, deadlines coming up, news and patch notes for your games, and new PC releases with achievements.
 
 ### Library
-Every game you own with achievements, or all of them, as a grid of covers. Hover a cover for its progress, time left and difficulty. Like in Steam, the list on the left can show one status, installed games only or your recent activity. Group the grid by status, recent activity, difficulty or your Steam collections, and filter by status, difficulty, time left, playtime, genre, controller support, Steam Deck status or collection. **What next?** asks a few questions and picks a game for you.
+Every game you own with achievements, or all of them, as a grid of covers. Hover a cover for its progress, time left and difficulty. Like in Steam, the list on the left can show one status, installed games only or your recent activity. Group the grid by status, recent activity, difficulty or your Steam collections, and filter by status, difficulty, time left, playtime, genre, controller support, Steam Deck status, collection or whether the 100% is still possible. Right-click a game to play it, open its folder or see its properties. **What next?** asks a few questions and picks a game for you.
 
-![The Library: a grid of game covers with a status-grouped game list on the left](docs/images/library.jpg)
+![The Library: a grid of game covers with a status-grouped game list on the left and one cover showing its progress, time left and difficulty](docs/images/library.jpg)
 
 ### Game pages
 A Steam-style page for each game:
 - **Play bar:** your progress, time to 100% and difficulty.
-- **Achievements:** easiest first, with progress bars like 44/50 and warnings for missable, online and grindy ones. Hidden achievements stay blurred until you reveal them.
+- **Achievements:** easiest first, with progress bars like 44/50 and warnings for missable, online and grindy ones. Achievements that can't be unlocked any more are marked and don't count for the difficulty. Hidden achievements stay blurred until you reveal them.
 - **Hunt plan:** put your achievements in your own order, or let Popped do it, then pick a few as your goal for this session.
 - **On the side:** the time to 100% (Steam Hunters' median, or your own, with a HowLongToBeat link), a 100% forecast, notes, friends who own the game, your screenshots and play sessions.
 - **Guides:** Steam guides and threads in a built-in reader, plus video guides. Add your own free YouTube API key to watch them inside Popped. Video guides use YouTube API Services: by using them you agree to the [YouTube Terms of Service](https://www.youtube.com/t/terms), and the [Google Privacy Policy](https://policies.google.com/privacy) applies.
@@ -46,14 +46,14 @@ A Steam-style page for each game:
 ![A game page with hero art, the play bar, achievements easiest first, notes and the time to 100%](docs/images/game.jpg)
 
 ### Store
-Browse the Steam store inside Popped: featured games, specials, top sellers, search and game pages with trailers, reviews and requirements. Every page also shows:
-- how hard the 100% is;
-- the full achievement list, easiest first;
-- a HowLongToBeat link for the time to 100%.
+Browse the Steam store inside Popped: featured games, special offers, top sellers, new and upcoming games, categories and the 100 most played games. Every list has filters and sorting, and you can show only games with achievements.
+- **Recommended for you:** popular games in the genres you play most, plus a discovery queue.
+- **Popular with achievement hunters:** the most hunted games, and the easiest and fastest to 100%.
+- **Game pages:** trailers, reviews and requirements, plus how hard the 100% is, how long it takes, the full achievement list and a ⚠ if some achievements can't be unlocked any more.
 
 Buying and wishlisting open the Steam app.
 
-![The Store: a featured carousel, special offers and top sellers](docs/images/store.jpg)
+![The Store: a featured carousel and games recommended for you](docs/images/store.jpg)
 
 ### Stats, profile and friends
 - **Stats:** unlocks per month, an unlock calendar, completion by genre, goals and streaks, and a 100% forecast for your backlog.
@@ -67,9 +67,16 @@ When you unlock an achievement, Popped shows a popup in the style you picked, wi
 
 ![Popups in all seven styles: Steam, PS3, PS4, PS5, Xbox 360, Xbox One and Xbox Series](docs/images/popups.jpg)
 
+### Light or dark
+Use the dark theme, the light one, or the same as Windows.
+
+![A game page in the light theme](docs/images/light.jpg)
+
 ### And also
 - **In-game companion:** a window on your second monitor, or an overlay, with your map, checklist, guides and notes. Make your own pin map or save a link to your favourite map (Map Genie maps show inside the companion). It opens by itself when you start a game. The hotkey is Ctrl+Shift+Tab, and you can change it.
-- **Make it comfortable:** a light or dark theme (or the same as Windows), and text from 90% to 150%, in **Settings › Look & window**.
+- **Text size:** make everything bigger or smaller, from 90% to 150%, in **Settings › Look & window** or with Ctrl + and Ctrl −.
+- **Downloads:** a bar at the bottom shows what Steam is downloading. Click it for the queue and recently updated games.
+- **Recent games:** start them from Popped's tray icon or by right-clicking it on the taskbar.
 - **Low-resource mode:** while a game runs, Popped waits with its downloads and uses less memory when its window is hidden. It catches up when you stop playing.
 - **Export:** save your library, achievement history, notes and play sessions as CSV (for Excel or Google Sheets) or JSON, in **Settings › Backup & export**. Library and your achievement history have their own export button, which follows your filters.
 - **Keyboard shortcuts:** press ? to see them all, and set your own in **Settings › Keyboard shortcuts**. Two of them also work while you're in a game: the companion, and show or hide Popped.
@@ -130,11 +137,11 @@ Game art is saved in the `art` folder, so covers show instantly, even offline. T
 - **Steam style:** press **Use Steam's own achievement sound** to use the sound from your Steam install.
 - **PlayStation and Xbox styles:** Sony and Microsoft don't offer their sounds, so use your own file.
 
-You can also put the files there yourself:
+You can also put the files in `%APPDATA%\Popped\sounds` yourself:
 
 ```
-data\sounds\ps5\gold.mp3        ← one style + tier
-data\sounds\platinum.wav        ← one tier, every style
+sounds\ps5\gold.mp3        ← one style + tier
+sounds\platinum.wav        ← one tier, every style
 ```
 
 The tier names are `bronze`, `silver`, `gold` and `platinum` for PlayStation styles, and `normal`, `rare` and `complete` for Xbox and Steam styles.
@@ -144,6 +151,7 @@ The tier names are `bronze`, `silver`, `gold` and `platinum` for PlayStation sty
 Popped can send Windows notifications for:
 - wishlist sales;
 - a friend perfecting or overtaking you on a game you both own;
+- an achievement you still need that can't be unlocked any more;
 - an evening reminder when your unlock streak is about to end;
 - updates to games you track;
 - deadlines and in-game events;
@@ -156,17 +164,18 @@ Turn each one on or off in **Settings › Alerts**. Alerts work while Popped run
 - **Your data stays on your PC** ([privacy details](PRIVACY.md)). Everything is stored in `%APPDATA%\Popped`. Your Steam Web API key is only sent to Steam, and backups never include it.
 - **No payments, passwords or account changes inside Popped.** Buying, wishlisting, installing and uninstalling open in Steam.
 - **Steam's local files are only read**, never changed: installed games, collections, screenshots and achievement progress.
-- **Other sites' terms are respected.** Popped only uses services whose terms allow it.
+- **Other sites are credited and linked.** Times to 100% and other hunter numbers come from [Steam Hunters](https://steamhunters.com). You can turn that off in **Settings › Refresh & art**.
 
 ## Notes and troubleshooting
 
-- **Difficulty** is based on the rarest achievement you still need:
-  - Easy: 20% of players or more have it
-  - Moderate: 5–20%
-  - Hard: 1–5%
+- **Difficulty** looks at how many players unlocked the achievements you still need. It only counts players who started the game and leaves out the rarest 5%, so one crazy achievement doesn't make the whole game Brutal. You'll see "+1 ultra rare" next to it instead.
+  - Easy: 10% of those players or more
+  - Moderate: 3–10%
+  - Hard: 1–3%
   - Brutal: under 1%
 
-  You can change these thresholds in Settings.
+  You can change these thresholds in **Settings › Difficulty & time**.
+- **Maxed out** means you have everything that can still be unlocked, but the 100% isn't possible any more.
 - **Achievement warnings** like online, missable and grind are guessed based on the description, so they can be wrong.
 - **No time to 100%:** Steam Hunters may not have a median for that game yet. Enter your own on the game page (**Time to 100%** › **Use my time**). HowLongToBeat is linked there if you want to look it up.
 - **Found a bug?** Use **Help › Report a problem**. It saves a text file with your versions, settings and recent errors (no API keys, Steam ID or names) that you can add to a GitHub issue. Nothing is sent by itself.
