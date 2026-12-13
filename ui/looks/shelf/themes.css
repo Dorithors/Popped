@@ -494,6 +494,9 @@ html[data-skin="handheld"][data-skin] :is(.sh-revs, .sh-rel-rev, .sh-rel-rev *, 
 html[data-skin="handheld"][data-skin] .sh-rev-bar i { background: var(--ink4); }
 html[data-skin="handheld"][data-skin] .sh-rev-bar { background: #7c9e2c; }
 html[data-skin="handheld"][data-skin] .sh-settings > nav a.on { background: var(--ink4); color: var(--pale); }
+html[data-skin="desktop"][data-skin] .sh-props nav button.on { color: #fff; }
+html[data-skin="handheld"][data-skin] .sh-props nav button.on { background: var(--ink4); color: var(--pale); }
+html[data-skin="handheld"][data-skin] .sh-rar input[type=color] { border: 2px solid var(--ink4); }
 html[data-skin="desktop"][data-skin] :is(.sh-sec, .sh-panel) > header :is(.sh-tabs2 button:not(.on), .sh-count) { color: #fff; }
 html[data-skin="desktop"][data-skin] :is(.sh-rel-rev, .sh-deckb, .sh-pres, .sh-rev-pct, .sh-ch-n.gold, .sh-ch-v:is(.r3, .r4) b):not(.sh-feat *, .sp *) { filter: brightness(.68); }
 html[data-skin="handheld"][data-skin] :is(.sh-hunt-n, .sh-hunt-n em, .sh-rowsh, .sh-rowsh *, .sh-deckb, .sh-pres, .sh-ch-n, .r3 b, .r4 b):not(.sh-feat *, .sp *) { color: var(--ink4) !important; }

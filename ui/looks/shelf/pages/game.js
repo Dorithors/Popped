@@ -2,7 +2,7 @@
 import { dlWhen, editDeadline, openAch } from "../dialogs.js";
 import { fileItems, openProps } from "../menus.js";
 import { openPanel, readLayout } from "../layout.js";
-import { diffTag, flagTags, I, inSteam, menu, pctBar, spoiler } from "../shared.js";
+import { diffTag, flagTags, I, inSteam, menu, pctBar, rarBar, spoiler } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 let achSort = P.kept("shelf.achSort", "easy"), achSet = { appid: 0, id: null };   // The set the list is filtered to.
@@ -78,7 +78,7 @@ export async function pGame(main, arg) {
     { id: "group", label: "Group by", dflt: "state", options: [["state", "Locked and unlocked"], ["rarity", "Rarity"], ["set", "Achievement set"], ["none", "Nothing"]] },
     { id: "icon", label: "Icon size", dflt: "l", options: [["s", "Small"], ["m", "Medium"], ["l", "Large"]] },
     { id: "open", label: "Start with unlocked ones open", dflt: false }, { id: "desc", label: "Description", dflt: true }, { id: "flags", label: "Tags, like Missable or Online", dflt: true },
-    { id: "pct", label: "Percent of players", dflt: true }, { id: "when", label: "Unlock date", dflt: true }, { id: "star", label: "Working on star", dflt: true }] });
+    { id: "pct", label: "Percent of players", dflt: true }, { id: "rar", label: "Rarity name", dflt: P.ownRarity() }, { id: "when", label: "Unlock date", dflt: true }, { id: "star", label: "Working on star", dflt: true }] });
   $("#shAchSort").value = achSort;
   if ($("#shAchSort").selectedIndex < 0) $("#shAchSort").value = achSort = "easy";
   $("#shAchSort").onchange = e => { achSort = e.target.value; P.keep("shelf.achSort", achSort); drawAchs(g); };
@@ -266,7 +266,7 @@ function achRow(a, working, g) {
     <div class="sh-ach-t">${spoiler(a) ? `<em class="sh-spoil-l">Hidden achievement · hover to reveal</em>` : ""}<b>${esc(a.name)}</b><span>${esc(a.desc || (a.hidden ? "Hidden achievement" : ""))}</span>${progBar(a)}
       ${(a.flags || []).length || setOf(a, g) || (a.skip && a.skip !== "online") ? `<div class="sh-ach-f">${setOf(a, g) ? `<span class="sh-flag set" title="Achievement set">${I.stack}${esc(P.setName(setOf(a, g).name, P.realName(g)))}</span>` : ""}${a.skip && a.skip !== "online" && !a.achieved ? `<span class="sh-flag warn">${a.skip === "unobtainable" ? I.danger : ""}${P.SKIP_WHY[a.skip]}</span>` : ""}${(a.flags || []).map(f => `<span class="sh-flag" title="${esc(P.FLAG_HINT[f] || "")}">${I[f] || ""}${P.FLAGS[f] || f}</span>`).join("")}</div>` : ""}</div>
     ${a.achieved && a.t ? `<div class="sh-ach-when">Unlocked ${P.fmtDate(a.t)}</div>` : ""}
-    <div class="sh-ach-p"><b>${a.pct == null ? "–" : a.pct + "%"}</b><span>of players</span>${pctBar(a.pct, a.pct == null ? "" : a.pct < 1 ? "r4" : a.pct < 5 ? "r3" : a.pct < 20 ? "r2" : "r1")}</div>
+    <div class="sh-ach-p"><b>${a.pct == null ? "–" : a.pct + "%"}</b><span>${a.pct != null && (readLayout(ACH_KEY).rar ?? P.ownRarity()) ? esc(P.rarity(a.pct)) : "of players"}</span>${rarBar(a.pct)}</div>
     ${a.achieved ? "" : `<button class="sh-wk ${working.has(a.api) ? "on" : ""}" data-api="${esc(a.api)}" title="${working.has(a.api) ? "Working on it" : "Mark as working on it"}">${working.has(a.api) ? I.star : I.starO}</button>`}</div>`;
 }
 let achView = P.kept("shelf.achView", "list");
@@ -313,9 +313,9 @@ export function drawAchs(g) {
   const el = $("#shAchList");
   const open = el.querySelector("details.got")?.open, openSk = el.querySelector("details.skip")?.open;
   // Other groups: locked ones first in each.
-  const mixed = [...locked, ...got], rar = ["Common", "Uncommon", "Rare", "Ultra rare", "Unknown rarity"];
+  const mixed = [...locked, ...got], rar = [...P.rarityTiers(), null];
   const secs = lay.group === "none" ? [["All achievements", achSort === "recent" ? mixed.sort(cmp) : mixed]]
-    : lay.group === "rarity" ? rar.map(r => [r, mixed.filter(a => P.rarity(a.pct) === r)])
+    : lay.group === "rarity" ? rar.map(r => [r?.name || "Unknown rarity", mixed.filter(a => (P.rarityTier(a.pct)?.name || null) === (r?.name || null))])
     : lay.group === "set" && (g.set_list || []).length ? [...g.set_list.map(s => [P.setName(s.name, P.realName(g)), mixed.filter(a => a.set === s.id)]), ["Other", mixed.filter(a => !setOf(a, g))]] : null;
   const shut = new Set($$("details[data-sec]:not([open])", el).map(d => d.dataset.sec));
   if (secs) el.innerHTML = secs.filter(x => x[1].length).map(([t, list]) => `<details data-sec="${esc(t)}" ${shut.has(t) ? "" : "open"}><summary class="sh-ach-h">${I.down}${esc(t)} <em>(${list.filter(a => a.achieved).length}/${list.length})</em></summary>${list.map(a => achRow(a, working, g)).join("")}</details>`).join("")

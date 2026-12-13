@@ -1,6 +1,6 @@
 /* Shelf: the store. Buying and wishlisting open in Steam. */
 import { achOnly, setAchOnly, learnCurrency, kindName, listHref, parseQ, pList, pCharts, chartRows, pQueue, rememberViewed, viewed, clearViewed } from "./storelists.js";
-import { av, dangerTag, DECK_ICON, DECK_PLAY, diffTag, I, pctBar, revClass } from "../shared.js";
+import { av, dangerTag, DECK_ICON, DECK_PLAY, diffTag, I, pctBar, rarBar, revClass } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 let mediaStop = null;
@@ -349,7 +349,7 @@ async function drawAppExtras(a) {
       <div class="sh-ach-ico" ${h.icon ? `style="background-image:url('${esc(P.cached(h.icon))}')"` : ""}>${h.icon ? "" : I.trophy}</div>
       <div class="sh-ach-t">${h.hidden && hideSp ? `<em class="sh-spoil-l">Hidden achievement · hover to reveal</em>` : ""}<b>${esc(h.name)}</b><span>${esc(h.desc || (h.hidden ? "Hidden achievement" : ""))}</span>
         ${h.unobtainable ? `<div class="sh-ach-f"><span class="sh-flag warn" title="Steam Hunters lists it as unobtainable">${I.danger}Can't be unlocked any more</span></div>` : ""}</div>
-      <div class="sh-ach-p"><b>${h.pct == null ? "–" : h.pct + "%"}</b><span>${P.rarity(h.pct)}</span>${pctBar(h.pct, h.pct == null ? "" : h.pct < 1 ? "r4" : h.pct < 5 ? "r3" : h.pct < 20 ? "r2" : "r1")}</div></div>`;
+      <div class="sh-ach-p"><b>${h.pct == null ? "–" : h.pct + "%"}</b><span>${P.rarity(h.pct)}</span>${rarBar(h.pct)}</div></div>`;
     const draw = () => {
       const shown = appAchAll ? list : list.slice(0, 12);
       sec.innerHTML = `<header><h2>Achievements <span class="sh-count">(${list.length || a.ach_total})</span></h2>

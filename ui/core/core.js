@@ -115,12 +115,17 @@ P.planOrder = g => {
   return saved.length ? [...saved, ...auto.filter(a => !saved.includes(a))] : auto;
 };
 
-/* Rarity words for a global unlock %. */
-P.rarity = pct => {
-  if (pct == null) return "Unknown rarity";
-  const t = S.settings.diff || { easy: 10, moderate: 3, hard: 1 };
-  return pct >= t.easy ? "Common" : pct >= t.moderate ? "Uncommon" : pct >= t.hard ? "Rare" : "Ultra rare";
+/* Rarity tiers for a global unlock %, most common first: yours, or Popped's own with the difficulty limits.
+   The same in Python: backend.rarity_tier. */
+P.ownRarity = () => (S.settings?.rarity || []).length > 1;
+P.rarityTiers = () => {
+  if (P.ownRarity()) return S.settings.rarity;
+  const t = S.settings?.diff || { easy: 10, moderate: 3, hard: 1 };
+  return [{ name: "Common", below: 0, color: "#74b72e" }, { name: "Uncommon", below: t.easy, color: "#d8b14a" },
+    { name: "Rare", below: t.moderate, color: "#e08042" }, { name: "Ultra rare", below: t.hard, color: "#e2503f" }];
 };
+P.rarityTier = pct => pct == null ? null : P.rarityTiers().filter(t => !t.below || pct < t.below).pop();
+P.rarity = pct => P.rarityTier(pct)?.name || "Unknown rarity";
 P.FLAGS = { missable: "Missable", online: "Online", grind: "Grind", difficulty: "Skill", seasonal: "Seasonal" };
 P.FLAG_HINT = { missable: "Has missable or challenge achievements left based on the description", online: "Has online or multiplayer achievements left. This is guessed on set parameters.",
   grind: "Has grindy achievements left. Guessed based on what is inside the description.", difficulty: "Has difficulty achievements left. Guessed based on the description",
@@ -1418,6 +1423,9 @@ P.settingsModel = () => {
       { type: "number", path: "diff.easy", label: "Easy", sub: "Unlocked by at least this % of players who started", value: s.diff.easy, min: 0, max: 100, step: .5 },
       { type: "number", path: "diff.moderate", label: "Moderate", sub: "% of players", value: s.diff.moderate, min: 0, max: 100, step: .5 },
       { type: "number", path: "diff.hard", label: "Hard", sub: "% of players who started. Anything rarer is Brutal, and counts as ultra rare.", value: s.diff.hard, min: 0, max: 100, step: .1 },
+      head("Rarity tiers"),
+      { type: "custom", id: "rarity", label: "Names and limits", sub: "How rare one achievement is, counted among everyone who owns the game. Change anything to make them yours." },
+      head("Time"),
       { type: "number", path: "quick_hours", label: "Quick win", sub: "Hours left that count as a quick win", value: s.quick_hours, min: .5, max: 100, step: .5 },
       head("Your pace"),
       { type: "select", path: "pace.mode", label: "Steam Hunters times", value: s.pace.mode, options: [["manual", "Use my factor"], ["auto", "Learn from my games"]],
@@ -1440,6 +1448,7 @@ P.settingsModel = () => {
       { type: "custom", id: "popupStyle", label: "Popup style", sub: "Your look picks one by default" },
       { type: "custom", id: "xboxColor", label: "Xbox accent colour", sub: "Xbox One circle and Xbox Series disc" },
       { type: "toggle", path: "notify.gamerscore", label: "Show Gamerscore", sub: "Xbox styles. Based on rarity: 5G for common up to 100G for ultra rare.", value: n.gamerscore },
+      { type: "toggle", path: "notify.show_rarity", label: "Show the rarity", sub: `Like "Ultra rare achievement unlocked". The names are in <a href="#/settings/difficulty">Difficulty & time</a>.`, value: !!n.show_rarity },
       head("Sounds"),
       { type: "custom", id: "sounds", label: "Sound per tier", sub: "The built-in chime, your own file or Steam's own sound" },
       { type: "range", path: "notify.volume", label: "Volume", value: n.volume, min: 0, max: 1, step: .05, fmt: pct },
@@ -1448,7 +1457,7 @@ P.settingsModel = () => {
       { type: "number", path: "notify.monitor", label: "Monitor", sub: "0 is your main screen", value: n.monitor, min: 0, max: 8, step: 1 },
       { type: "range", path: "notify.scale", label: "Size", value: n.scale, min: .6, max: 1.6, step: .05, fmt: x },
       { type: "number", path: "notify.duration", label: "Show for", sub: "Seconds", value: n.duration, min: 2, max: 20, step: 1 },
-      head("Rarity tiers"),
+      head("Popup tiers"),
       { type: "number", path: "notify.gold_below", label: "PlayStation Gold", sub: "Below this % of players. 100% of a game is Platinum.", value: n.gold_below, min: 0, max: 100, step: .5 },
       { type: "number", path: "notify.silver_below", label: "PlayStation Silver", sub: "Below this % of players. Everything else is Bronze.", value: n.silver_below, min: 0, max: 100, step: .5 },
       { type: "number", path: "notify.rare_below", label: "Rare (Xbox and Steam styles)", sub: "Below this % of players", value: n.rare_below, min: 0, max: 100, step: .5 },

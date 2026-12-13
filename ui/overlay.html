@@ -175,39 +175,46 @@ function shade(hex, f){ // Darkens (f<0) or lightens (f>0) a colour.
 /* ------------------------------------------------------------------ *
  *  Layouts
  * ------------------------------------------------------------------ */
+/* Your rarity tier's name, in its colour (lighter when it's too dark to read). */
+function rarityName(p){
+  let [r,g,b] = (p.rarity.color.match(/[0-9a-f]{2}/gi) || ["ff","ff","ff"]).map(x => parseInt(x,16));
+  for (let i = 0; i < 12 && .3*r + .59*g + .11*b < 150; i++) [r,g,b] = [r,g,b].map(v => Math.round(v + (255 - v) * .15));
+  return `<span style="color:rgb(${r},${g},${b})">${esc(p.rarity.name)}</span>`;
+}
 function render(p){
+  const rar = p.rarity ? rarityName(p) : "", won = rar && `${rar} achievement unlocked`, cupWon = rar && `${rar} trophy earned!`;
   const t = p.tier, gsTxt = p.gamerscore != null ? `<span class="gs">${trophy("#fff",13)}${p.gamerscore}</span>` : "";
   switch (p.style){
     case "ps3": return `<div class="box">${art(p)}<div class="txt" style="min-width:0">
-        <div class="l1 ell">You have earned a trophy.</div>
+        <div class="l1 ell">${cupWon || "You have earned a trophy."}</div>
         <div class="l2">${cup(t,17)}<span class="ell">${esc(p.name)}</span></div></div></div>`;
     case "ps4": return `<div class="box">${art(p)}<div class="txt">
         <div class="l1">${cup(t,16)}<span class="ell">${esc(p.name)}</span></div>
-        <div class="l2 ell">You have earned a trophy!</div></div><div class="badge">${trophy("#e6e6e6",20)}</div></div>`;
+        <div class="l2 ell">${cupWon || "You have earned a trophy!"}</div></div><div class="badge">${trophy("#e6e6e6",20)}</div></div>`;
     case "ps5": return `<div class="box">${art(p)}<div class="txt">
         <div class="l1">${cup(t,18)}<span class="ell">${esc(p.name)}</span></div>
-        <div class="l2 ell">Trophy earned!</div></div></div>`;
+        <div class="l2 ell">${cupWon || "Trophy earned!"}</div></div></div>`;
     case "x360": return `<div class="box"><div class="ringwrap"><div class="ring360"><div class="core">${art(p)}</div></div></div>
-        <div class="txt"><div class="l1 ell">${p.completion ? "Game completed" : "Achievement unlocked"}</div>
+        <div class="txt"><div class="l1 ell">${p.completion ? "Game completed" : won || "Achievement unlocked"}</div>
         <div class="l2 ell">${p.completion ? esc(p.game) : (p.gamerscore != null ? `${p.gamerscore}G - ` : "") + esc(p.name)}</div></div></div>`;
     case "steam": {
       const pr = p.progress || {}, tot = pr.total || 0, now = pr.unlocked || 0;
-      const head = p.completion ? "Game completed" : t === "rare" ? `Rare achievement unlocked${p.pct != null ? ` · ${p.pct}% of players` : ""}` : "Achievement unlocked";
+      const head = p.completion ? "Game completed" : won ? `${won}${p.pct != null ? ` · ${p.pct}%` : ""}` : t === "rare" ? `Rare achievement unlocked${p.pct != null ? ` · ${p.pct}% of players` : ""}` : "Achievement unlocked";
       const pct = n => tot ? Math.round(n / tot * 100) + "%" : "0%";
       return `<div class="box" style="--p0:${pct(p.completion ? now : Math.max(0, now - 1))};--p1:${pct(now)}">${art(p)}<div class="txt">
-        <div class="l0">${head}</div>
+        <div class="l0"><span class="ell">${head}</span></div>
         <div class="l1 ell">${esc(p.completion ? p.game : p.name)}</div>
         <div class="l2">${esc(p.completion ? "All achievements unlocked" : p.desc || p.game)}</div>
         ${tot && p.completion ? `<div class="prog"><div class="bar"><i></i></div><span>${now}/${tot}</span></div>` : ""}</div></div>`;
     }
     case "xone": {
-      const head = p.completion ? "Game completed" : t === "rare" ? `${diamond()} Rare achievement unlocked` : "Achievement unlocked";
+      const head = p.completion ? "Game completed" : won ? (t === "rare" ? diamond() + " " : "") + won : t === "rare" ? `${diamond()} Rare achievement unlocked` : "Achievement unlocked";
       return `<div class="box"><div class="bg"></div><div class="badge">${trophy("#fff", 30)}</div><div class="txt">
         <div class="l1 ell">${head}</div>
         <div class="l2 ell">${p.completion ? esc(p.game) : (p.gamerscore != null ? `${p.gamerscore}G - ` : "") + esc(p.name)}</div></div></div>`;
     }
     case "xseries": {
-      const head = p.completion ? "Game completed" : t === "rare" ? `${diamond()} Rare achievement unlocked` : "Achievement unlocked";
+      const head = p.completion ? "Game completed" : won ? (t === "rare" ? diamond() + " " : "") + won : t === "rare" ? `${diamond()} Rare achievement unlocked` : "Achievement unlocked";
       return `<div class="box"><div class="circ"><div class="disc">${art(p)}</div></div><div class="txt">
         <div class="l1 ell">${head}${t === "rare" && p.pct != null ? ` · ${p.pct}% of players` : ""}</div>
         <div class="l2"><span class="ell">${p.completion ? esc(p.game) : esc(p.name)}</span>${!p.completion && gsTxt ? `<span style="opacity:.75;font-weight:400">${gsTxt}</span>` : ""}</div></div></div>`;
@@ -231,7 +238,8 @@ function fitWidth(el, p){
     const gap = parseFloat(getComputedStyle(l).columnGap) || 0;
     return Math.max(l.scrollWidth, l.children.length ? w + gap * (l.children.length - 1) : 0);
   }));
-  const w = Math.min(600, Math.max(260, Math.ceil(lead + pad + widest + 4)));
+  const room = Math.floor(innerWidth / (p.scale || 1)) - 12;   // Never wider than the window.
+  const w = Math.min(600, room, Math.max(260, Math.ceil(lead + pad + widest + 4)));
   box.style.width = ""; txt.style.opacity = "";
   void box.offsetWidth;
   parts.forEach(n => n.style.animation = "");

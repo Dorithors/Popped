@@ -44,6 +44,8 @@ function readable(c, bg, least) {
   for (let i = 0; i < 50 && contrast(c, bg) < least; i++) { l = clamp(l + step, 0, 1); c = fromHsl(h, s, l); }
   return c;
 }
+/* Your colour, readable as text on the page. */
+P.textColour = hex => css(readable(parse(hex) || [154, 163, 173, 1], parse(getComputedStyle(root).getPropertyValue("--main").trim()) || [27, 40, 56, 1], 4));
 
 /* Every colour of the look, dark and light, as the stylesheets have it. "--t66c0f4" is #66c0f4 in dark. */
 function palette() {

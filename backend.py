@@ -149,6 +149,7 @@ DEFAULT_SETTINGS = {
     "low_res": "game",  # Low-resource mode: "game" (while a game runs), "always" or "off".
     "store_region": "nl",
     "diff": {"easy": 10.0, "moderate": 3.0, "hard": 1.0},  # See hunt_pct.
+    "rarity": [],  # Your own rarity tiers, most common first: [{"name", "below", "color"}].
     "quick_hours": 5.0,
     "hide_min_ach": 0,
     "hide_online_heavy": False,
@@ -357,6 +358,42 @@ def _same_kind(base, v) -> bool:
     if isinstance(base, (int, float)):
         return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
     return isinstance(v, type(base))
+
+
+def clean_rarity(tiers) -> list[dict]:
+    """Your own rarity tiers, most common first. The first one has no limit."""
+    out = []
+    for tier in tiers if isinstance(tiers, list) else []:
+        if not isinstance(tier, dict):
+            continue
+        name = " ".join(str(tier.get("name") or "").split())[:24]
+        color = str(tier.get("color") or "").lower()
+        try:
+            below = float(tier.get("below") or 0)
+        except (TypeError, ValueError):
+            below = 0.0
+        if name and 0 <= below <= 100:
+            fine = re.fullmatch(r"#[0-9a-f]{6}", color)
+            out.append({"name": name, "below": below, "color": color if fine else "#9aa3ad"})
+    first = next((t for t in out if not t["below"]), None)
+    limits = {t["below"]: t for t in out if t["below"]}
+    if not first or not limits:
+        return []  # One tier says nothing: Popped's own.
+    return [first, *(limits[b] for b in sorted(limits, reverse=True))][:8]
+
+
+def rarity_tier(pct, settings: dict) -> dict | None:
+    """The rarity tier of an achievement, yours or Popped's own (P.rarityTier in core.js)."""
+    if pct is None:
+        return None
+    d = settings["diff"]
+    tiers = settings.get("rarity") or [
+        {"name": "Common", "below": 0, "color": "#74b72e"},
+        {"name": "Uncommon", "below": d["easy"], "color": "#d8b14a"},
+        {"name": "Rare", "below": d["moderate"], "color": "#e08042"},
+        {"name": "Ultra rare", "below": d["hard"], "color": "#e2503f"},
+    ]
+    return [t for t in tiers if not t["below"] or pct < t["below"]][-1]
 
 
 def typed_merge(base: dict, over) -> dict:
@@ -694,6 +731,7 @@ class Backend(
             vals.append(min(100.0, max(0.0, v)) if math.isfinite(v) else dflt)
         e, m, h = vals
         self.settings["diff"] = {**d, "easy": e, "moderate": min(m, e), "hard": min(h, m, e)}
+        self.settings["rarity"] = clean_rarity(self.settings.get("rarity"))
         self.settings["shelves"] = [
             x
             for x in self.settings["shelves"]

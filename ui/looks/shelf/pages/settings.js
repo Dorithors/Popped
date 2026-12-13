@@ -93,6 +93,43 @@ const CUSTOM = {
     el.innerHTML = P.popupTiers(S.settings.notify.style).map(([t, l]) => `<button class="sh-btn ghost" data-t="${t}">${I.play}${l}</button>`).join("");
     $$("[data-t]", el).forEach(b => b.onclick = () => P.settingsApi.testPopup(b.dataset.t));
   },
+  /* Rarity tiers: a colour, a name and a limit each. The first one is everything else. */
+  rarity(el) {
+    const tiers = P.rarityTiers().map(t => ({ ...t })), own = P.ownRarity();
+    el.innerHTML = `<div class="sh-rar">${tiers.map((t, i) => `<div data-i="${i}"><input type="color" value="${esc(t.color)}" title="Colour" aria-label="Colour">
+        <input class="sh-input" type="text" maxlength="24" value="${esc(t.name)}" aria-label="Name" spellcheck="false">
+        ${t.below ? `<label>under <input class="sh-input num" type="number" min="0.1" max="100" step="0.1" value="${t.below}" aria-label="Limit"> %</label>` : `<label class="sh-dim">everything else</label>`}
+        <button class="sh-ico" data-rm title="Remove this tier" ${t.below && tiers.length > 2 ? "" : "disabled"}>${I.x}</button></div>`).join("")}
+      <div class="sh-props-acts"><button class="sh-btn ghost small" data-add ${tiers.length >= 8 ? "disabled" : ""}>Add a tier</button>
+        ${own ? `<button class="sh-btn ghost small" data-std>Use Popped's own</button>` : ""}</div></div>`;
+    const save = list => {
+      P.setSetting("rarity", [list[0], ...list.slice(1).sort((a, b) => b.below - a.below)]);
+      P.invalidate(); CUSTOM.rarity(el);
+    };
+    $$("[data-i]", el).forEach(row => {
+      const t = tiers[+row.dataset.i], [col, name, lim] = $$("input", row), rest = tiers.filter(x => x !== t);
+      col.onchange = () => { t.color = col.value; save(tiers); };
+      name.onchange = () => {
+        const v = name.value.trim().replace(/\s+/g, " ");
+        if (!v || rest.some(x => x.name.toLowerCase() === v.toLowerCase())) { name.value = t.name; return P.toast(v ? "You already have a tier with that name." : "A tier needs a name."); }
+        t.name = v; save(tiers);
+      };
+      if (lim) lim.onchange = () => {
+        const v = Math.round(+lim.value * 100) / 100;
+        if (!(v > 0 && v <= 100) || rest.some(x => x.below === v)) { lim.value = t.below; return P.toast(v > 0 && v <= 100 ? "Another tier already has that limit." : "Use a number from 0.1 to 100."); }
+        t.below = v; save(tiers);
+      };
+      $("[data-rm]", row).onclick = () => save(rest);
+    });
+    $("[data-add]", el).onclick = () => {
+      let below = Math.round(tiers[tiers.length - 1].below * 50) / 100;
+      if (below < .1) below = [50, 25, 5, 2, .5, .2, .1].find(v => !tiers.some(t => t.below === v)) || 75;
+      let name = "New tier"; for (let n = 2; tiers.some(t => t.name === name); n++) name = `New tier ${n}`;
+      save([...tiers, { name, below, color: "#c07cf0" }]);
+      const row = $$("[data-i]", el).find(r => $$("input", r)[1].value === name); $$("input", row)[1].select();
+    };
+    const std = $("[data-std]", el); if (std) std.onclick = () => { P.setSetting("rarity", []); P.invalidate(); CUSTOM.rarity(el); };
+  },
   xboxColor(el) {
     const cur = S.settings.notify.xbox_color || "#107c10";
     el.innerHTML = `<div class="sh-sw">${["#107c10", "#2d7d9a", "#0063b1", "#744da9", "#e81123", "#ca5010", "#486860", "#525e54"].map(c => `<button data-c="${c}" class="${cur === c ? "on" : ""}" style="background:${c}" title="${c}"></button>`).join("")}<input type="color" value="${esc(cur)}"></div>`;

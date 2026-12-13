@@ -37,6 +37,7 @@ DEFAULT_NOTIFY = {
     "gold_below": 5.0,  # PlayStation: under 5% is Gold,
     "silver_below": 20.0,  # under 20% Silver, else Bronze.
     "rare_below": 10.0,  # Xbox: under 10% is a rare achievement.
+    "show_rarity": False,  # The rarity's name in the popup.
     "gamerscore": True,  # Xbox styles: a made-up G score based on rarity.
     "xbox_color": "#107c10",  # Xbox One and Series accent colour.
     "poll_seconds": 20,
@@ -476,6 +477,9 @@ class Notifier:
             "icon": backend.icon_url(icon),
             "progress": progress,
             "pct": pct,
+            "rarity": None
+            if is_completion or not settings.get("show_rarity")
+            else backend.rarity_tier(pct, self.app.settings),
             "appid": appid,
             "position": position,
             "scale": float(settings.get("scale", 1)),

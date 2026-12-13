@@ -1,11 +1,10 @@
 /* Shelf: friend challenges. */
 import { pConnect } from "./connect.js";
-import { I, pctBar } from "../shared.js";
+import { I, pctBar, rarCls } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 const personHref = p => p.me ? "#/me" : `#/friend/${p.steamid}`;
 const chAv = p => `<span class="sh-av sm" style="${p.avatar ? `background-image:url('${esc(P.cached(p.avatar))}')` : ""}">${p.avatar ? "" : esc((p.name || "?")[0])}</span>`;
-const rarCls = pct => pct == null ? "" : pct < 1 ? "r4" : pct < 5 ? "r3" : pct < 20 ? "r2" : "r1";
 export async function pChallenges(main, arg, force) {
   if (!S.has_data) return pConnect(main);
   main.innerHTML = `<div class="sh-page sh-chpage"><div class="sh-dim">Checking this week's unlocks…</div></div>`;
