@@ -19,15 +19,32 @@ function shell() {
       <select class="cp-pick" id="cpPick" title="Show another game"></select>
       <button class="cp-ico" id="cpClose" title="Hide">${I.x}</button></header>
     <div class="cp-sess" id="cpSess" hidden></div>
-    <nav class="cp-tabs">${[["map", "Map"], ["check", "Checklist"], ["guides", "Guides"], ["notes", "Notes"]].map(([k, l]) => `<button data-tab="${k}">${l}</button>`).join("")}</nav>
+    <nav class="cp-tabs"></nav>
     <main class="cp-body" id="cpBody"></main>`;
-  $$("[data-tab]").forEach(b => b.onclick = () => { st.tab = b.dataset.tab; P.keep("cp.tab", st.tab); st.reader = null; draw(); });
+  tabs();
+  /* See-through: solid while your mouse is on it. */
+  document.documentElement.onmouseenter = () => { if (st.settings?.opacity < 100) api.companion("over"); };
+  document.documentElement.onmouseleave = () => { if (st.settings?.opacity < 100) api.companion("out"); };
   $("#cpClose").onclick = () => api.companion("hide");
   $("#cpPick").onchange = async e => {
     const v = e.target.value;
     if (v === "run") { const s = await api.companion_state(null); await load(s.appid || 0, false); fillPicker(); }
     else if (+v) { await load(+v, true); fillPicker(); }
   };
+}
+/* Your tabs, in your order. True: the open tab changed. */
+const TABS = { map: "Map", check: "Checklist", guides: "Guides", notes: "Notes" };
+function tabs() {
+  const s = st.settings || {}, list = (s.tabs || Object.keys(TABS)).filter(k => TABS[k] && !(s.tabs_off || []).includes(k));
+  const nav = $(".cp-tabs"), now = list.join();
+  if (nav.dataset.now !== now) {
+    nav.dataset.now = now; nav.hidden = list.length < 2;
+    nav.innerHTML = list.map(k => `<button data-tab="${k}">${TABS[k]}</button>`).join("");
+    $$("[data-tab]").forEach(b => b.onclick = () => { st.tab = b.dataset.tab; P.keep("cp.tab", st.tab); st.reader = null; draw(); });
+  }
+  if (list.includes(st.tab)) return false;
+  st.tab = list[0]; st.reader = null;
+  return true;
 }
 async function fillPicker() {
   const L = await P.data.lib().catch(() => null);
@@ -44,7 +61,7 @@ async function fillPicker() {
 async function load(appid, pinned) {
   st.appid = appid; st.pinned = !!pinned; st.reader = null; st.mapUrl = "";
   const s = await api.companion_state(appid);
-  st.game = s.game; st.settings = s.settings; closeTitle(); P.artBase = s.art_base || P.artBase; P.ownArt = s.own_art || {};
+  st.game = s.game; st.settings = s.settings; tabs(); closeTitle(); P.artBase = s.art_base || P.artBase; P.ownArt = s.own_art || {};
   st.g = s.known ? await api.game(appid) : null;
   head(s); draw();
 }
@@ -82,6 +99,8 @@ async function poll() {
         if (st.tab === "check") draw();
       }
       lastUnlocks = n; lastProg = pv;
+      st.settings = s.settings; closeTitle();
+      if (tabs()) draw();
       head(s);
     }
   } catch (e) { /* Popped is restarting. */ }

@@ -1,7 +1,7 @@
 """The in-game companion's window and its hotkey.
 
   "window"   a window on another monitor than the game
-  "overlay"  a panel over the right third of the game's monitor
+  "overlay"  a panel over a part of the game's monitor, the right third normally
   "auto"     window with two or more monitors, overlay otherwise
 Only shows over games in borderless or windowed mode.
 """
@@ -26,7 +26,8 @@ except ImportError:  # Not Windows.
 
 TITLE = "Popped companion"
 PLACE_FILE = backend.DATA / "companion-window.json"  # Where you put the window.
-DEFAULTS = {"mode": "auto", "hotkey": "Ctrl+Shift+Tab", "auto_open": False, "auto_close": True}
+DEFAULTS = backend.DEFAULT_SETTINGS["companion"]
+MIN_SIZE = 420
 MODIFIERS = {"ctrl": 0x2, "control": 0x2, "shift": 0x4, "alt": 0x1, "win": 0x8}
 KEYS = {
     "tab": 0x09,
@@ -58,6 +59,19 @@ def parse_hotkey(text: str):
         elif len(part) == 1 and part.isalnum():
             key = ord(part.upper())
     return (modifiers, key) if key and modifiers else None
+
+
+def overlay_box(screen: tuple, dpi: int, settings: dict) -> tuple[int, int, int, int]:
+    """(x, y, w, h) of the overlay on this screen, with your side and size."""
+    x, y, w, h = screen
+    least = round(MIN_SIZE * dpi / 96)
+    percent = settings["width"]
+    width = w // 3 if percent == 33 else w * percent // 100
+    width = min(w, max(least, width))
+    height = min(h, max(least, h * settings["height"] // 100))
+    left = x if settings["side"] == "left" else x + w - width
+    down = {"top": 0, "middle": (h - height) // 2, "bottom": h - height}[settings["align"]]
+    return (left, y + down, width, height)
 
 
 class Companion:
@@ -100,7 +114,7 @@ class Companion:
             background_color="#1b2129",
             width=640,
             height=900,
-            min_size=(420, 420),
+            min_size=(MIN_SIZE, MIN_SIZE),
         )
         if mode == "overlay":
             options.update(frameless=True, on_top=True, easy_drag=False)
@@ -108,6 +122,7 @@ class Companion:
         self.mode = mode
         win = self.win
         self.win.events.closing += self.save_place
+        self.win.events.loaded += self.draw
         self.win.events.closed += lambda: self.closed(win)
         for _ in range(100):  # Wait for the window.
             if self.hwnd():
@@ -173,11 +188,8 @@ class Companion:
             others = [m for m in monitors if m["hmon"] != game_monitor] or monitors
             return next((m for m in others if not m["primary"]), others[0])["work"]
         monitor = next((m for m in monitors if m["hmon"] == game_monitor), monitors[0])
-        x, y, w, h = monitor[
-            "rect"
-        ]  # The whole monitor: borderless games usually hide the taskbar.
-        width = max(520, w // 3)
-        return (x + w - width, y, width, h)
+        # The whole monitor: borderless games usually hide the taskbar.
+        return overlay_box(monitor["rect"], monitor["dpi"], self.settings)
 
     def visible(self) -> bool:
         hwnd = self.hwnd()
@@ -206,10 +218,35 @@ class Companion:
             if not overlay:  # Again: a screen with another scale resizes it on arrival.
                 win32.place(hwnd, *target, activate=False)
             self.put = self.place()
-            try:
-                winframe.set_rendering(self.win, True)
-            except Exception:  # noqa: BLE001
-                pass
+            self.see_through()
+            self.draw()
+
+    def draw(self):
+        """Lets the page paint. Also once it's loaded: the first time, show() is too early."""
+        if not winframe or not self.visible():
+            return
+        try:
+            winframe.set_rendering(self.win, True)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def see_through(self, solid: bool = False):
+        """The overlay's opacity. `solid`: your mouse is on it."""
+        hwnd = self.hwnd()
+        if not win32 or self.mode != "overlay" or not hwnd:
+            return
+        settings = self.settings
+        win32.set_opacity(hwnd, 100 if solid and settings["solid"] else settings["opacity"])
+
+    def refit(self):
+        """The layout changed in Settings: an open overlay follows right away."""
+        if not win32:
+            return
+        with self.lock:
+            hwnd = self.hwnd()
+            if self.mode == "overlay" and hwnd and self.visible():
+                win32.place(hwnd, *self.target("overlay"), topmost=True, activate=False)
+                self.see_through()
 
     def hide(self, refocus: bool = True):
         if not win32:
@@ -234,7 +271,13 @@ class Companion:
         self.hide() if self.visible() else self.show()
 
     def act(self, action: str = "toggle"):
-        {"show": self.show, "hide": self.hide}.get(action, self.toggle)()
+        actions = {
+            "show": self.show,
+            "hide": self.hide,
+            "over": lambda: self.see_through(solid=True),
+            "out": self.see_through,
+        }
+        actions.get(action, self.toggle)()
 
     def auto_open(self) -> bool:
         """A game started: open on the second monitor without taking focus.

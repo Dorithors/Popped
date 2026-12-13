@@ -510,6 +510,7 @@ class MainWindow:
         self.companion.start_hotkey()
         b.ui_hooks["hotkeys"] = self.companion.hotkeys
         b.ui_hooks.update(companion=self.companion.act, companion_auto=self.companion_auto)
+        b.ui_hooks["companion_layout"] = self.companion.refit
         b.ui_hooks["companion_done"] = self.companion_done
         running = running_appid()
         if running:  # Popped started while a game was running.

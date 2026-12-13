@@ -149,6 +149,8 @@ class Api(
         b.settings = backend.typed_merge(b.settings, new)
         b.clean_settings()
         b.save_settings()
+        if "companion" in new and "companion_layout" in b.ui_hooks:
+            threading.Thread(target=b.ui_hooks["companion_layout"], daemon=True).start()
         changed = old_identity != (b.settings["key"], b.settings["user"])
         return {"ok": True, "identity_changed": changed, "pace": b.pace_factor()}
 

@@ -1967,3 +1967,8 @@ html[data-density="roomy"] {
 .sh-rule-c { display: flex; align-items: center; gap: 8px; color: var(--t2); }
 .sh-rules > div:has(> .sh-goal-list) { display: flex; flex-direction: column; gap: 6px; min-height: 0; } .sh-rules > div[hidden] { display: none !important; }
 .sh-rules .sh-goal-list { max-height: 240px; }
+
+/* Settings: the companion's layout. */
+.sh-cptabs { width: 260px; margin: 0; overflow: visible; } .sh-cptabs .sh-lay-r { background: var(--row-h); margin-bottom: 2px; }
+.sh-scr { position: relative; width: 128px; height: 72px; background: var(--input); box-shadow: 0 0 0 2px var(--line); overflow: hidden; }
+.sh-scr i { position: absolute; background: var(--blue); }

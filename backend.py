@@ -165,6 +165,15 @@ DEFAULT_SETTINGS = {
         "hotkey": "Ctrl+Shift+Tab",
         "auto_open": False,
         "auto_close": True,  # Closes with the game it opened for.
+        "tabs": ["map", "check", "guides", "notes"],  # The order.
+        "tabs_off": [],
+        # The overlay: its side, size (% of the screen) and how solid it is (%).
+        "side": "right",
+        "align": "top",  # "top", "middle" or "bottom", when it's not the full height.
+        "width": 33,
+        "height": 100,
+        "opacity": 100,
+        "solid": True,  # Fully visible while your mouse is on it.
     },  # In-game companion.
     "native_titlebar": False,  # True: Windows' own title bar (on the next start).
     "update_channel": "stable",  # Installed copies: "stable" or "beta".
@@ -367,6 +376,22 @@ def _same_kind(base, v) -> bool:
     if isinstance(base, (int, float)):
         return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
     return isinstance(v, type(base))
+
+
+def clean_companion(cp: dict) -> None:
+    """The companion's layout: every tab once, at least one shown, and sizes that fit."""
+    normal = DEFAULT_SETTINGS["companion"]
+    tabs = normal["tabs"]
+    cp["tabs"] = list(dict.fromkeys([t for t in cp["tabs"] if t in tabs] + tabs))
+    cp["tabs_off"] = [t for t in tabs if t in cp["tabs_off"]]
+    if len(cp["tabs_off"]) == len(tabs):
+        cp["tabs_off"] = []
+    if cp["side"] not in ("left", "right"):
+        cp["side"] = "right"
+    if cp["align"] not in ("top", "middle", "bottom"):
+        cp["align"] = "top"
+    for key, least, most in (("width", 20, 70), ("height", 40, 100), ("opacity", 40, 100)):
+        cp[key] = int(min(most, max(least, cp[key])))
 
 
 def clean_rarity(tiers) -> list[dict]:
@@ -770,6 +795,7 @@ class Backend(
         alerts = self.settings["alerts"]
         for kind in alertrules.KINDS:
             alerts[kind] = alertrules.clean_mode(alerts[kind], DEFAULT_SETTINGS["alerts"][kind])
+        clean_companion(self.settings["companion"])
         self.settings["alert_rules"] = alertrules.clean(self.settings.get("alert_rules"))
         if self.settings.get("low_res") not in ("game", "always", "off"):
             self.settings["low_res"] = "game"

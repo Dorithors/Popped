@@ -1525,6 +1525,13 @@ P.settingsModel = () => {
       { type: "toggle", path: "companion.auto_open", label: "Open when a game starts", sub: "Opens on your other monitor without taking focus. With one monitor you get a notification with the hotkey instead.",
         value: !!cp.auto_open },
       { type: "toggle", path: "companion.auto_close", label: "Close when the game closes", sub: "Stays open if you opened it without a game running.", value: cp.auto_close !== false },
+      head("Layout"),
+      { type: "custom", id: "cpTabs", label: "Tabs", sub: "Drag them into your order, or hide the ones you don't use." },
+      { type: "custom", id: "cpPlace", label: "Place", sub: "For the overlay over your game. The window on another monitor stays where you put it." },
+      { type: "range", path: "companion.width", label: "Width", sub: "Part of the screen", value: cp.width ?? 33, min: 20, max: 70, step: 1, fmt: v => v + "%" },
+      { type: "range", path: "companion.height", label: "Height", value: cp.height ?? 100, min: 40, max: 100, step: 5, fmt: v => v + "%" },
+      { type: "range", path: "companion.opacity", label: "Opacity", sub: "Lower lets your game shine through the overlay", value: cp.opacity ?? 100, min: 40, max: 100, step: 5, fmt: v => v + "%" },
+      { type: "toggle", path: "companion.solid", label: "Solid under your mouse", sub: "Fully visible while you use it", value: cp.solid !== false },
       { type: "buttons", label: "Try it", buttons: [["Open the companion", () => P.settingsApi.openCompanion()]] },
     ] },
     { id: "discord", group: "While you play", title: "Discord", lead: "Show the game you're hunting and your progress on your Discord profile. Popped only talks to the Discord app on this PC.", rows: [

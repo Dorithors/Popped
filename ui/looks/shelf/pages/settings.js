@@ -1,5 +1,6 @@
 /* Shelf: Settings. */
 import { av, I } from "../shared.js";
+import { sortable } from "../layout.js";
 import { STYLE_ROWS } from "./style.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
@@ -40,7 +41,7 @@ function wire(r, el) {
     if (r.max != null && r.max !== "") v = Math.min(+r.max, v);
     inp.value = r.value = v; P.setSetting(r.path, v);
   };
-  else if (r.type === "range") inp.oninput = () => { el.querySelector("output").textContent = r.fmt(+inp.value); P.setSetting(r.path, +inp.value); };
+  else if (r.type === "range") inp.oninput = () => { el.querySelector("output").textContent = r.fmt(+inp.value); P.setSetting(r.path, +inp.value); drawPlace(); };
   else if (r.type === "secret") el.querySelector("button").onclick = async () => { await P.settingsApi.saveSecret(r.path, inp.value); inp.value = ""; inp.placeholder = "Saved. Paste a new one to replace it."; };
   else if (r.type === "buttons") $$("[data-b]", el).forEach(b => b.onclick = () => r.buttons[+b.dataset.b][1]());
   else if (r.type === "custom") CUSTOM[r.id]?.(el);
@@ -138,7 +139,30 @@ async function editRules(r, done) {
     P.closeOverlay(); done();
   };
 }
+/* The companion: a small screen that shows where the overlay goes. */
+function drawPlace() {
+  const c = S.settings.companion, b = $(".sh-scr i"); if (!b) return;
+  const top = { top: 0, middle: (100 - c.height) / 2, bottom: 100 - c.height }[c.align];
+  b.style.cssText = `width:${c.width}%;height:${c.height}%;top:${top}%;${c.side}:0;opacity:${c.opacity / 100}`;
+}
 const CUSTOM = {
+  cpTabs(el) {
+    const names = { map: "Map", check: "Checklist", guides: "Guides", notes: "Notes" }, c = S.settings.companion, off = new Set(c.tabs_off);
+    el.innerHTML = `<div><div class="sh-lay-l sh-cptabs">${c.tabs.map(k => { const on = !off.has(k), last = on && off.size === 3;
+      return `<div class="sh-lay-r ${on ? "" : "off"}" data-id="${k}"><button class="sh-lay-g" title="Drag, or use ↑ and ↓" aria-label="Move ${names[k]}">${I.grip}</button><span>${names[k]}</span>
+        <button class="sh-ico" data-eye title="${last ? "At least one stays" : on ? "Hide" : "Show"}" aria-label="${on ? "Hide" : "Show"} ${names[k]}" ${last ? "disabled" : ""}>${on ? I.eye : I.eyeOff}</button></div>`; }).join("")}</div></div>`;
+    $$("[data-eye]", el).forEach(b => b.onclick = () => {
+      const k = b.closest("[data-id]").dataset.id; off.has(k) ? off.delete(k) : off.add(k);
+      P.setSetting("companion.tabs_off", [...off]); CUSTOM.cpTabs(el); $(`[data-id="${k}"] [data-eye]`, el).focus();
+    });
+    sortable(el.firstElementChild, { item: ".sh-lay-r", grip: ".sh-lay-g", list: ".sh-cptabs", done: () => P.setSetting("companion.tabs", $$(".sh-lay-r", el).map(r => r.dataset.id)) });
+  },
+  cpPlace(el) {
+    const c = S.settings.companion, pick = (key, label, list) => `<select class="sh-select" data-k="${key}" aria-label="${label}">${list.map(([v, l]) => `<option value="${v}" ${c[key] === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+    el.innerHTML = `${pick("side", "Side", [["left", "Left"], ["right", "Right"]])}${pick("align", "Height on the screen", [["top", "Top"], ["middle", "Middle"], ["bottom", "Bottom"]])}<div class="sh-scr" aria-hidden="true"><i></i></div>`;
+    $$("select", el).forEach(s => s.onchange = () => { P.setSetting(`companion.${s.dataset.k}`, s.value); drawPlace(); });
+    drawPlace();
+  },
   quietHours(el) {
     const r = S.settings.alert_rules || {};
     el.innerHTML = `<div class="sh-quiet" ${r.hours ? "" : "hidden"}><input class="sh-input" type="time" data-q="from" value="${esc(r.from || "22:00")}" aria-label="From"><span>to</span><input class="sh-input" type="time" data-q="to" value="${esc(r.to || "08:00")}" aria-label="To">

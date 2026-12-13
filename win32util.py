@@ -41,6 +41,12 @@ user32.SetForegroundWindow.argtypes = (wintypes.HWND,)
 user32.MonitorFromWindow.argtypes = (wintypes.HWND, wintypes.DWORD)
 user32.MonitorFromWindow.restype = wintypes.HMONITOR
 user32.IsWindowVisible.argtypes = (wintypes.HWND,)
+user32.SetLayeredWindowAttributes.argtypes = (
+    wintypes.HWND,
+    wintypes.DWORD,
+    wintypes.BYTE,
+    wintypes.DWORD,
+)
 user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
 user32.AttachThreadInput.argtypes = (wintypes.DWORD, wintypes.DWORD, wintypes.BOOL)
 try:
@@ -60,7 +66,7 @@ SWP_NOACTIVATE, SWP_SHOWWINDOW = 0x0010, 0x0040
 SW_HIDE, SW_SHOW = 0, 5
 GWL_EXSTYLE = -20
 WS_EX_TRANSPARENT, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW = 0x20, 0x80, 0x40000
-WS_EX_NOACTIVATE = 0x08000000
+WS_EX_NOACTIVATE, WS_EX_LAYERED = 0x08000000, 0x80000
 
 
 class RECT(ctypes.Structure):
@@ -148,6 +154,14 @@ def show_no_activate(hwnd, x, y, w, h):
 def toolwindow(hwnd):
     """No taskbar button."""
     set_ex_style(hwnd, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW)
+
+
+def set_opacity(hwnd, percent: int):
+    """Not the form's own Opacity: that hides a window that Win32 showed."""
+    if percent >= 100:
+        return set_ex_style(hwnd, 0, WS_EX_LAYERED)
+    set_ex_style(hwnd, WS_EX_LAYERED, 0)
+    user32.SetLayeredWindowAttributes(hwnd, 0, round(percent * 2.55), 0x2)  # LWA_ALPHA
 
 
 def hide(hwnd):
