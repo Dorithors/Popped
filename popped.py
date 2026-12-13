@@ -39,6 +39,7 @@ if "--demo" in sys.argv:  # Keep demo data away from your real data.
         demo_base = HERE
     os.environ.setdefault("POPPED_DATA", str(demo_base / "data-demo"))
 
+import alertrules  # noqa: E402
 import backend  # noqa: E402
 import backup  # noqa: E402
 import api  # noqa: E402
@@ -645,7 +646,7 @@ class MainWindow:
         state = self.b.user.get("perfect") or {}
         told = state.get("told") or []
         new = [] if self.visible() else [a for a in celebrate.waiting(self.b) if a not in told]
-        if not new:
+        if not new or alertrules.waiting(self.b):
             return
         name = self.b._games_by_id[new[-1]]["name"]
         self.tray.notify(f"You got 100% in {name}!"[:63], "Click to celebrate!", "")
@@ -658,7 +659,7 @@ class MainWindow:
 
     def update_offer(self, version: str) -> bool:
         """Only while the window is hidden: otherwise the top bar shows it."""
-        if self.visible() or self.b.settings.get("quiet"):
+        if self.visible() or self.b.settings.get("quiet") or alertrules.waiting(self.b):
             return False
         text = "Click to see what's new and update."
         return self.tray.notify(f"Popped {version} is available", text, "#/settings/updates")

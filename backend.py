@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Any
 
 import requests
 
+import alertrules
+
 
 try:  # Optional: faster reading and writing of big JSON files.
     import orjson
@@ -170,18 +172,20 @@ DEFAULT_SETTINGS = {
     "close_action": "ask",  # Closing the window: "ask", "tray" or "quit".
     "quiet": False,  # Quiet mode: only achievement popups, nothing else shows by itself.
     # Only alerts for things you set up yourself are on from the start.
+    # Each alert: "off", "app" (only in Popped) or "windows" (a notification too).
     "alerts": {
-        "sales": False,
-        "friends": False,
-        "streak": False,
-        "patches": True,
-        "deadlines": True,
-        "events": False,
-        "challenges": False,
-        "unobtainable": False,
-        "added": "app",  # "app" (a message in Popped), "windows" (a notification too) or "off".
+        "sales": "off",
+        "friends": "off",
+        "streak": "off",
+        "patches": "windows",
+        "deadlines": "windows",
+        "events": "off",
+        "challenges": "off",
+        "unobtainable": "off",
+        "added": "app",
         "streak_time": "20:00",
     },
+    "alert_rules": alertrules.DEFAULTS,  # Quiet hours, games and friends.
     "hide_spoilers": True,  # Blur hidden achievements you haven't unlocked yet.
     "start_page": "home",  # "home" or "last": the page Popped opens on.
     "home_almost": True,  # Home: games with only a few achievements left.
@@ -203,11 +207,15 @@ OLD_ALERTS = ("sales", "friends", "streak", "events", "challenges", "unobtainabl
 
 def keep_old_defaults(saved) -> dict:
     """Settings saved by 0.3.2 or older: what was on without being saved stays on."""
-    if not isinstance(saved, dict) or not saved or saved.get("_calm_v"):
+    if not isinstance(saved, dict) or not saved:
+        return saved
+    if saved.get("_calm_v"):
+        saved["alerts"] = alertrules.modes(saved.get("alerts"))
         return saved
     for name, keys in (("alerts", OLD_ALERTS), ("companion", ("auto_open",))):
         old = saved.get(name) if isinstance(saved.get(name), dict) else {}
         saved[name] = {**dict.fromkeys(keys, True), **old}
+    saved["alerts"] = alertrules.modes(saved["alerts"])
     return saved
 
 
@@ -759,8 +767,10 @@ class Backend(
         }
         if self.settings.get("theme") not in ("dark", "light", "system"):
             self.settings["theme"] = "dark"
-        if self.settings["alerts"]["added"] not in ("app", "windows", "off"):
-            self.settings["alerts"]["added"] = "app"
+        alerts = self.settings["alerts"]
+        for kind in alertrules.KINDS:
+            alerts[kind] = alertrules.clean_mode(alerts[kind], DEFAULT_SETTINGS["alerts"][kind])
+        self.settings["alert_rules"] = alertrules.clean(self.settings.get("alert_rules"))
         if self.settings.get("low_res") not in ("game", "always", "off"):
             self.settings["low_res"] = "game"
 

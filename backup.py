@@ -19,6 +19,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
+import alertrules
 import backend
 
 META = "popped-backup.json"
@@ -336,7 +337,7 @@ class AutoBackup:
             return False
         result = self.run()
         late = now - (info.get("last") or info.get("since") or now)
-        tell = self.notify and not self.b.settings.get("quiet")
+        tell = self.notify and not self.b.settings.get("quiet") and not alertrules.waiting(self.b)
         if not result["ok"] and late > 2 * WEEK and not info.get("warned") and tell:
             text = f"No backup for two weeks. {result['message']}"
             self.notify("Automatic backup", text, "#/settings/backup")
@@ -490,6 +491,7 @@ class BackupApi:
         saved = data.get("settings")
         saved = saved if isinstance(saved, dict) else {}
         saved = {k: v for k, v in saved.items() if k not in backend.SECRETS}
+        saved["alerts"] = alertrules.modes(saved.get("alerts"))
         b.settings = {**backend.typed_merge(backend.DEFAULT_SETTINGS, saved), **keep}
         b.clean_settings()
         b.save_settings()

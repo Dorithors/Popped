@@ -135,6 +135,7 @@ export async function mount(root) {
         <button class="sh-ico sh-lowres" id="shLowRes" hidden>${I.leaf}</button>
         <button class="sh-streak" id="shStreak" hidden></button>
         <div class="sh-sync" id="shSync"></div>
+        <button class="sh-ico sh-bell" id="shBell" hidden>${I.bell}<b></b></button>
         <button class="sh-upd" id="shUpd" hidden>${I.download}<span>Update</span></button>
       </div>
     </header>
@@ -171,6 +172,15 @@ export async function mount(root) {
   P.on("nav", n => { $("#shBack").disabled = !n.back; $("#shFwd").disabled = !n.forward; });
   const drawUpdate = v => { const b = $("#shUpd"); b.hidden = !v; b.title = `Popped ${v} is available. See what's new and update.`; };
   $("#shUpd").onclick = () => P.openUpdate();
+  // Alerts you haven't seen yet. Gone once you've opened it.
+  const bell = $("#shBell");
+  P.on("status", st => { const n = st.alerts || 0; bell.hidden = !n; bell.title = P.plural(n, "new alert"); $("b", bell).textContent = n > 9 ? "9+" : n; });
+  bell.onclick = async () => {
+    const list = (await P.api.alerts()).history.filter(a => a.new).slice(0, 8);
+    const m = menu(bell, `<div class="sh-alerts">${list.map(a => `<a class="sh-alert-r" href="${esc(a.route || "#/settings/alerts")}"><b>${esc(a.title)}</b><span>${esc(a.text)}</span><em>${P.ago(a.t)}</em></a>`).join("")}<a class="sh-alert-all" href="#/settings/alerts">All alerts</a></div>`, { cls: "sh-bellm", align: "right" });
+    m.addEventListener("click", e => { if (e.target.closest("a")) closeMenu(); });
+    await P.api.alerts_seen(); bell.hidden = true;
+  };
   P.on("update", drawUpdate); drawUpdate(P.update);
   P.on("status", drawSync);
   P.on("status", st => drawDownloads(st.downloads || []));

@@ -130,6 +130,7 @@ class Api(
             "session": b.session_status(),
             "low_res": b.low_res(),
             "quiet": bool(b.settings["quiet"]),
+            "alerts": b.ui_hooks["alerts"].fresh() if "alerts" in b.ui_hooks else 0,
             "perfect": celebrate.waiting(b) if b.ui_hooks.get("visible", lambda: True)() else [],
             "update": b.updater.offer() if getattr(b, "updater", None) else "",
         }

@@ -1953,3 +1953,17 @@ html[data-density="roomy"] {
 .sh-srow:is(.c-menuSounds, .c-alertSound) .sh-sc { display: block; }
 .sh-srow:is(.c-menuSounds, .c-alertSound) .sh-snd-r > b { width: auto; flex: 1; }
 .sh-srow:is(.c-menuSounds, .c-alertSound) .sh-select { width: 150px; }
+
+/* Alerts: the bell, quiet hours and rules. */
+.sh-bell { position: relative; }
+.sh-bell[hidden] { display: none; }
+.sh-bell b { position: absolute; top: -2px; right: -3px; min-width: 14px; padding: 0 3px; border-radius: 7px; background: var(--blue); color: var(--acc-t, #fff); font: 700 10px/14px var(--font, "Segoe UI", sans-serif); text-align: center; }
+.sh-bellm { width: 360px; padding: 8px; }
+.sh-alert-all { padding: 8px 8px 2px; font-size: 12px; color: var(--t3); } .sh-alert-all:hover { color: var(--t1); }
+.sh-quiet { display: flex; align-items: center; gap: 8px; color: var(--t3); font-size: 13px; } .sh-quiet[hidden] { display: none; }
+.sh-quiet input.sh-input[type=time] { flex: none; width: 112px; min-width: 0; color-scheme: dark; } html[data-theme="light"] .sh-quiet input.sh-input[type=time] { color-scheme: light; }
+.sh-rule-t { display: block; font-style: normal; font-size: 12px; color: var(--blue-2); margin-top: 2px; }
+.sh-rules { gap: 12px; } .sh-rule-r { display: flex; align-items: center; gap: 12px; } .sh-rule-r span { width: 70px; color: var(--t2); } .sh-rule-r select { flex: 1; }
+.sh-rule-c { display: flex; align-items: center; gap: 8px; color: var(--t2); }
+.sh-rules > div:has(> .sh-goal-list) { display: flex; flex-direction: column; gap: 6px; min-height: 0; } .sh-rules > div[hidden] { display: none !important; }
+.sh-rules .sh-goal-list { max-height: 240px; }

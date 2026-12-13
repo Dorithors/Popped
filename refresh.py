@@ -14,6 +14,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 import requests
 
+import alertrules
 import backend
 import celebrate
 
@@ -652,6 +653,8 @@ class RefreshPart(backend.BackendPart):
         found = []
         for g in games:
             if g["appid"] not in old or g["appid"] in hidden or celebrate.is_perfect(g):
+                continue
+            if not alertrules.wants(self, "added", g["appid"]):
                 continue
             had = {a["api"] for a in old[g["appid"]]["achievements"]}
             new = [a for a in g["achievements"] if a["api"] not in had]

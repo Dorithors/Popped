@@ -1400,6 +1400,7 @@ P.SETTINGS_ALIAS = { accounts: "account", hide: "library", pace: "difficulty", t
 P.settingsModel = () => {
   const s = S.settings, n = s.notify || {}, pace = S.pace || {}, al = s.alerts || {}, dc = s.discord || {}, cp = s.companion || {};
   const pct = v => Math.round(v * 100) + "%", x = v => "×" + (+v).toFixed(2), raw = v => (+v).toFixed(1);
+  const alert = (kind, label, sub) => ({ type: "select", path: `alerts.${kind}`, label, sub, value: al[kind], rules: kind, options: [["off", "Off"], ["app", "Only in Popped"], ["windows", "Windows notification"]] });
   const head = label => ({ type: "head", label });
   return [
     /* ---------------- General ---------------- */
@@ -1547,21 +1548,24 @@ P.settingsModel = () => {
       { type: "number", path: "friends.max_friends", label: "Friends to compare", sub: "Most recently online first", value: s.friends.max_friends, min: 1, max: 300, step: 1 },
       { type: "number", path: "friends.max_shared_games", label: "Shared games per friend", sub: "More is more accurate, but slower", value: s.friends.max_shared_games, min: 5, max: 500, step: 5 },
     ] },
-    { id: "alerts", group: "Friends & alerts", title: "Alerts", lead: "Windows notifications from Popped, also when it runs in the tray.", rows: [
+    { id: "alerts", group: "Friends & alerts", title: "Alerts", lead: "What you haven't seen yet also waits at the bell in the top bar.", rows: [
       { type: "toggle", path: "quiet", label: "Quiet mode", sub: "Only achievement popups. No notifications, messages or celebrations, and the companion doesn't open by itself. Also in the tray menu.", value: !!s.quiet },
       head("What you get"),
-      { type: "toggle", path: "alerts.sales", label: "Wishlist sales", sub: "A game on your wishlist goes on sale", value: !!al.sales },
-      { type: "toggle", path: "alerts.friends", label: "Friends", sub: "A friend 100%s a game you both own, or passes you in one", value: !!al.friends },
-      { type: "toggle", path: "alerts.challenges", label: "Friend challenges", sub: "Last week's results on Monday, and when someone wins a race to 100%", value: !!al.challenges },
-      { type: "toggle", path: "alerts.unobtainable", label: "Achievements that can't be unlocked any more", sub: "Steam Hunters marks an achievement you still need in a game you're hunting", value: !!al.unobtainable },
-      { type: "select", path: "alerts.added", label: "New achievements in finished games", sub: "A game you have at 100% gets new ones", value: al.added || "app",
-        options: [["app", "A message in Popped"], ["windows", "A notification too"], ["off", "Off"]] },
-      { type: "toggle", path: "alerts.patches", label: "Updates to tracked games", sub: "Patch notes for games you track", value: al.patches !== false },
-      { type: "toggle", path: "alerts.events", label: "In-game events", sub: "An event starts in a game you're hunting, or ends while you still need its achievements", value: !!al.events },
-      { type: "toggle", path: "alerts.deadlines", label: "Deadline reminders", sub: "Before and on the day of your deadline", value: al.deadlines !== false },
-      { type: "toggle", path: "alerts.streak", label: "Streak reminder", sub: "In the evening, when your streak would end today", value: !!al.streak },
-      { type: "select", path: "alerts.streak_time", label: "Remind me at", value: al.streak_time || "20:00",
+      alert("sales", "Wishlist sales", "A game on your wishlist goes on sale"),
+      alert("friends", "Friends", "A friend 100%s a game you both own, or passes you in one"),
+      alert("challenges", "Friend challenges", "Last week's results on Monday, and when someone wins a race to 100%"),
+      alert("unobtainable", "Achievements that can't be unlocked any more", "Steam Hunters marks an achievement you still need in a game you're hunting"),
+      alert("added", "New achievements in finished games", "A game you have at 100% gets new ones"),
+      alert("patches", "Game updates", "Patch notes for the games you track, or the ones you pick"),
+      alert("events", "In-game events", "An event starts in a game you're hunting, or ends while you still need its achievements"),
+      alert("deadlines", "Deadline reminders", "Before and on the day of your deadline"),
+      alert("streak", "Streak reminder", "In the evening, when your streak would end today"),
+      { type: "select", path: "alerts.streak_time", label: "Remind me at", sub: "For the streak reminder", value: al.streak_time || "20:00",
         options: ["18:00", "19:00", "20:00", "21:00", "22:00", "23:00"].map(t => [t, t]) },
+      head("Quiet hours"),
+      { type: "custom", id: "quietHours", label: "Quiet hours", sub: "No Windows notifications between these times. Achievement popups still show." },
+      { type: "toggle", path: "alert_rules.playing", label: "Wait while you play", sub: "Notifications wait until you close your game", value: !!s.alert_rules?.playing },
+      { type: "toggle", path: "alert_rules.later", label: "Tell me afterwards", sub: "One notification with what you missed. Without it, you only see them at the bell in Popped.", value: s.alert_rules?.later !== false },
       head("Sound"),
       { type: "custom", id: "alertSound", label: "Notification sound", sub: "Your own sound is as loud as your achievement popups." },
       head("Check it"),

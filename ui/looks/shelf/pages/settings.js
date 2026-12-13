@@ -45,6 +45,7 @@ function wire(r, el) {
   else if (r.type === "buttons") $$("[data-b]", el).forEach(b => b.onclick = () => r.buttons[+b.dataset.b][1]());
   else if (r.type === "custom") CUSTOM[r.id]?.(el);
   else if (r.type === "key") keyRow(r.id, el);
+  if (r.rules) rulesButton(r, el);
 }
 /* A shortcut: click the key to record a new one. */
 function keyRow(id, el) {
@@ -75,7 +76,77 @@ P.on("settings", () => $$(".sh-keyrow").forEach(el => {
   if (!$(".rec", el) && $(".sh-keymsg", el)?.hidden) keyRow(el.dataset.key, el);
 }));
 P.on("keys", () => { $$(".sh-keyrow").forEach(el => keyRow(el.dataset.key, el)); setTimeout(checkGlobal, 1200); });
+/* Alerts: which games and friends count, and the rest of its rules. */
+const RULES = { sales: ["pick", "sale"], friends: ["tracked", "pick", "friends"], unobtainable: ["tracked", "pick"], added: ["pick"], patches: ["pick"], events: ["tracked", "pick"], challenges: [], deadlines: [], streak: [] };
+const ruleOf = kind => S.settings.alert_rules?.kinds?.[kind] || {};
+function ruleText(kind) {
+  const r = ruleOf(kind), out = [];
+  if (r.friends?.length) out.push(P.plural(r.friends.length, "friend"));
+  if (r.games === "tracked") out.push("games you track");
+  if (r.games === "pick") out.push(P.plural((r.appids || []).length, "game"));
+  if (r.sale) out.push(`${r.sale}% off or more`);
+  if (r.always) out.push("also in quiet hours");
+  return out.join(" · ");
+}
+function rulesButton(r, el) {
+  const row = el.closest(".sh-srow"), draw = () => {
+    $(".sh-rule-t", row)?.remove();
+    const text = ruleText(r.rules);
+    if (text) $(".sh-sl", row).insertAdjacentHTML("beforeend", `<em class="sh-rule-t">Only: ${esc(text)}</em>`.replace("Only: also", "Also"));
+  };
+  el.insertAdjacentHTML("beforeend", `<button class="sh-btn ghost" title="Rules for this alert">Rules…</button>`);
+  el.lastChild.onclick = () => editRules(r, draw);
+  draw();
+}
+async function editRules(r, done) {
+  const kind = r.rules, can = RULES[kind], rule = ruleOf(kind), wish = kind === "sales";
+  const ids = new Set(rule.appids || []), who = new Set(rule.friends || []);
+  const normal = { sales: "Every game on your wishlist", patches: "Games you track", added: "Every finished game", friends: "Every game you both own" }[kind] || "Every game you're hunting";
+  const ov = P.overlay(`<div class="sh-goalpick sh-rules"><h3>${esc(r.label)}</h3>
+    ${can.includes("sale") ? `<label class="sh-rule-r"><span>At least</span><select class="sh-select" id="ruSale">${[0, 10, 20, 25, 33, 50, 60, 75, 80, 90].concat(rule.sale || []).filter((v, i, a) => a.indexOf(v) === i).sort((a, b) => a - b).map(v => `<option value="${v}" ${(rule.sale || 0) === v ? "selected" : ""}>${v ? v + "% off" : "Any discount"}</option>`).join("")}</select></label>` : ""}
+    ${can.includes("pick") ? `<label class="sh-rule-r"><span>Games</span><select class="sh-select" id="ruGames"><option value="">${normal}</option>${can.includes("tracked") ? `<option value="tracked" ${rule.games === "tracked" ? "selected" : ""}>Only games you track</option>` : ""}<option value="pick" ${rule.games === "pick" ? "selected" : ""}>Only games you pick</option></select></label><div id="ruGl" hidden></div>` : ""}
+    ${can.includes("friends") ? `<label class="sh-rule-r"><span>Friends</span><select class="sh-select" id="ruWho"><option value="">Every friend</option><option value="pick" ${who.size ? "selected" : ""}>Only friends you pick</option></select></label><div id="ruFl" hidden></div>` : ""}
+    <label class="sh-rule-c"><input type="checkbox" id="ruAlways" ${rule.always ? "checked" : ""}>Also during quiet hours and while you play</label>
+    <div class="sh-goal-acts"><span class="sh-sp"></span><button class="sh-btn ghost" id="ruNo">Cancel</button><button class="sh-btn primary" id="ruOk">Save</button></div></div>`, "sh-goal-ov");
+  /* A list to tick, with a search box. The ones you picked come first. */
+  const list = (box, items, set) => {
+    items.sort((a, b) => set.has(b[0]) - set.has(a[0]) || a[1].localeCompare(b[1]));
+    box.innerHTML = items.length ? `<input class="sh-input" placeholder="Search" aria-label="Search"><div class="sh-goal-list">${items.map(([id, name], i) => `<label data-n="${esc(name.toLowerCase())}"><input type="checkbox" data-i="${i}" ${set.has(id) ? "checked" : ""}><div><b>${esc(name)}</b></div></label>`).join("")}</div>` : `<div class="sh-dim small">Nothing to pick from yet.</div>`;
+    $$("[data-i]", box).forEach(c => c.onchange = () => { const id = items[+c.dataset.i][0]; c.checked ? set.add(id) : set.delete(id); });
+    const q = $(".sh-input", box); if (q) q.oninput = () => $$("label", box).forEach(l => l.hidden = !l.dataset.n.includes(q.value.trim().toLowerCase()));
+  };
+  const games = $("#ruGames", ov), friends = $("#ruWho", ov);
+  const showGames = async () => {
+    const box = $("#ruGl", ov); box.hidden = games.value !== "pick"; if (box.hidden || box.innerHTML) return;
+    let items = wish ? (await P.data.wishlist()).items : (await P.data.lib()).games;
+    if (kind === "added") items = items.filter(g => g.done);
+    else if (kind === "events" || kind === "unobtainable") items = items.filter(g => !g.done);
+    if (box.isConnected) list(box, items.map(g => [g.appid, g.name]), ids);
+  };
+  const showFriends = async () => {
+    const box = $("#ruFl", ov); box.hidden = friends.value !== "pick"; if (box.hidden || box.innerHTML) return;
+    const r = await P.data.friendsList();
+    if (box.isConnected) list(box, r.friends.map(f => [f.steamid, f.name || "?"]), who);
+  };
+  if (games) { games.onchange = showGames; showGames(); }
+  if (friends) { friends.onchange = showFriends; showFriends(); }
+  $("#ruNo", ov).onclick = () => P.closeOverlay();
+  $("#ruOk", ov).onclick = () => {
+    if (games?.value === "pick" && !ids.size) return P.toast("Pick at least one game.");
+    if (friends?.value === "pick" && !who.size) return P.toast("Pick at least one friend.");
+    P.setSetting(`alert_rules.kinds.${kind}`, { games: games?.value || "", appids: [...ids], friends: friends?.value === "pick" ? [...who] : [], sale: +($("#ruSale", ov)?.value || 0), always: $("#ruAlways", ov).checked });
+    P.closeOverlay(); done();
+  };
+}
 const CUSTOM = {
+  quietHours(el) {
+    const r = S.settings.alert_rules || {};
+    el.innerHTML = `<div class="sh-quiet" ${r.hours ? "" : "hidden"}><input class="sh-input" type="time" data-q="from" value="${esc(r.from || "22:00")}" aria-label="From"><span>to</span><input class="sh-input" type="time" data-q="to" value="${esc(r.to || "08:00")}" aria-label="To">
+      <select class="sh-select" data-q="days" aria-label="Days">${[["all", "Every day"], ["weekdays", "Monday to Friday"], ["weekend", "Weekend"]].map(([v, l]) => `<option value="${v}" ${r.days === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+      <label class="sh-tog"><input type="checkbox" ${r.hours ? "checked" : ""}><span></span></label>`;
+    $(".sh-tog input", el).onchange = e => { $(".sh-quiet", el).hidden = !e.target.checked; P.setSetting("alert_rules.hours", e.target.checked); };
+    $$("[data-q]", el).forEach(i => i.onchange = () => { if (!i.value) return void (i.value = S.settings.alert_rules[i.dataset.q]); P.setSetting(`alert_rules.${i.dataset.q}`, i.value); });
+  },
   ...STYLE_ROWS,
   lookPicker(el) {
     const cur = P.lookById(S.settings.look);

@@ -8,6 +8,7 @@ import threading
 import time
 from datetime import date, datetime
 
+import alertrules
 import backend
 import challenges
 import forecast
@@ -15,6 +16,15 @@ import forecast
 ALERTS_FILE = backend.DATA / "alerts.json"
 DEFAULTS = backend.DEFAULT_SETTINGS["alerts"]
 HOUR, DAY = 3600, 86400
+# An alert's kind in the history → its setting.
+SETTING = {
+    "sale": "sales",
+    "friend": "friends",
+    "patch": "patches",
+    "deadline": "deadlines",
+    "event": "events",
+    "challenge": "challenges",
+}
 
 
 def plural(n: int, word: str) -> str:
@@ -58,18 +68,63 @@ class Alerts:
             backend.save_json(ALERTS_FILE, self.data)
 
     def push(self, kind: str, title: str, text: str, route: str = "", quiet: bool = False):
-        """Saves the alert and shows it in Windows (quiet, or Quiet mode: only saves it)."""
-        self.data["history"].insert(
-            0, {"t": time.time(), "kind": kind, "title": title, "text": text, "route": route}
-        )
+        """Saves the alert and shows it in Windows, if your rules say so.
+
+        `quiet`: Popped shows its own message for it. `new` in the history: you haven't seen it
+        yet, so the bell in Popped shows it. `held`: the notification waits for a better moment.
+        """
+        entry = {"t": time.time(), "kind": kind, "title": title, "text": text, "route": route}
+        self.data["history"].insert(0, entry)
         del self.data["history"][100:]
+        setting = SETTING.get(kind, kind)
+        if kind != "test" and not quiet:
+            entry["new"] = True
+            if self.settings.get(setting) == "windows" and not self.app.settings.get("quiet"):
+                always = alertrules.rule(self.app, setting).get("always")
+                if not always and alertrules.waiting(self.app):
+                    entry["held"] = True
+                elif self.tell(title, text, route):
+                    entry.pop("new")
+        elif kind == "test":
+            self.tell(title, text, route)
         self.save()
-        if quiet or (self.app.settings.get("quiet") and kind != "test"):
-            return
+
+    def tell(self, title: str, text: str, route: str) -> bool:
         try:
-            self.notify(title, text, route)
+            return self.notify(title, text, route) is not False
         except Exception:  # noqa: BLE001
-            pass
+            return False
+
+    def fresh(self) -> int:
+        """Alerts you haven't seen yet, for the bell. Quiet mode: none."""
+        if self.app.settings.get("quiet"):
+            return 0
+        return sum(1 for x in self.data["history"] if x.get("new"))
+
+    def seen(self):
+        for x in self.data["history"]:
+            x.pop("new", None)
+            x.pop("held", None)
+        self.save()
+
+    def tell_held(self):
+        """Quiet hours are over: one notification for everything that waited."""
+        held = [x for x in self.data["history"] if x.get("held")]
+        if not held or alertrules.waiting(self.app):
+            return
+        for x in held:
+            x.pop("held")
+        quiet = self.app.settings.get("quiet")
+        if self.app.settings["alert_rules"]["later"] and not quiet:
+            if len(held) == 1:
+                x = held[0]
+                if self.tell(x["title"], x["text"], x["route"]):
+                    x.pop("new", None)
+            else:
+                names = ", ".join(x["title"] for x in held[:3])
+                more = f" and {len(held) - 3} more" if len(held) > 3 else ""
+                self.tell(f"You missed {len(held)} alerts", names + more, "#/settings/alerts")
+        self.save()
 
     def start(self):
         threading.Thread(target=self.loop, daemon=True, name="alerts").start()
@@ -78,6 +133,10 @@ class Alerts:
     def loop(self):
         time.sleep(45)  # Let startup settle first.
         while True:
+            try:
+                self.tell_held()
+            except Exception:  # noqa: BLE001
+                pass
             for kind, (check, every) in self.checks.items():
                 if (
                     self.settings.get(kind) in (None, False, "off")
@@ -111,7 +170,8 @@ class Alerts:
             self.save()
 
     def check_sales(self):
-        wishlist = self.app.wishlist
+        app = self.app
+        wishlist = app.wishlist
         if (
             time.time() - (wishlist.get("refreshed_at") or 0) > 20 * HOUR
             and not wishlist.get("running")
@@ -128,7 +188,14 @@ class Alerts:
         self.save()
         if before is None:
             return
-        new = [i for i in items if discounts[str(i["appid"])] > before.get(str(i["appid"]), 0)]
+        least = alertrules.rule(app, "sales").get("sale", 0)
+        new = [
+            i
+            for i in items
+            if discounts[str(i["appid"])] > before.get(str(i["appid"]), 0)
+            and discounts[str(i["appid"])] >= least
+            and alertrules.wants(app, "sales", i["appid"])
+        ]
         if not new:
             return
         hours = {i["appid"]: self.app.time_100(i["appid"])[0] for i in new}
@@ -177,6 +244,8 @@ class Alerts:
                 game, old = games.get(appid), (before.get(steamid) or {}).get(appid)
                 if not game or old is None or n <= old or sent >= 4:
                     continue
+                if not alertrules.wants(app, "friends", appid, steamid):
+                    continue
                 who, have, total = (
                     names.get(steamid, "A friend"),
                     mine.get(appid, 0),
@@ -203,7 +272,11 @@ class Alerts:
     def check_patches(self):
         seen = self.state.setdefault("patch", {})
         first = not seen
-        for appid in list(self.app.user.get("tracked", []))[:30]:
+        rule = alertrules.rule(self.app, "patches")
+        games = self.app.user.get("tracked", [])
+        if rule.get("games") == "pick":
+            games = rule.get("appids") or []
+        for appid in list(games)[:30]:
             news = backend.steam_get(
                 "ISteamNews/GetNewsForApp/v2/",
                 {
@@ -226,7 +299,7 @@ class Alerts:
             known = str(appid) in seen
             seen[str(appid)] = latest["gid"]
             if known and not first and time.time() - latest.get("date", 0) < 7 * DAY:
-                name = (self.app._games_by_id.get(appid) or {}).get("name", "A tracked game")
+                name = (self.app._games_by_id.get(appid) or {}).get("name", "One of your games")
                 self.push(
                     "patch",
                     f"{name} got an update",
@@ -248,8 +321,11 @@ class Alerts:
         for g in app.lib.get("games", []):
             appid = g["appid"]
             got = sum(a["achieved"] for a in g["achievements"])
-            hunting = appid in app.user.get("tracked", []) or (
-                got and got < g["total_ach"] and g.get("last_played", 0) > recent
+            hunting = appid in (alertrules.rule(app, "unobtainable").get("appids") or [])
+            hunting = (
+                hunting
+                or appid in app.user.get("tracked", [])
+                or (got and got < g["total_ach"] and g.get("last_played", 0) > recent)
             )
             unob = set(app.unobtainable(appid))
             known = set(seen.get(str(appid)) or [])
@@ -259,6 +335,8 @@ class Alerts:
                 seen.pop(str(appid), None)
             new = [a for a in g["achievements"] if a["api"] in unob - known and not a["achieved"]]
             if first or not hunting or not new:
+                continue
+            if not alertrules.wants(app, "unobtainable", appid):
                 continue
             names = ", ".join(a["name"] for a in new[:2]) + (
                 f" and {len(new) - 2} more" if len(new) > 2 else ""
@@ -319,6 +397,7 @@ class Alerts:
                 continue
             sent = seen.setdefault(f"{e['appid']}:{e['start']}:{e['title'][:40]}", [])
             route = f"#/game/{e['appid']}"
+            mute = first or not alertrules.wants(self.app, "events", e["appid"])
             left = (
                 f" You have {plural(e['seasonal'], 'seasonal achievement')} left there."
                 if e.get("seasonal")
@@ -327,7 +406,7 @@ class Alerts:
             ends = forecast.fmt_day(e["end"])
             if "start" not in sent:
                 sent.append("start")
-                if not first:
+                if not mute:
                     self.push(
                         "event",
                         f"Event on now in {e['game']}",
@@ -336,7 +415,7 @@ class Alerts:
                     )
             if e.get("seasonal") and e["end"] - now < 2 * DAY and "ending" not in sent:
                 sent.append("ending")
-                if not first:
+                if not mute:
                     self.push(
                         "event",
                         f"{e['game']}: event ends {ends}",
@@ -433,6 +512,12 @@ class AlertsApi:
     def alerts(self):
         a = self._b.ui_hooks.get("alerts")
         return {"history": (a.data["history"] if a else [])[:50], "running": bool(a)}
+
+    def alerts_seen(self):
+        a = self._b.ui_hooks.get("alerts")
+        if a:
+            a.seen()
+        return True
 
     def test_alert(self):
         a = self._b.ui_hooks.get("alerts")
