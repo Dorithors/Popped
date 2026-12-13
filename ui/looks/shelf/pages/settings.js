@@ -1,5 +1,6 @@
 /* Shelf: Settings. */
 import { av, I } from "../shared.js";
+import { STYLE_ROWS } from "./style.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 export async function pSettings(main, arg) {
@@ -75,6 +76,7 @@ P.on("settings", () => $$(".sh-keyrow").forEach(el => {
 }));
 P.on("keys", () => { $$(".sh-keyrow").forEach(el => keyRow(el.dataset.key, el)); setTimeout(checkGlobal, 1200); });
 const CUSTOM = {
+  ...STYLE_ROWS,
   lookPicker(el) {
     const cur = P.lookById(S.settings.look);
     el.innerHTML = `<span class="sh-dim">${esc(cur?.name || "")} (inspired by ${esc(cur?.inspired || "")})</span><button class="sh-btn">${I.look}Change look…</button>`;

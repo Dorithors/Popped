@@ -74,7 +74,7 @@ Use the dark theme, the light one, or the same as Windows.
 
 ### And also
 - **In-game companion:** a window on your second monitor, or an overlay, with your map, checklist, guides and notes. Make your own pin map or save a link to your favourite map (Map Genie maps show inside the companion). It can open by itself when you start a game, if you turn that on, and it closes with the game. Put the window where you like, it opens there next time. The hotkey is Ctrl+Shift+Tab, and you can change it.
-- **Text size:** make everything bigger or smaller, from 90% to 150%, in **Settings › Look & window** or with Ctrl + and Ctrl −.
+- **Text size:** make everything bigger or smaller, from 90% to 150%, in **Settings › Style** or with Ctrl + and Ctrl −.
 - **Downloads:** a bar at the bottom shows what Steam is downloading. Click it for the queue and recently updated games.
 - **Recent games:** start them from Popped's tray icon or by right-clicking it on the taskbar.
 - **Low-resource mode:** while a game runs, Popped waits with its downloads and uses less memory when its window is hidden. It catches up when you stop playing.

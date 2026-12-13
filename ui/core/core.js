@@ -227,7 +227,7 @@ try { document.documentElement.dataset.frame = P.IS_APP ? localStorage.getItem("
 const darkQuery = matchMedia("(prefers-color-scheme: dark)");
 function applyTheme(pref) {
   const t = pref === "light" || (pref === "system" && !darkQuery.matches) ? "light" : "dark";
-  document.documentElement.dataset.theme = t;
+  document.documentElement.dataset.theme = P.skinMode || t;   // Some themes are only dark or only light.
   try { localStorage.setItem("popped.theme", pref || "dark"); } catch (e) { /* ignore */ }
 }
 try { applyTheme(localStorage.getItem("popped.theme") || "dark"); } catch (e) { applyTheme("dark"); }
@@ -274,7 +274,7 @@ if (P.IS_APP) {
 }
 /* How you left the pages (sorts, filters, cover size): in the page's own storage for a fast start,
    and in Popped's data, because that storage is tied to an address and can be gone after a restart. */
-const KEPT = /^(shelf\.|cp\.|popped\.(export|lastPage)$)/;
+const KEPT = /^(shelf\.|cp\.|popped\.(export|lastPage|style|css)$)/;
 let keepNew = {}, keepTimer = 0, viewRead = false;
 P.kept = (key, dflt = "") => { try { return localStorage.getItem(key) ?? dflt; } catch (e) { return dflt; } };
 P.keep = (key, value) => {   // null removes it.
@@ -285,6 +285,7 @@ P.keep = (key, value) => {   // null removes it.
   keepNew[key] = v; clearTimeout(keepTimer); keepTimer = setTimeout(sendKept, 400);
 };
 function sendKept() { const send = keepNew; keepNew = {}; api.save_view(send).catch(() => {}); }
+addEventListener("pagehide", () => { if (Object.keys(keepNew).length) sendKept(); });
 /* Once per start. True when the page's own copy was missing something. */
 function readView(view) {
   if (viewRead || P.IS_WEB || !view) return false;
@@ -309,7 +310,7 @@ async function loadBootstrap() {
   S.text_used = b.text_used ?? S.settings.text_size ?? 100;
   applyTheme(S.settings.theme || "dark");
   if (!P.IS_APP) browserZoom(S.settings.text_size || 100);
-  P.artBase = b.art_base || ""; P.ownArt = b.own_art || {};
+  P.artBase = b.art_base || ""; P.ownArt = b.own_art || {}; P.background = b.background || 0;
   P.setFavicon();
   try { localStorage.setItem("popped.startPage", S.settings.start_page || "home"); } catch (e) { /* ignore */ }
   return b;
@@ -597,8 +598,9 @@ P.registerLook = look => { LOOK = look; };
 P.currentLook = () => LOOK;
 function loadLook(id) {
   return new Promise((res, rej) => {
-    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = `looks/${id}/look.css`; css.onerror = () => window.popRetry?.(); document.head.appendChild(css);
-    const js = document.createElement("script"); js.type = "module"; js.src = `looks/${id}/look.js`; js.onload = res; js.onerror = () => { window.popRetry?.(); rej(new Error("The look didn't load")); }; document.body.appendChild(js);
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = `looks/${id}/look.css`; css.onerror = () => window.popRetry?.();
+    const styled = new Promise(r => { css.onload = r; }); document.head.appendChild(css);
+    const js = document.createElement("script"); js.type = "module"; js.src = `looks/${id}/look.js`; js.onload = () => styled.then(res); js.onerror = () => { window.popRetry?.(); rej(new Error("The look didn't load")); }; document.body.appendChild(js);
   });
 }
 
@@ -1338,13 +1340,22 @@ P.settingsModel = () => {
       { type: "custom", id: "accountList", label: "Accounts on this PC", sub: "Each account has its own library, notes and settings. Switching restarts Popped." },
       { type: "custom", id: "accountAdd", label: "Add an account", sub: "Profile link, custom URL or SteamID64. Their game details need to be public. Your API key is used for it too." },
     ] },
-    { id: "look", group: "General", title: "Look & window", rows: [
-      { type: "custom", id: "lookPicker", label: "Look", sub: "Each look is a full layout. Switching reloads the window." },
-      { type: "select", path: "theme", label: "Theme", sub: "Follow Windows uses the app mode from Windows' colour settings.", value: s.theme || "dark",
+    { id: "style", group: "General", title: "Style", rows: [
+      { type: "custom", id: "themes", label: "Theme", sub: "Most of them are always dark or always light, and have their own colours." },
+      { type: "custom", id: "accent", label: "Accent colour", sub: "For buttons, progress bars and links" },
+      { type: "select", path: "theme", label: "Dark or light", sub: "For the themes that can be both. Follow Windows uses the app mode from Windows' colour settings.", value: s.theme || "dark",
         options: [["dark", "Dark"], ["light", "Light"], ["system", "Follow Windows"]], changed: v => P.setTheme(v) },
       { type: "select", path: "text_size", label: "Text size", value: String(s.text_size || 100),
         sub: S.text_used < (s.text_size || 100) ? `This screen fits up to ${S.text_used}%, so that's used. Ctrl + and Ctrl − change it too.` : "Makes everything bigger or smaller. Ctrl + and Ctrl − change it too.",
         options: P.TEXT_SIZES.map(n => [String(n), n === 100 ? "100% (normal)" : n + "%"]), changed: v => P.setTextSize(+v) },
+      { type: "custom", id: "background", label: "Background", sub: "A picture behind Popped. Dim keeps the text easy to read." },
+      { type: "custom", id: "font", label: "Font", sub: "Any font on this PC" },
+      { type: "custom", id: "density", label: "Spacing", sub: "How much room rows, panels and covers get" },
+      { type: "custom", id: "themeFile", label: "Theme files", sub: "Share your style, or open one from someone else" },
+      head("Advanced"),
+      { type: "custom", id: "ownCss", label: "Your own CSS", sub: "Restyle anything. You see it first, and it goes back by itself if you don't keep it. Files from the internet don't load." } ] },
+    { id: "look", group: "General", title: "Look & window", rows: [
+      { type: "custom", id: "lookPicker", label: "Look", sub: "Each look is a full layout. Switching reloads the window." },
       { type: "select", path: "low_res", label: "Low-resource mode", value: s.low_res || "game",
         sub: "Background downloads wait, animations and videos stop, and the hidden window uses less memory. Popups keep working.",
         options: [["game", "While a game runs"], ["always", "Always"], ["off", "Off"]] },
@@ -1615,6 +1626,7 @@ P.on("homeDrawn", () => setTimeout(() => P.saveSnapshot(), 4000));
     bootingFromSnap = false;
     if (S.settings.look !== look0.id) { localStorage.removeItem(SNAP_KEY); location.reload(); return; }
     if (S.viewChanged) { location.reload(); return; }       // The look already read the old ones.
+    P.emit("booted");
     await onRoute();
     poll();
     updWatch();
@@ -1627,6 +1639,7 @@ P.on("homeDrawn", () => setTimeout(() => P.saveSnapshot(), 4000));
   document.documentElement.dataset.look = look.id;
   await loadLook(look.id);
   await LOOK.mount(P.$("#app")); sessionStorage.removeItem("popped.retry");
+  P.emit("booted");
   await onRoute();
   poll();
   updWatch();

@@ -331,7 +331,7 @@ const closeTitle = () => { $("#cpClose").title = "Hide" + (st.settings?.hotkey ?
   const s = await api.companion_state(null);
   st.settings = s.settings; closeTitle(); P.artBase = s.art_base || ""; P.ownArt = s.own_art || {};
   lastReq = (s.req || [0])[0]; lastRun = s.running || 0;
-  const b = await api.bootstrap(); P.state.settings = b.settings;
+  const b = await api.bootstrap(); P.state.settings = b.settings; P.drawStyle();
   const asked = (s.req || [])[2] > Date.now() / 1000 - 30 ? s.req[1] : 0;   // Opened from a game page: show that game.
   if (asked && asked !== s.appid) await load(asked, true);
   else if (s.appid) await load(s.appid, false); else { head(s); draw(); }

@@ -25,6 +25,7 @@ import refresh
 import report
 import steamlocal
 import store
+import ui_style
 import updater
 
 
@@ -41,6 +42,7 @@ class Api(
     friends.FriendsApi,
     live.LiveApi,
     ownart.OwnArtApi,
+    ui_style.StyleApi,
     celebrate.CelebrateApi,
     store.StoreApi,
     feeds.FeedsApi,
@@ -76,6 +78,7 @@ class Api(
             "art_base": f"http://127.0.0.1:{b.art_port}" if b.art_port else "",
             "view": self._view(),
             "own_art": ownart.every() if b.art_port else {},
+            "background": ui_style.version() if b.art_port else 0,
             "frame": "custom" if b.ui_hooks.get("win") else "native",
             "text_used": getattr(b, "text_used", None),
             "icon": self.app_icon(),

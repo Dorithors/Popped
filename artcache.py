@@ -29,6 +29,7 @@ import backend
 import maps
 import ownart
 import steamlocal
+import ui_style
 
 ART = backend.ROOT / "art"  # Shared by every account.
 KINDS = ("cover", "hero", "logo", "header", "icon")
@@ -305,6 +306,8 @@ def serve(b) -> int:
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
+                if parts == ["background"]:
+                    return self.send_file(ui_style.background())
                 if parts == ["appicon.png"]:
                     return self.send_file(appicon.current(backend.DATA)[1])
                 if len(parts) == 2 and parts[0] == "mapimg" and numbered:

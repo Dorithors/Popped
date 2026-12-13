@@ -1,5 +1,6 @@
 /* Shelf: the title row, top bar and left game list. */
 import { updateDownloadsPage } from "./pages/downloads.js";
+import { wireEggs } from "./eggs.js";
 import { wireMenus } from "./menus.js";
 import { libDraw } from "./pages/library.js";
 import { inOrder, isOn, openPanel, readLayout, saveLayout } from "./layout.js";
@@ -31,6 +32,7 @@ export function customizeTabs(id) {
   if (id) $(`[data-id="${id}"] input`, p)?.focus();
 }
 function wireTabs() {
+  new ResizeObserver(() => $("#shMe").classList.toggle("over", $(".sh-tabs").scrollWidth > $(".sh-tabs").clientWidth)).observe($(".sh-tabs"));
   $(".sh-tabs").onwheel = e => { $(".sh-tabs").scrollLeft += e.deltaY; };   // More tabs than fit.
   $(".sh-tabs").oncontextmenu = e => {
     e.preventDefault();
@@ -121,7 +123,7 @@ function wireTitle() {
 }
 
 export async function mount(root) {
-  wireMenus();
+  wireMenus(); wireEggs();
   root.innerHTML = `<div class="sh">
     ${titleRow()}
     <header class="sh-top">
