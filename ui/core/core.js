@@ -282,7 +282,7 @@ if (P.IS_APP) {
 }
 /* How you left the pages (sorts, filters, cover size): in the page's own storage for a fast start,
    and in Popped's data, because that storage is tied to an address and can be gone after a restart. */
-const KEPT = /^(shelf\.|cp\.|popped\.(export|lastPage|style|css)$)/;
+const KEPT = /^(shelf\.|cp\.|popped\.(export|lastPage|style|css|share)$)/;
 let keepNew = {}, keepTimer = 0, viewRead = false;
 P.kept = (key, dflt = "") => { try { return localStorage.getItem(key) ?? dflt; } catch (e) { return dflt; } };
 P.keep = (key, value) => {   // null removes it.

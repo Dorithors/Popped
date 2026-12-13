@@ -145,8 +145,21 @@ body > *:not(#app) { app-region: no-drag; }
 .pc-share-ov .pc-ov-box { width: min(980px, 94vw); }
 .pc-share { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; font-family: var(--font, "Segoe UI", system-ui, sans-serif); color: #dcdedf; background: #1b2129; }
 .pc-share h3 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: #c6d4df; }
-.pc-share-img { aspect-ratio: 1200 / 630; background: #12161c; display: grid; place-items: center; color: #8b929a; }
-.pc-share-img img { width: 100%; height: 100%; display: block; }
+.pc-share-img { height: min(515px, calc(100vh - 345px)); background: #12161c; display: grid; place-items: center; color: #8b929a; overflow: hidden; }
+.pc-share-img img { width: 100%; height: 100%; min-height: 0; object-fit: contain; display: block; }
+.pc-share-img.busy img { opacity: .55; }
+.pc-share-o { display: flex; flex-wrap: wrap; gap: 10px 22px; font-size: 13px; }
+.pc-share-f { display: flex; align-items: center; gap: 8px; }
+.pc-share-f > span { color: #8f98a0; }
+.pc-share-seg { display: flex; }
+.pc-share-seg button { background: #2a3240; color: #c6d4df; border: 0; padding: 6px 12px; font: inherit; cursor: pointer; }
+.pc-share-seg button:hover { background: #3d4450; color: #fff; }
+.pc-share-seg button[aria-pressed="true"] { background: var(--acc, #1a9fff); color: var(--acc-t, #fff); }
+.pc-share-f select { background: #2a3240; color: #dcdedf; border: 0; padding: 6px 8px; font: inherit; }
+.pc-share-parts { flex-basis: 100%; flex-wrap: wrap; gap: 6px 16px; }
+.pc-share-parts label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.pc-share-parts input { accent-color: var(--acc, #1a9fff); margin: 0; }
+.pc-share-o :focus-visible { outline: 2px solid var(--acc2, #66c0f4); outline-offset: 2px; }
 .pc-share-b { display: flex; align-items: center; gap: 8px; }
 .pc-share-msg { flex: 1; font-size: 12.5px; color: #b8bcbf; }
 .pc-share-b > button, .pc-share-show { background: #3d4450; color: #fff; border: 0; padding: 8px 14px; cursor: pointer; font: inherit; }

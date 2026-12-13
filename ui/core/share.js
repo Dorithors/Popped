@@ -82,12 +82,13 @@ function scrim(ctx, from, to, x0, x1) {   // A dark fade so text stays readable.
   g.addColorStop(0, from); g.addColorStop(1, to);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 }
-async function footer(ctx, y = H - 46) {
-  const p = P.state.player || {};
+async function footer(ctx, o, y = H - 46) {
+  const p = o.on("name") ? P.state.player || {} : {};
+  if (o.tint) { ctx.fillStyle = o.tint; ctx.fillRect(0, H - 6, W, 6); }
   const av = await img(p.avatar);
   if (av) ctx.drawImage(av, 56, y - 22, 36, 36);
   text(ctx, p.name || "", av ? 104 : 56, y + 3, { size: 20, weight: 600, color: C.t2, base: "middle", max: 600 });
-  text(ctx, "made with Popped", W - 56, y + 3, { size: 16, color: C.t3, align: "right", base: "middle" });
+  if (o.on("made")) text(ctx, "made with Popped", W - 56, y + 3, { size: 16, color: C.t3, align: "right", base: "middle" });
 }
 function canvas() {
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
@@ -97,8 +98,14 @@ function canvas() {
 const fmtDay = t => new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
 const nf = n => P.nf.format(n);
 
+/* The unlocks on a card: your rarest, latest or first ones. */
+const pick = (all, list, n) => all.filter(x => x.achieved && (list === "rarest" ? x.pct != null : x.t)).sort((x, y) => list === "latest" ? y.t - x.t : list === "first" ? x.t - y.t : x.pct - y.pct).slice(0, n);
+
+/* For the designs in cards.js. */
+P.cardKit = { pick, load, img, art, cover, contain, text, title, cup, bar, fmtDay, nf, C, FONT };
+
 /* ---------- cards ---------- */
-async function gameCard(g) {
+async function gameCard(g, o) {
   const [cv, ctx] = canvas();
   const a = g.assets || {};
   const [hero, logo] = await Promise.all([art(g.appid, "hero", [a.hero, a.sg_hero, a.header]), art(g.appid, "logo", [a.sg_logo])]);
@@ -113,36 +120,36 @@ async function gameCard(g) {
     cup(ctx, 56, y - 4, 56, C.gold);
     text(ctx, "100%", 128, y + 44, { size: 64, weight: 700, color: C.gold });
     text(ctx, g.total_ach === 1 ? "The only achievement" : `All ${g.total_ach} achievements`, 56, y + 92, { size: 24, weight: 600, color: C.t1 });
-    text(ctx, [g.completed_at ? `Completed ${fmtDay(g.completed_at)}` : "", g.playtime_h ? `${nf(Math.round(g.playtime_h))} hours played` : ""].filter(Boolean).join("  ·  "), 56, y + 126, { size: 20, color: C.t2, max: 640 });
+    text(ctx, [g.completed_at && o.on("date") ? `Completed ${fmtDay(g.completed_at)}` : "", g.playtime_h && o.on("hours") ? `${nf(Math.round(g.playtime_h))} hours played` : ""].filter(Boolean).join("  ·  "), 56, y + 126, { size: 20, color: C.t2, max: 640 });
   } else {
     text(ctx, `${g.unlocked}`, 56, y + 50, { size: 64, weight: 700 });
     const w = ctx.measureText(`${g.unlocked}`).width;
     text(ctx, ` / ${g.total_ach}`, 56 + w, y + 50, { size: 34, weight: 400, color: C.t2 });
-    bar(ctx, 56, y + 70, 520, 8, pct, C.blue);
-    text(ctx, `${Math.floor(pct)}% of the achievements${g.playtime_h ? `  ·  ${nf(Math.round(g.playtime_h))} hours played` : ""}`, 56, y + 110, { size: 22, color: C.t2, max: 640 });
+    bar(ctx, 56, y + 70, 520, 8, pct, o.tint || C.blue);
+    text(ctx, `${Math.floor(pct)}% of the achievements${g.playtime_h && o.on("hours") ? `  ·  ${nf(Math.round(g.playtime_h))} hours played` : ""}`, 56, y + 110, { size: 22, color: C.t2, max: 640 });
   }
-  const got = (g.achievements || []).filter(x => x.achieved && x.icon).sort((p, q) => (p.pct ?? 100) - (q.pct ?? 100)).slice(0, 8);
+  const got = pick((g.achievements || []).filter(x => x.icon), o.list, 8);
   const icons = await Promise.all(got.map(x => img(x.icon)));
   if (got.length) {
-    text(ctx, g.done ? "Rarest unlocks" : "Rarest so far", 56, 426, { size: 15, weight: 700, color: C.t3 });
+    text(ctx, o.list === "latest" ? "Latest unlocks" : o.list === "first" ? "First unlocks" : g.done ? "Rarest unlocks" : "Rarest so far", 56, 426, { size: 15, weight: 700, color: C.t3 });
     got.forEach((x, i) => {
       const ix = 56 + i * 82;
       if (icons[i]) ctx.drawImage(icons[i], ix, 440, 64, 64);
-      text(ctx, x.pct == null ? "" : `${x.pct}%`, ix + 32, 526, { size: 14, color: x.pct < 5 ? C.gold : C.t2, align: "center" });
+      text(ctx, x.pct == null ? "" : `${x.pct}%`, ix + 32, 526, { size: 14, color: x.pct != null && x.pct < 5 ? C.gold : C.t2, align: "center" });
     });
   }
-  await footer(ctx);
+  await footer(ctx, o);
   return cv;
 }
 
-async function profileCard(o) {
+async function profileCard(o, opt) {
   const [cv, ctx] = canvas();
   ctx.fillStyle = C.panel; ctx.fillRect(0, 0, W, 250);
   const av = await img(o.avatar);
   if (av) ctx.drawImage(av, 56, 50, 150, 150);
   title(ctx, o.name || "Me", 236, 112, 560, 52);
   text(ctx, [o.level != null ? `Level ${o.level}` : "", o.years ? `${o.years} years on Steam` : "", `${nf(o.games_ach || 0)} games with achievements`].filter(Boolean).join("  ·  "), 236, 182, { size: 21, color: C.t2, max: 900 });
-  const stats = [[nf(o.unlocked || 0), "achievements"], [String(o.perfect || 0), "perfect games"], [`${o.avg ?? 0}%`, "average completion"], [nf(o.hours || 0), "hours played"]];
+  const stats = [[nf(o.unlocked || 0), "achievements"], [String(o.perfect || 0), "perfect games"], [`${o.avg ?? 0}%`, "average completion"], ...(opt.on("hours") ? [[nf(o.hours || 0), "hours played"]] : [])];
   stats.forEach(([n, l], i) => {
     const x = 56 + i * 280;
     text(ctx, n, x, 318, { size: 44, weight: 300, color: i === 1 ? C.gold : C.t1 });
@@ -163,11 +170,11 @@ async function profileCard(o) {
     const ims = await Promise.all(rare.map(r => img(r.icon)));
     rare.forEach((r, i) => { if (ims[i]) ctx.drawImage(ims[i], 56 + i * 82, 416, 64, 64); text(ctx, `${r.pct}%`, 88 + i * 82, 502, { size: 14, color: C.gold, align: "center" }); });
   }
-  await footer(ctx);
+  await footer(ctx, opt);
   return cv;
 }
 
-async function yearCard(y) {
+async function yearCard(y, o) {
   const [cv, ctx] = canvas();
   ctx.fillStyle = C.panel; ctx.fillRect(0, 0, W, H - 92);
   text(ctx, String(y.year), 56, 108, { size: 84, weight: 700, color: C.gold });
@@ -182,7 +189,7 @@ async function yearCard(y) {
   months.slice(0, 12).forEach((m, i) => {
     const v = typeof m === "number" ? m : (m.n ?? m.count ?? 0);
     const h = Math.round(v / mx * bh);
-    ctx.fillStyle = v === mx ? C.gold : C.blue; ctx.fillRect(bx + i * step + 6, by - h, step - 12, h);
+    ctx.fillStyle = v === mx ? C.gold : o.tint || C.blue; ctx.fillRect(bx + i * step + 6, by - h, step - 12, h);
     text(ctx, "JFMAMJJASOND"[i], bx + i * step + step / 2, by + 24, { size: 14, color: C.t3, align: "center" });
   });
   const top = (y.top_games || []).slice(0, 4);
@@ -195,27 +202,64 @@ async function yearCard(y) {
       text(ctx, `${t.n}`, x, 486, { size: 18, weight: 600 }); text(ctx, " unlocks", x + ctx.measureText(`${t.n}`).width, 486, { size: 14, color: C.t3 });
     });
   }
-  await footer(ctx);
+  await footer(ctx, o);
   return cv;
 }
 
-/* ---------- preview dialog ---------- */
-const KINDS = { game: gameCard, profile: profileCard, year: yearCard };
+P.cardKit.normal = { game: gameCard, profile: profileCard, year: yearCard };
+
+/* ---------- the share window ---------- */
+const DESIGNS = [["normal", "Popped"], ["case", "Game case"], ["trading", "Trading card"], ["theme", "Theme"]];
+const SHAPES = [["wide", "Wide"], ["square", "Square"], ["tall", "Tall"]];
+const COLORS = [["own", "The design's own"], ["accent", "Your accent"], ["art", "From the game's art"]];
+const LISTS = [["rarest", "Rarest"], ["latest", "Latest"], ["first", "First"]];
+const PARTS = [["hours", "Hours played"], ["date", "Date finished"], ["name", "Your name"], ["seal", "Gold seal"], ["made", "Made with Popped"]];
+/* Your choices, kept for the next card. Each design has its own usual shape. */
+const readOpts = () => {
+  let o = {}; try { o = JSON.parse(P.kept("popped.share", "{}")) || {}; } catch (e) { /* damaged: start over */ }
+  const one = (v, list, d) => list.some(x => x[0] === v) ? v : d;
+  return { design: one(o.design, DESIGNS, "normal"), theme: P.CARD_THEMES.includes(o.theme) ? o.theme : "", shape: Object.fromEntries(DESIGNS.map(([d]) => [d, one(o.shape?.[d], SHAPES, d === "trading" ? "tall" : "wide")])),
+    color: one(o.color, COLORS, "own"), list: one(o.list, LISTS, "rarest"), off: Array.isArray(o.off) ? o.off.filter(x => PARTS.some(p => p[0] === x)) : [] };
+};
 P.shareCard = async (kind, data, name) => {
-  const ov = P.overlay(`<div class="pc-share"><h3>Share card</h3><div class="pc-share-img">Drawing…</div>
-    <div class="pc-share-b"><span class="pc-share-msg"></span><button class="pc-share-copy" disabled>Copy image</button><button class="pc-share-save" disabled>Save PNG</button></div></div>`, "pc-share-ov");
-  let url = "";
-  try {
-    const cv = await KINDS[kind](data);
-    url = cv.toDataURL("image/png");
-  } catch (e) {
-    ov.querySelector(".pc-share-img").textContent = "Something went wrong when drawing the card.";
-    return;
-  }
-  if (!ov.isConnected) return;
-  ov.querySelector(".pc-share-img").innerHTML = `<img src="${url}" alt="">`;
-  const msg = ov.querySelector(".pc-share-msg"), copy = ov.querySelector(".pc-share-copy"), save = ov.querySelector(".pc-share-save");
-  copy.disabled = save.disabled = false;
+  const ov = P.overlay(`<div class="pc-share"><h3>Share card</h3><div class="pc-share-img">Drawing…</div><div class="pc-share-o"></div>
+    <div class="pc-share-b"><span class="pc-share-msg" role="status"></span><button class="pc-share-copy" disabled>Copy image</button><button class="pc-share-save" disabled>Save PNG</button></div></div>`, "pc-share-ov");
+  const q = s => ov.querySelector(s), opts = readOpts(), pane = q(".pc-share-o"), msg = q(".pc-share-msg"), copy = q(".pc-share-copy"), save = q(".pc-share-save");
+  const mine = P.CARD_THEMES.includes(P.style().theme) ? P.style().theme : "", nameOf = id => P.THEMES.find(t => t.id === id)?.name || id;
+  let url = "", turn = 0;
+  const now = () => {   // What applies to this card.
+    const design = opts.design === "case" && kind !== "game" ? "normal" : opts.design;
+    return { design, theme: opts.theme || mine || P.CARD_THEMES[0], shape: opts.shape[design], color: design === "theme" ? "own" : opts.color, list: kind === "year" || kind === "profile" && opts.list === "first" ? "rarest" : opts.list, off: opts.off };
+  };
+  const seg = (key, label, list, v) => `<div class="pc-share-f"><span>${label}</span><div class="pc-share-seg" role="group" aria-label="${label}">${list.map(([id, t]) => `<button data-k="${key}" data-v="${id}" aria-pressed="${id === v}">${P.esc(t)}</button>`).join("")}</div></div>`;
+  const sel = (key, label, list, v) => `<label class="pc-share-f"><span>${label}</span><select data-k="${key}">${list.map(([id, t]) => `<option value="${id}" ${id === v ? "selected" : ""}>${P.esc(t)}</option>`).join("")}</select></label>`;
+  const form = () => {
+    const o = now(), n = o.design === "normal", at = document.activeElement?.closest?.(".pc-share-o [data-k]"), back = at && [at.dataset.k, at.dataset.v];
+    const parts = PARTS.filter(([id]) => id === "made" || id === "hours" && kind !== "year" || id === "date" && kind === "game" && (data.done || o.design === "case") || id === "name" && kind !== "profile" || id === "name" && n || id === "seal" && o.design === "case" && data.done);
+    pane.innerHTML = seg("design", "Design", DESIGNS.filter(d => d[0] !== "case" || kind === "game"), o.design)
+      + (o.design === "theme" ? sel("theme", "Theme", [...(mine ? [["", `Yours (${nameOf(mine)})`]] : []), ...P.CARD_THEMES.map(id => [id, nameOf(id)])], opts.theme || (mine ? "" : o.theme)) : "")
+      + seg("shape", "Shape", SHAPES, o.shape)
+      + (o.design === "theme" ? "" : sel("color", "Colour", COLORS.filter(c => c[0] !== "art" || o.design !== "case").filter(c => c[0] !== "art" || kind === "game" || !n), o.color === "art" && (o.design === "case" || n && kind !== "game") ? "own" : o.color))
+      + (kind === "year" || kind === "profile" && n ? "" : sel("list", "Unlocks", LISTS.filter(l => kind === "game" || l[0] !== "first"), o.list))
+      + `<div class="pc-share-f pc-share-parts"><span>Show</span>${parts.map(([id, t]) => `<label><input type="checkbox" data-k="part" data-v="${id}" ${o.off.includes(id) ? "" : "checked"}>${t}</label>`).join("")}</div>`;
+    if (back) [...pane.querySelectorAll(`[data-k="${back[0]}"]`)].find(x => x.dataset.v === back[1])?.focus();
+  };
+  const draw = async () => {
+    const my = ++turn, o = now(); copy.disabled = save.disabled = true; msg.textContent = ""; q(".pc-share-img").classList.add("busy");
+    let next = ""; try { next = (await P.drawCard(kind, data, o)).toDataURL("image/png"); } catch (e) { console.error(e); }
+    if (my !== turn || !ov.isConnected) return;
+    q(".pc-share-img").classList.remove("busy"); url = next;
+    if (!url) { q(".pc-share-img").textContent = "Something went wrong when drawing the card."; return; }
+    q(".pc-share-img").innerHTML = `<img src="${url}" alt="${P.esc(name || "Share card")}">`; copy.disabled = save.disabled = false;
+  };
+  const set = (k, v, el) => {
+    if (k === "part") opts.off = el.checked ? opts.off.filter(x => x !== v) : [...opts.off, v];
+    else if (k === "shape") opts.shape[now().design] = v; else opts[k] = v;
+    P.keep("popped.share", JSON.stringify(opts)); form(); draw();
+  };
+  pane.addEventListener("click", e => { const b = e.target.closest("button[data-k]"); if (b) set(b.dataset.k, b.dataset.v); });
+  pane.addEventListener("change", e => { const el = e.target; if (el.dataset.k) set(el.dataset.k, el.dataset.v ?? el.value, el); });
+  form(); draw();
   copy.onclick = async () => {
     try {
       const blob = await (await fetch(url)).blob();
