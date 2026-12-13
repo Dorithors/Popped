@@ -22,6 +22,7 @@ import library
 import live
 import ownart
 import pergame
+import presets
 import refresh
 import report
 import steamlocal
@@ -46,6 +47,7 @@ class Api(
     ownart.OwnArtApi,
     pergame.PerGameApi,
     ui_style.StyleApi,
+    presets.PresetsApi,
     uisounds.SoundsApi,
     celebrate.CelebrateApi,
     store.StoreApi,

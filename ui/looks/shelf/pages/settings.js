@@ -2,6 +2,7 @@
 import { av, I } from "../shared.js";
 import { sortable } from "../layout.js";
 import { STYLE_ROWS } from "./style.js";
+import { PRESET_ROWS } from "./presets.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 export async function pSettings(main, arg) {
@@ -172,6 +173,7 @@ const CUSTOM = {
     $$("[data-q]", el).forEach(i => i.onchange = () => { if (!i.value) return void (i.value = S.settings.alert_rules[i.dataset.q]); P.setSetting(`alert_rules.${i.dataset.q}`, i.value); });
   },
   ...STYLE_ROWS,
+  ...PRESET_ROWS,
   lookPicker(el) {
     const cur = P.lookById(S.settings.look);
     el.innerHTML = `<span class="sh-dim">${esc(cur?.name || "")} (inspired by ${esc(cur?.inspired || "")})</span><button class="sh-btn">${I.look}Change look…</button>`;

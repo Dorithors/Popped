@@ -4,7 +4,7 @@
  * from the stylesheets themselves: greys get the theme's tint, blues get the accent, the rest stays. */
 (() => {
 "use strict";
-const P = window.Popped, S = P.state, root = document.documentElement;
+const P = window.Popped, api = window.Popped.api, S = P.state, root = document.documentElement;
 
 P.DENSITY = [["compact", "Compact"], ["", "Normal"], ["roomy", "Roomy"]];
 const CSS_MAX = 40000;
@@ -268,9 +268,14 @@ P.drawStyle = drawKept;
 P.setStyle = patch => { P.keep("popped.style", JSON.stringify(P.cleanStyle({ ...P.style(), ...patch }))); return drawKept(); };
 
 /* Shows a style first and asks if you want it. Goes back by itself, so CSS can never lock you out. */
-P.tryStyle = (st, own, image = "") => new Promise(res => {
+P.tryStyle = async (st, own, image = "") => {
   testImage = image;
   draw(P.cleanStyle(st), own, false);
+  const keep = await askKeep("Keep this style?");
+  testImage = ""; if (!keep) drawKept();
+  return keep;
+};
+const askKeep = text => new Promise(res => {
   document.getElementById("pcTry")?.remove();
   const host = document.createElement("div"); host.id = "pcTry";
   host.style.cssText = "all:initial!important;position:fixed!important;left:0!important;right:0!important;bottom:56px!important;z-index:2147483647!important;display:flex!important;justify-content:center!important;pointer-events:none!important";
@@ -279,8 +284,8 @@ P.tryStyle = (st, own, image = "") => new Promise(res => {
     <span></span><button data-y style="border:0;padding:8px 16px;background:#1a6fb0;color:#fff;font:600 13px 'Segoe UI',sans-serif;cursor:pointer">Keep it</button>
     <button data-n style="border:0;padding:8px 16px;background:#3d4450;color:#fff;font:13px 'Segoe UI',sans-serif;cursor:pointer">Go back</button></div>`;
   let left = 20;
-  const say = () => { box.querySelector("span").textContent = `Keep this style? Goes back in ${left} s.`; };
-  const end = keep => { clearInterval(timer); host.remove(); testImage = ""; if (!keep) drawKept(); res(keep); };
+  const say = () => { box.querySelector("span").textContent = `${text} Goes back in ${left} s.`; };
+  const end = keep => { clearInterval(timer); host.remove(); res(keep); };
   const timer = setInterval(() => { left--; left > 0 ? say() : end(false); }, 1000);
   box.querySelector("[data-y]").onclick = () => end(true); box.querySelector("[data-n]").onclick = () => end(false);
   say(); root.append(host);
@@ -296,6 +301,33 @@ P.readThemeFile = text => {
   const own = P.cleanCss(typeof d.css === "string" ? d.css : "");
   return { name: String(d.name || "").slice(0, 60), style, css: own.css, dropped: own.dropped, image };
 };
+
+/* ---------- presets (presets.py) ---------- */
+/* What the page keeps, for saving a preset. */
+P.keptAll = () => Object.fromEntries(Object.keys(localStorage).filter(k => /^(shelf\.|popped\.(style|css)$)/.test(k)).map(k => [k, localStorage.getItem(k)]));
+async function switched(r) {
+  if (!r.ok) { P.toast(r.message); return false; }
+  await api.save_view(r.view);   // Before the reload reads it.
+  for (const [k, v] of Object.entries(r.view)) v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v);
+  localStorage.removeItem("popped.styleNow");
+  location.reload();
+  return true;
+}
+P.usePreset = async p => {
+  const r = await api.preset_use(p.id, P.keptAll());
+  if (r.ok) localStorage.setItem("popped.newPreset", JSON.stringify({ id: p.id, name: p.name, ask: r.theirs }));
+  return switched(r);
+};
+P.undoPreset = async () => { localStorage.removeItem("popped.newPreset"); return switched(await api.preset_undo()); };
+/* After the reload. Someone else's preset asks first, and goes back by itself. */
+P.on("booted", async () => {
+  let p = null; try { p = JSON.parse(localStorage.getItem("popped.newPreset")); } catch (e) { /* ignore */ }
+  if (!p || window.POPPED_NO_BOOT) return;
+  if (!p.ask) { localStorage.removeItem("popped.newPreset"); return P.toast(`${p.name} is on!`); }
+  if (!await askKeep(`Keep “${p.name}”?`)) return P.undoPreset();
+  localStorage.removeItem("popped.newPreset");
+  api.preset_change(p.id, "keep");
+});
 
 /* ---------- start ---------- */
 /* Last time's result first, so the window opens in your colours. */

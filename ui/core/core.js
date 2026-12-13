@@ -1427,6 +1427,10 @@ P.settingsModel = () => {
       { type: "custom", id: "themeFile", label: "Theme files", sub: "Share your style, or open one from someone else" },
       head("Advanced"),
       { type: "custom", id: "ownCss", label: "Your own CSS", sub: "Restyle anything. You see it first, and it goes back by itself if you don't keep it. Files from the internet don't load." } ] },
+    { id: "presets", group: "General", title: "Presets", lead: "Save how Popped looks and works, and switch between setups. Your games, keys, shortcuts and alerts aren't part of a preset.", rows: [
+      { type: "custom", id: "presets", label: "Your presets" },
+      { type: "custom", id: "presetFile", label: "From someone else", sub: "Adds a .poppedpreset file to your presets. Popped only changes when you use it." },
+    ] },
     { id: "look", group: "General", title: "Look & window", rows: [
       { type: "custom", id: "lookPicker", label: "Look", sub: "Each look is a full layout. Switching reloads the window." },
       { type: "select", path: "low_res", label: "Low-resource mode", value: s.low_res || "game",

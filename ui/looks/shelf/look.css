@@ -1900,8 +1900,17 @@ html[data-density="roomy"] {
 }
 
 /* Settings › Style. */
-.sh-srow:is(.c-themes, .c-ownCss, .c-background) { flex-direction: column; align-items: stretch; gap: 10px; }
-.sh-srow:is(.c-themes, .c-ownCss, .c-background) .sh-sc { justify-content: flex-start; flex-wrap: wrap; max-width: none; }
+.sh-srow:is(.c-themes, .c-ownCss, .c-background, .c-presets) { flex-direction: column; align-items: stretch; gap: 10px; }
+.sh-srow:is(.c-themes, .c-ownCss, .c-background, .c-presets) .sh-sc { justify-content: flex-start; flex-wrap: wrap; max-width: none; }
+.sh-pre { width: 100%; }
+.sh-pre-r { display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.sh-pre-r .sh-th { width: 92px; flex: none; display: block; }
+.sh-pre-r .sh-th i { height: 58px; margin: 0; }
+.sh-pre-n { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.sh-pre-n b { color: var(--t1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-pre-n span { color: var(--t3); font-size: 12px; }
+.sh-pre-on { color: var(--blue); font-weight: 600; padding: 0 12px; }
+.sh-pre-b { display: flex; gap: 8px; margin-top: 12px; }
 .sh-th { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 10px; width: 100%; }
 .sh-th button { border: 0; padding: 0; background: none; color: var(--t2); font: inherit; text-align: left; cursor: pointer; }
 .sh-th button:hover, .sh-th button.on { color: var(--tffffff, #fff); }
