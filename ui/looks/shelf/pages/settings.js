@@ -257,6 +257,30 @@ const CUSTOM = {
     $$("[data-reset]", el).forEach(b => b.onclick = async () => { await P.settingsApi.clearSound(style, b.dataset.reset); CUSTOM.sounds(el); });
     const ss = $("#shSteamSnd", el); if (ss) ss.onclick = async () => { await P.settingsApi.useSteamSound(style); CUSTOM.sounds(el); };
   },
+  /* Menu sounds: where each one comes from. */
+  async menuSounds(el, kinds = P.SOUNDS) {
+    const st = await P.api.menu_sounds(), from = k => S.settings.menu_sounds?.from?.[k] || "popped", alert = kinds[0][0] === "alert";
+    const choose = (k, v) => { P.setSetting(`menu_sounds.from.${k}`, v); P.loadSounds(k); };
+    const all = kinds.every(([k]) => st.steam.includes(k)) && !alert;
+    el.innerHTML = `<div class="sh-snd">${kinds.map(([k, label]) => `<div class="sh-snd-r" data-k="${k}"><b>${label}</b>
+        <select class="sh-select small" aria-label="${label}">${[["popped", alert ? "Windows' own" : "Popped's own"], ...(st.steam.includes(k) || from(k) === "steam" ? [["steam", "Steam's own"]] : []),
+          ...(st.files.includes(k) ? [["file", "Your file"]] : []), ["none", "No sound"]].map(([v, l]) => `<option value="${v}" ${from(k) === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+        ${alert ? "" : `<button class="sh-btn ghost small" data-try>${I.play}Test</button>`}
+        <label class="sh-btn ghost small sh-snd-pick">Choose file…<input type="file" accept=".mp3,.wav,.ogg,.m4a,audio/*" hidden></label></div>`).join("")}
+      ${alert ? "" : `<div class="sh-props-acts"><button class="sh-btn ghost small" data-all="popped">Use Popped's for all</button>${all ? `<button class="sh-btn ghost small" data-all="steam">Use Steam's for all</button>` : ""}</div>`}</div>`;
+    $$("[data-k]", el).forEach(row => {
+      const k = row.dataset.k;
+      $("select", row).onchange = e => { choose(k, e.target.value); if (!alert) P.playSound(k); };
+      if (!alert) $("[data-try]", row).onclick = () => P.playSound(k);
+      $("input", row).onchange = async e => {
+        const f = e.target.files[0]; if (!f || !(await P.settingsApi.setMenuSound(k, f)).ok) return;
+        choose(k, "file"); if (!alert) P.playSound(k);
+        CUSTOM.menuSounds(el, kinds);
+      };
+    });
+    $$("[data-all]", el).forEach(b => b.onclick = () => { for (const [k] of kinds) choose(k, b.dataset.all); CUSTOM.menuSounds(el, kinds); });
+  },
+  alertSound(el) { return CUSTOM.menuSounds(el, [["alert", "Notifications"]]); },
   async newsSources(el) {
     const groups = await P.data.newsGroups(), on = new Set(S.settings.news_sources || groups.map(g => g[0]));
     el.innerHTML = `<div class="sh-checks">${groups.map(([k, l, sites]) => `<label><input type="checkbox" value="${k}" ${on.has(k) ? "checked" : ""}><span><b>${esc(l)}</b><em>${esc(sites.length ? sites.join(", ") : "News about games you own, from Steam")}</em></span></label>`).join("")}</div>`;

@@ -1947,3 +1947,9 @@ html[data-density="roomy"] {
 .sh-rar label { display: flex; align-items: center; gap: 6px; width: 170px; color: var(--t2); font-size: 13px; }
 .sh-rar [data-rm]:disabled { visibility: hidden; }
 .sh-rar .sh-props-acts { margin-top: 4px; }
+
+/* Settings: menu sounds. */
+.sh-srow:is(.c-menuSounds, .c-alertSound) { flex-direction: column; align-items: stretch; gap: 10px; }
+.sh-srow:is(.c-menuSounds, .c-alertSound) .sh-sc { display: block; }
+.sh-srow:is(.c-menuSounds, .c-alertSound) .sh-snd-r > b { width: auto; flex: 1; }
+.sh-srow:is(.c-menuSounds, .c-alertSound) .sh-select { width: 150px; }

@@ -185,6 +185,23 @@ class Overlay:
         finally:
             self.busy = False
 
+    def alert_sound(self) -> bool:
+        """Plays your own sound for a notification. False: Windows plays its own."""
+        import uisounds
+
+        chosen = uisounds.source(self.b.settings, "alert")
+        if chosen == "none":
+            return True
+        sound = uisounds.data_url("alert", chosen)
+        if not sound or not self.ready.is_set():
+            return False
+        if win32 and not win32.takes_notifications():
+            return True  # Windows shows nothing now, so no sound either.
+        volume = float(self.b.settings["notify"].get("volume", 0.8))
+        call = f"window.playFile({json.dumps(sound)}, {volume})"
+        threading.Thread(target=lambda: self.win.evaluate_js(call), daemon=True).start()
+        return True
+
     def rect(self, payload) -> tuple[int, int, int, int]:
         """(x, y, w, h) in screen pixels for this popup."""
         scale = float(payload.get("scale", 1))
@@ -420,9 +437,12 @@ WINDOW_FILE = backend.DATA / "window.json"
 class MainWindow:
     """The app window with its tray icon, alerts, companion and Discord status."""
 
-    def __init__(self, webview, b: backend.Backend, icon_file: Path, start_hidden: bool):
+    def __init__(
+        self, webview, b: backend.Backend, icon_file: Path, start_hidden: bool, sound=None
+    ):
         import tray
 
+        self.alert_sound = sound
         self.webview, self.b, self.icon_file = webview, b, icon_file
         self.quitting = False
         self.start_hidden = start_hidden
@@ -476,6 +496,7 @@ class MainWindow:
             on_play=b.launch,
             quiet=lambda: b.settings["quiet"],
             on_quiet=self.toggle_quiet,
+            sound=self.alert_sound,
         ).start()
         alert_loop = alerts.Alerts(b, self.tray.notify).start()
         b.ui_hooks["visible"] = self.visible
@@ -857,7 +878,7 @@ def run_window(
     b.notifier = Notifier(b, overlay.show)
     b.notifier.start()
     if not notifier_only:
-        main_window = MainWindow(webview, b, icon_file, start_hidden)
+        main_window = MainWindow(webview, b, icon_file, start_hidden, overlay.alert_sound)
         main_window.setup()
         if route:  # Started from the taskbar's list: open that page.
             main_window.open_on_load(route)

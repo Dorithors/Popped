@@ -26,7 +26,7 @@ WM_TRAY = WM_USER + 20
 NIN_BALLOONUSERCLICK = WM_USER + 5
 NIM_ADD, NIM_MODIFY, NIM_DELETE = 0, 1, 2
 NIF_MESSAGE, NIF_ICON, NIF_TIP, NIF_INFO = 0x1, 0x2, 0x4, 0x10
-NIIF_USER, NIIF_LARGE_ICON = 0x4, 0x20
+NIIF_USER, NIIF_LARGE_ICON, NIIF_NOSOUND = 0x4, 0x20, 0x10
 MF_CHECKED = 0x8
 MF_STRING, MF_GRAYED, MF_SEPARATOR, TPM_RETURNCMD, TPM_RIGHTBUTTON = 0x0, 0x1, 0x800, 0x100, 0x2
 CMD_GAME = 2000  # Recent games are CMD_GAME + their place in the list.
@@ -191,7 +191,9 @@ class Tray:
         on_play=None,
         quiet=None,
         on_quiet=None,
+        sound=None,
     ):
+        self.sound = sound  # Plays your own sound. False: Windows plays its own.
         self.title, self.icon_path = title, icon
         self.on_open, self.on_refresh = on_open, on_refresh
         self.on_quit, self.on_click = on_quit, on_click
@@ -322,9 +324,10 @@ class Tray:
         nid = self.icon_data(NIF_INFO | NIF_ICON | NIF_TIP)
         nid.szInfoTitle = (title or "Popped")[:63]
         nid.szInfo = (text or " ")[:255]
-        nid.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON
+        own = NIIF_NOSOUND if self.sound and self.sound() else 0
+        nid.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON | own
         nid.hBalloonIcon = self.hicon_big or self.hicon
         if shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(nid)):
             return True
-        nid.dwInfoFlags, nid.hBalloonIcon = NIIF_USER, self.hicon  # Use the small icon.
+        nid.dwInfoFlags, nid.hBalloonIcon = NIIF_USER | own, self.hicon  # Use the small icon.
         return bool(shell32.Shell_NotifyIconW(NIM_MODIFY, ctypes.byref(nid)))

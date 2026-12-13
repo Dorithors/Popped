@@ -207,3 +207,10 @@ def focus(hwnd):
     user32.SetForegroundWindow(hwnd)
     if attach:
         user32.AttachThreadInput(their_thread, our_thread, False)
+
+
+def takes_notifications() -> bool:
+    """Does Windows show notifications now? Not over a full-screen game or a presentation."""
+    state = ctypes.c_int(5)
+    ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state))
+    return state.value in (5, 7)

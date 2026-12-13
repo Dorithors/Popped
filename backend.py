@@ -157,6 +157,7 @@ DEFAULT_SETTINGS = {
     "look": "",  # "" = not picked yet: the look picker shows first.
     "shelves": [],  # Your own shelves on Home.
     "nav_sounds": False,  # Menu sounds.
+    "menu_sounds": {"volume": 0.5, "from": {}},  # Which sound each action gets (uisounds.py).
     "companion": {
         "mode": "auto",
         "hotkey": "Ctrl+Shift+Tab",
@@ -527,6 +528,7 @@ import library  # noqa: E402
 import live  # noqa: E402
 import pergame  # noqa: E402
 import refresh  # noqa: E402
+import uisounds  # noqa: E402
 
 
 class Backend(
@@ -731,6 +733,7 @@ class Backend(
             vals.append(min(100.0, max(0.0, v)) if math.isfinite(v) else dflt)
         e, m, h = vals
         self.settings["diff"] = {**d, "easy": e, "moderate": min(m, e), "hard": min(h, m, e)}
+        self.settings["menu_sounds"] = uisounds.clean(self.settings.get("menu_sounds"))
         self.settings["rarity"] = clean_rarity(self.settings.get("rarity"))
         self.settings["shelves"] = [
             x

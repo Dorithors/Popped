@@ -68,7 +68,15 @@ const showSnapshot = html => { chrome({ name: "home" }); $("#shMain").innerHTML 
 P.on("refreshed", () => { drawMe(); sideChanged(); });
 
 /* Menu sounds. */
-const sounds = { select: [[1400, 0, .03, "triangle", .035]], move: [[900, 0, .02, "sine", .02]], back: [[700, 0, .04, "triangle", .03]] };
+const sounds = {
+  select: [[1400, 0, .03, "triangle", .035]],
+  page: [[620, 0, .07, "sine", .035], [930, .035, .1, "sine", .03]],
+  back: [[930, 0, .06, "sine", .03], [620, .035, .09, "sine", .035]],
+  open: [[520, 0, .09, "triangle", .03], [780, .045, .13, "sine", .03]],
+  close: [[780, 0, .06, "triangle", .025], [520, .04, .1, "sine", .03]],
+  on: [[880, 0, .04, "triangle", .035], [1320, .04, .07, "triangle", .03]],
+  off: [[1320, 0, .04, "triangle", .03], [880, .04, .07, "triangle", .035]],
+};
 
 /* Keys for the game you're looking at. */
 const gameKey = what => {

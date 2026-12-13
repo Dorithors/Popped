@@ -27,6 +27,7 @@ import report
 import steamlocal
 import store
 import ui_style
+import uisounds
 import updater
 
 
@@ -45,6 +46,7 @@ class Api(
     ownart.OwnArtApi,
     pergame.PerGameApi,
     ui_style.StyleApi,
+    uisounds.SoundsApi,
     celebrate.CelebrateApi,
     store.StoreApi,
     feeds.FeedsApi,

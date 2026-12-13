@@ -82,6 +82,7 @@ Use the dark theme, the light one, or the same as Windows.
 - **Keyboard shortcuts:** press ? to see them all, and set your own in **Settings › Keyboard shortcuts**. Two of them also work while you're in a game: the companion, and show or hide Popped.
 - **Calendar:** deadlines with reminders, Steam in-game events, and when you'll finish each game at your current pace.
 - **Your own art:** pick your own cover, background, logo, icon or wide picture for any game, from a file or from SteamGridDB. Right-click a game › Properties › Artwork.
+- **Menu sounds:** sounds for clicks, pages, panels, switches and notifications. Use Popped's, Steam's from your Steam install, or your own files. They're off until you switch them on.
 - **Your own rarity tiers:** choose the names, limits and colours, like "Legendary" for under 1%. They can show in popups too.
 - **Your own rules per game:** give a game another name, its own difficulty, or its own popup style and sounds. It's all in Properties.
 - **Quiet mode:** one switch, and only achievement popups show up by themselves. It's in **Settings › Alerts** and in the tray menu.

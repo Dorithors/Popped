@@ -296,6 +296,20 @@ function finished(){
   if (window.pywebview?.api?.done) window.pywebview.api.done();
   else if (window.parent !== window) window.parent.postMessage({type: "popped-done"}, "*");
 }
+/* Your own sound for a Windows notification. Not new Audio(): that waits until this window shows. */
+let alertAudio = null, alertLast = null;
+window.playFile = async function(src, volume){
+  try {
+    const a = alertAudio = alertAudio || new AudioContext();
+    const raw = Uint8Array.from(atob(src.slice(src.indexOf(",") + 1)), c => c.charCodeAt(0));
+    const s = a.createBufferSource(), g = a.createGain();
+    s.buffer = await a.decodeAudioData(raw.buffer); await a.resume();
+    g.gain.value = Math.max(0, Math.min(1, volume));
+    s.connect(g); g.connect(a.destination);
+    s.onended = () => { window.lastSound = "alert"; if (alertLast === s) a.suspend(); };
+    alertLast = s; s.start();
+  } catch (e) { window.lastSound = "alert failed: " + (e && e.name); }
+};
 window.showNotification = function(p){
   const stage = document.getElementById("stage");
   stage.innerHTML = "";

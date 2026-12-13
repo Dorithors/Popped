@@ -660,6 +660,7 @@ async function onRoute() {
     try { const saved = LOOK.save(); if (saved) pageCache.set(shownHash, { saved, t: Date.now() }); } catch (e) { console.error(e); }
     while (pageCache.size > PAGE_MAX) pageCache.delete(pageCache.keys().next().value);
   }
+  if (shownHash && shownHash !== hash) P.sound(kind === "back" || kind === "forward" ? "back" : "page");
   shownHash = hash;
   P.route = parse();
   // Not connected yet: everything needs your Steam account except Settings and the store.
@@ -744,11 +745,15 @@ document.addEventListener("keydown", e => {
 });
 
 /* Overlays (search, shortcuts). Each look styles .pc-overlay / .pc-search. */
-function closeOverlay() { document.querySelector(".pc-overlay")?.remove(); }
+function closeOverlay() {
+  const el = document.querySelector(".pc-overlay");
+  if (el) { el.remove(); P.sound("close"); }
+}
 function overlay(inner, cls = "") {
   closeOverlay();
   const el = document.createElement("div");
   el.className = `pc-overlay ${cls}`;
+  P.sound("open");
   el.innerHTML = `<div class="pc-ov-box" role="dialog">${inner}</div>`;
   el.addEventListener("mousedown", e => { if (e.target === el) closeOverlay(); });
   document.body.appendChild(el);
@@ -1321,25 +1326,69 @@ P.playDash = (video, mpdUrl, { maxHeight = 1080, ahead = 24 } = {}) => {
 };
 
 /* =================================================================== *
- *  Menu sounds (off by default, each look has its own)
- *  palette: { select: [[freqHz, startS, durS, type, gain], ...], move: [...], back: [...] }
+ *  Menu sounds (off by default). Each look has its own for every P.SOUNDS:
+ *  { select: [[freqHz, startS, durS, type, gain], ...], page: [...], ... }
+ *  You can also use Steam's or your own file (uisounds.py).
  * =================================================================== */
-let ac = null;
-P.sound = name => {
-  if (!S.settings.nav_sounds || !LOOK?.sounds?.[name]) return;
+P.SOUNDS = [["select", "Buttons"], ["page", "Opening a page"], ["back", "Back and forward"], ["open", "Opening a panel"],
+  ["close", "Closing a panel"], ["on", "Switching on"], ["off", "Switching off"]];
+const soundBufs = new Map();   // kind: a decoded file, or null for the look's own.
+let ac = null, soundNext = "", soundPlaying = null;
+const audio = () => ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+async function soundFile(kind) {
+  if (!soundBufs.has(kind)) soundBufs.set(kind, (async () => {
+    const url = await api.menu_sound(kind, S.settings.menu_sounds.from[kind]);
+    if (!url) return null;
+    const raw = atob(url.slice(url.indexOf(",") + 1));
+    return audio().decodeAudioData(Uint8Array.from(raw, c => c.charCodeAt(0)).buffer);
+  })().catch(e => { console.warn("menu sound:", e); return null; }));
+  return soundBufs.get(kind);
+}
+/* Plays a sound, also when menu sounds are off (the Test button). */
+P.playSound = async kind => {
+  const m = S.settings.menu_sounds || {}, from = m.from?.[kind] || "popped", vol = m.volume ?? .5;
+  if (from === "none" || !vol) return;
   try {
-    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const buf = from === "popped" ? null : await soundFile(kind);
+    audio();
+    if (ac.state === "suspended") ac.resume();
+    const out = ac.createGain(); out.connect(ac.destination);
+    if (buf) {   // A new one stops the last one, so long files don't pile up.
+      try { soundPlaying?.stop(); } catch { /* Already done. */ }
+      const src = soundPlaying = ac.createBufferSource();
+      out.gain.value = vol; src.buffer = buf; src.connect(out); src.start();
+      return;
+    }
+    out.gain.value = vol * 2;
     const t0 = ac.currentTime + 0.005;
-    LOOK.sounds[name].forEach(([f, at, dur, type = "sine", gain = 0.06]) => {
+    (LOOK?.sounds?.[kind] || []).forEach(([f, at, dur, type = "sine", gain = 0.06]) => {
       const o = ac.createOscillator(), g = ac.createGain();
-      o.type = type; o.frequency.value = f; o.connect(g); g.connect(ac.destination);
+      o.type = type; o.frequency.value = f; o.connect(g); g.connect(out);
       g.gain.setValueAtTime(0, t0 + at); g.gain.linearRampToValueAtTime(gain, t0 + at + 0.004);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + dur);
       o.start(t0 + at); o.stop(t0 + at + dur + 0.02);
     });
   } catch (e) { /* No audio. */ }
 };
-document.addEventListener("click", e => { if (e.target.closest("button, a, [data-snd], [data-appid]")) P.sound("select"); }, true);
+/* One click can do more: press a button, close a panel and open a page. Only the biggest one plays. */
+const SOUND_RANK = ["select", "on", "off", "close", "open", "page", "back"];
+P.sound = kind => {
+  if (!S.settings?.nav_sounds || !LOOK?.sounds) return;
+  if (!soundNext) setTimeout(() => { const k = soundNext; soundNext = ""; P.playSound(k); }, 25);
+  if (SOUND_RANK.indexOf(kind) > SOUND_RANK.indexOf(soundNext)) soundNext = kind;
+};
+/* Files are read before you need them. */
+P.loadSounds = kind => {
+  if (kind) soundBufs.delete(kind);
+  if (S.settings?.nav_sounds && LOOK?.sounds) for (const [k, v] of Object.entries(S.settings.menu_sounds?.from || {})) if (k !== "alert" && (v === "steam" || v === "file")) soundFile(k);
+};
+P.on("settings", () => P.loadSounds());
+P.on("routed", () => P.loadSounds());
+document.addEventListener("click", e => {
+  const el = e.target.closest("button, a, [data-snd], [data-appid]");
+  if (el && !el.disabled) P.sound("select");
+}, true);
+document.addEventListener("change", e => { if (e.target.type === "checkbox") P.sound(e.target.checked ? "on" : "off"); }, true);
 
 /* =================================================================== *
  *  Settings model. Each look draws these its own way.
@@ -1382,12 +1431,15 @@ P.settingsModel = () => {
       { type: "select", path: "low_res", label: "Low-resource mode", value: s.low_res || "game",
         sub: "Background downloads wait, animations and videos stop, and the hidden window uses less memory. Popups keep working.",
         options: [["game", "While a game runs"], ["always", "Always"], ["off", "Off"]] },
-      { type: "toggle", path: "nav_sounds", label: "Menu sounds", sub: "Clicks and chimes in the style of the look", value: !!s.nav_sounds },
       ...(P.IS_APP ? [{ type: "toggle", path: "native_titlebar", label: "Use the Windows title bar", sub: "Instead of the look's own. Changes the next time Popped starts.", value: !!s.native_titlebar }] : []),
       { type: "custom", id: "appIcon", label: "App icon", sub: "Window, taskbar, tray, notifications and shortcuts. Use your own .ico or .png (square, up to 2 MB)." },
       ...(P.IS_APP ? [{ type: "custom", id: "shortcuts", label: "Shortcuts", sub: "Popped on your desktop and in the Start menu" }] : []),
       { type: "custom", id: "tour", label: "Tour", sub: "A short walk through Popped, pointing at each part" },
       { type: "buttons", label: "Layout", sub: "Choose what shows and where. Right-click a tab to change the tabs.", buttons: [["Home", () => P.go("home/customize")], ["Tabs", () => P.currentLook()?.customize?.("tabs")], ["Game list", () => P.currentLook()?.customize?.("side")]] },
+      head("Menu sounds"),
+      { type: "toggle", path: "nav_sounds", label: "Menu sounds", sub: "A short sound for clicks, pages, panels and switches", value: !!s.nav_sounds },
+      { type: "range", path: "menu_sounds.volume", label: "Volume", value: s.menu_sounds?.volume ?? .5, min: 0, max: 1, step: .05, fmt: v => Math.round(v * 100) + "%" },
+      { type: "custom", id: "menuSounds", label: "Your own sounds", sub: "Choose one for each action, or use Steam's from your Steam install." },
       head("Starting and closing"),
       { type: "select", path: "start_page", label: "When Popped opens", value: s.start_page || "home",
         options: [["home", "Show Home"], ["last", "Show the page I was last on"], ["library", "Show Library"], ...(P.startViews?.() || []).map(([k, l]) => [k, `Show Library: ${l}`]), ["store", "Show Store"],
@@ -1510,6 +1562,8 @@ P.settingsModel = () => {
       { type: "toggle", path: "alerts.streak", label: "Streak reminder", sub: "In the evening, when your streak would end today", value: !!al.streak },
       { type: "select", path: "alerts.streak_time", label: "Remind me at", value: al.streak_time || "20:00",
         options: ["18:00", "19:00", "20:00", "21:00", "22:00", "23:00"].map(t => [t, t]) },
+      head("Sound"),
+      { type: "custom", id: "alertSound", label: "Notification sound", sub: "Your own sound is as loud as your achievement popups." },
       head("Check it"),
       { type: "buttons", label: "Try it", buttons: [["Send a test notification", () => P.settingsApi.testAlert()]] },
       { type: "custom", id: "alertHistory", label: "Recent alerts" },
@@ -1603,6 +1657,15 @@ P.settingsApi = {
   }),
   clearSound: async (style, tier) => { await api.clear_sound(style, tier); P.toast("Using the built-in sound again"); },
   useSteamSound: async style => { const r = await api.use_steam_sound(style, null); P.toast(r.ok ? "Using Steam's own achievement sound" : r.message); return r; },
+  setMenuSound: (kind, file) => new Promise(res => {
+    const r = new FileReader();
+    r.onload = async () => {
+      const out = await api.set_menu_sound(kind, file.name, String(r.result).split(",")[1] || "");
+      if (!out.ok) P.toast(out.message);
+      res(out);
+    };
+    r.readAsDataURL(file);
+  }),
   soundsHelp: `Name your files bronze, silver, gold, platinum (PlayStation styles) or normal, rare, complete (Xbox and Steam styles) as .mp3, .wav or .ogg and put them in data\\sounds\\&lt;style&gt;\\ (like data\\sounds\\ps5\\gold.mp3), or in data\\sounds\\ for every style.`,
 };
 
