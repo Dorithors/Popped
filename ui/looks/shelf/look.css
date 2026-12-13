@@ -502,6 +502,12 @@ img.sh-row-ico { object-fit: cover; }
 .sh-rel-rev.pos { color: var(--trev, #66c0f4); } .sh-rel-rev.mpos { color: var(--trev2, #8fb5cf); } .sh-rel-rev.mixed { color: var(--tb9a074, #b9a074); } .sh-rel-rev.neg { color: var(--tc35c2c, #c35c2c); }
 .sh-rel-ach { color: var(--gold); display: inline-grid; flex: none; } .sh-rel-ach svg { width: 13px; height: 13px; }
 .sh-rel-deck { width: 86px; flex: none; display: flex; justify-content: flex-start; }
+/* A narrow panel: the game's name needs the room most. */
+.sh-rel-b { container-type: inline-size; }
+@container (max-width: 440px) {
+  .sh-rel-b .sh-rel-img { width: 84px; } .sh-rel-b .sh-rel-deck { display: none; }
+  .sh-rel-b .sh-price.sm { flex-direction: column; align-items: flex-end; gap: 2px; }
+}
 .sh-deckb { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; padding: 2px 7px 2px 3px; border-radius: 10px; }
 .sh-deckb .sh-deck { width: 14px; height: 14px; filter: none; }
 .sh-deckb.v { color: var(--t8ee06f, #8ee06f); background: rgba(89,191,64,.14); } .sh-deckb.p { color: var(--te7c560, #e7c560); background: rgba(216,177,74,.14); }
@@ -1750,7 +1756,7 @@ a.sp-count:hover span { color: #fff; } .sp-count b { color: #fff; font-weight: 3
   --b4b5260: #d7dae0; --b4b5463: #d5d9df; --b4c5563: #d5d9df; --b4d5666: #d3d7de;
   --b4e5664: #d4d8de; --b4f94bc: #7794a5; --b555d6a: #cfd3d9; --b8a96a3: #6e7c8c;
   --b9b9b9b: #787878; --bdcdedf: #333738; --bffffff: #1a1a1a; --t171a21: #cbd0db;
-  --t3d4450: #a4acb9; --t47a8ff: #0071d6; --t4a5260: #969fae; --t556772: #879aa5;
+  --t3d4450: #a4acb9; --t47a8ff: #0071d6; --t4a5260: #969fae; --t556772: #66757f;
   --t57cbde: #178597; --t66c0f4: #057abd; --trev: #057abd; --trev2: #3c749a; --t67707b: #808a95; --t738895: #697e8b;
   --t898989: #767676; --t8b929a: #666e76; --t8ee06f: #348316; --t8f98a0: #616a73;
   --t8fa3b3: #506473; --t8fb5cf: #3c749a; --t90ba3c: #618024; --t9aa3ad: #565f6a;

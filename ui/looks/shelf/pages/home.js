@@ -137,7 +137,7 @@ function relRow(x) {
   const r = x.reviews;
   return `<a class="sh-rel" href="#/app/${x.appid}" title="${esc(x.short || x.name)}">
     <div class="sh-rel-img">${P.img(x, "header", { alt: x.name, fallback: "built" })}</div>
-    <div class="sh-rel-t"><b>${esc(x.name)}${x.has_ach ? `<i class="sh-rel-ach" title="Has Steam achievements">${I.trophy}</i>` : ""}</b>
+    <div class="sh-rel-t"><b><span class="sh-rel-n">${esc(x.name)}</span>${x.has_ach ? `<i class="sh-rel-ach" title="Has Steam achievements">${I.trophy}</i>` : ""}</b>
       <span class="sh-rel-tags">${x.tags.slice(0, 3).map(esc).join(" · ")}</span>
       <span class="sh-rel-rev ${revClass(r)}">${r ? `${esc(r.label)}${r.score ? ` <em>(${P.nf.format(r.count)})</em>` : ""}` : (relTab === "released" ? "No reviews yet" : "")}</span></div>
     <div class="sh-rel-deck">${x.deck === "verified" ? `<span class="sh-deckb v" title="Steam Deck Verified">${DECK_ICON}Verified</span>`

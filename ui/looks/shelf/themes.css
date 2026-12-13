@@ -417,7 +417,7 @@ html[data-skin="glass"][data-skin] {
 }
 html[data-skin="web"][data-skin] {
   .sh-cont .sh-link { color: #9cf; }
-  :is(.sh-panel, .sh-sec) > header a { color: #fff !important; }
+  :is(.sh-panel, .sh-sec) > header :is(a, .sh-link) { color: #fff !important; }
   .sh-settings > nav { margin: 14px 0 14px 14px; padding: 4px 0; background: #cfe0f1; box-shadow: var(--frame); }
   .sh-settings > nav a { color: #00c; text-decoration: underline; font-size: 11px; }
   .sh-settings > nav a.on { background: #fc6; color: #000; text-decoration: none; }
@@ -490,6 +490,11 @@ html[data-skin][data-theme="light"][data-skin] {
   .sp-bg:empty:not([style]) { background: #12161cf0; }
 }
 html[data-skin="web"][data-skin] .sp a.sh-link, html[data-skin="web"][data-skin] .sp .sh-link * { color: #9cf !important; }
+/* Profile pages are always dark, also in the light themes. */
+html:is([data-skin="glass"], [data-skin="handheld"])[data-skin] .sp .sh-prof-n b { color: #fff; }
+html:is([data-skin="web"], [data-skin="desktop"], [data-skin="handheld"])[data-skin] .sp .sh-tabs2 button:not(.on) { color: #dfe3e6 !important; }
+html[data-skin="web"][data-skin] .sp .sh-tabs2 button.on { color: #ff0; }
+html[data-skin="handheld"][data-skin] .sp .sh-tabs2 button.on { color: #c4dc4e !important; }
 html[data-skin="handheld"][data-skin] :is(.sh-revs, .sh-rel-rev, .sh-rel-rev *, .sh-revs label, .sh-rev-pct, .sh-mc em) { color: var(--ink4) !important; }
 html[data-skin="handheld"][data-skin] .sh-rev-bar i { background: var(--ink4); }
 html[data-skin="handheld"][data-skin] .sh-rev-bar { background: #7c9e2c; }

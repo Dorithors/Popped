@@ -108,7 +108,7 @@ const greens = each((c, i) => `<feFunc${c} type="discrete" tableValues="${STEPS.
 const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
 const bayer = n => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${4 * n}" height="${4 * n}" shape-rendering="crispEdges">${BAYER.map((r, y) => r.map((v, x) => { const g = Math.round(v / 15 * 255); return `<rect x="${x * n}" y="${y * n}" width="${n}" height="${n}" fill="rgb(${g},${g},${g})"/>`; }).join("")).join("")}</svg>`)}`;
 const filter = (id, body) => `<filter id="pcfx${id}" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">${body}</filter>`;
-const FX = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+const FX = `<svg width="0" height="0" style="position:fixed;top:0;left:0" aria-hidden="true"><defs>
 ${filter("Dots", `${GREY}<feOffset result="g"/>${pixels(3, "g", "big")}<feImage href="${bayer(3)}" x="0" y="0" width="12" height="12" preserveAspectRatio="none"/><feTile result="d"/><feComposite in="big" in2="d" operator="arithmetic" k2="1" k3=".26" k4="-.13"/><feColorMatrix values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1"/>${greens}`)}
 ${filter("Lcd", GREY + greens)}
 ${filter("Bits", pixels(3, "SourceGraphic", "o") + each(c => `<feFunc${c} type="discrete" tableValues="0 .14 .28 .42 .57 .71 .85 1"/>`))}</defs></svg>`;

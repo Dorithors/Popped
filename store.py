@@ -257,7 +257,7 @@ def app(b, appid: int, cc: str, force=False) -> dict:
             "assets": info.get("assets") or {},
         }
 
-    page = cached(f"store:app5:{cc}:{appid}", "app", build, force)
+    page = dict(cached(f"store:app5:{cc}:{appid}", "app", build, force))  # A copy.
     if page.get("appid"):
         page["diff"] = (
             b.difficulty(page.get("diff_pct"), False) if page.get("ach_total") else "unknown"
