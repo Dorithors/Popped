@@ -91,7 +91,7 @@ Use the dark theme, the light one, or the same as Windows.
 - **Almost there:** Home shows the games where you only need a few more achievements.
 - **100% celebration:** finish a game and Popped celebrates it once you stop playing, with your numbers and your rarest achievement. The game's page turns gold, and you can play the celebration again there.
 - **Share cards:** PNG images of a perfect game, your profile or your year.
-- **Discord status:** like "41/63 (65%) · goal 2/3". You need your own Discord application ID for this.
+- **Discord status:** like "41/63 (65%) · goal 2/3". Or write your own lines with `{game}`, `{left}` and more. You need your own Discord application ID for this.
 - **More:** multiple Steam accounts, look up any public profile and use your own app icon.
 - **Looks:** **Shelf**, inspired by the Steam library, is ready. More looks inspired by Big Picture, the PS5, the PS3 and the Xbox consoles are planned.
 

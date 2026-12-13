@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import struct
 import threading
 import time
@@ -24,12 +25,48 @@ DEFAULTS = {
     "show_progress": True,
     "show_goal": True,
     "show_button": True,
+    # Your own text with {placeholders}. Empty: Popped's own.
+    "line1": "",
+    "line2": "",
+    "picture": "",  # With the mouse on the picture.
 }
+SAMPLE = {
+    "game": "Hades",
+    "unlocked": 41,
+    "total": 63,
+    "left": 22,
+    "percent": "65%",
+    "goal": "2/3",
+    "session": 3,
+    "last": "Is There No Escape?",
+    "hours": "48h",
+}
+FIELD = re.compile(r"\{(\w+)\}")
+BETWEEN = re.compile(r"(\s+[·|•–—-]\s+)")
 CDN = "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps"
 ICONS_FILE = (
     backend.DATA / "discord_icons.json"
 )  # {appid: {"url", "at"}}: SteamGridDB icon per game.
 HANDSHAKE, COMMAND = 0, 1
+
+
+def fill(text: str, values: dict) -> str:
+    """Your text with the placeholders filled in. A part with nothing to show is left out."""
+    parts = BETWEEN.split(" ".join(str(text).split()))
+    out = ""
+    for i in range(0, len(parts), 2):
+        names = [n.lower() for n in FIELD.findall(parts[i])]
+        if not parts[i] or any(n in SAMPLE and values.get(n) in (None, "") for n in names):
+            continue
+        part = FIELD.sub(lambda m: str(values.get(m[1].lower(), m[0])), parts[i])
+        out += (parts[i - 1] if out else "") + part
+    return out
+
+
+def fit(text: str) -> str:
+    """Discord takes 2 to 128 characters."""
+    text = text.encode("utf-16-le")[:256].decode("utf-16-le", "ignore").strip()
+    return text if len(text) > 1 else ""
 
 
 class Discord:
@@ -160,44 +197,100 @@ class Discord:
             or f"{CDN}/{appid}/header.jpg"
         )
 
-    def activity(self) -> dict | None:
-        """What to show for the live session. None when nothing runs."""
-        settings = self.settings
-        session = self.app.session_status()
-        if not session or not session.get("active"):
-            return None
+    def values(self, session: dict) -> dict:
+        """What the placeholders stand for in this session. Empty ones are left out."""
         appid = session["appid"]
-        game = self.app._games_by_id.get(appid)
-        name = self.app.real_name(appid) or session.get("name") or "A game"  # Others see this.
-        activity = {
-            "timestamps": {"start": int(session["start"])},
-            "assets": {"large_image": self.icon(appid), "large_text": name},
+        events = session.get("events") or []
+        goal = session.get("goal") or []
+        values = {
+            # Others see this, so it's Steam's name, not yours.
+            "game": self.app.real_name(appid) or session.get("name") or "A game",
+            "goal": f"{sum(item['done'] for item in goal)}/{len(goal)}" if goal else "",
+            "session": len(events) or "",
+            "last": events[-1].get("name", "") if events else "",
         }
-        if game:
+        owned = self.app.lib.get("owned", [])
+        hours = next((g.get("playtime_h") or 0 for g in owned if g["appid"] == appid), 0)
+        if hours >= 1:
+            values["hours"] = f"{int(hours)}h"
+        game = self.app._games_by_id.get(appid)
+        if game and game["total_ach"]:
             unlocked = {a["api"] for a in game["achievements"] if a["achieved"]}
-            new = {e["api"] for e in session.get("events", [])} - unlocked
-            got, total = len(unlocked) + len(new), game["total_ach"]
-            activity["details"] = name[:128]  # Under the app name: the game and progress.
-            parts = []
-            if settings["show_progress"] and total:
-                parts.append(
-                    f"{got}/{total} ({round(100 * got / total)}%)"
-                    if got < total
-                    else f"Perfect: {total}/{total}"
-                )
-            goal = session.get("goal") or []
-            if settings["show_goal"] and goal:
-                parts.append(f"goal {sum(item['done'] for item in goal)}/{len(goal)}")
-            if session.get("events"):
-                parts.append(f"{len(session['events'])} this session")
-            if parts:
-                activity["state"] = " · ".join(parts)[:128]
-        else:
-            activity["details"] = name[:128]
-        if settings["show_button"]:
+            new = {e["api"] for e in events} - unlocked
+            total = game["total_ach"]
+            got = min(total, len(unlocked) + len(new))
+            values |= {
+                "unlocked": got,
+                "total": total,
+                "left": total - got,
+                "percent": f"{100 * got // total}%",
+            }
+        return values
+
+    def normal(self, values: dict) -> dict:
+        """Popped's own text."""
+        settings = self.settings
+        parts = []
+        if settings["show_progress"]:
+            done = values.get("left") == 0
+            parts.append(
+                "Perfect: {unlocked}/{total}" if done else "{unlocked}/{total} ({percent})"
+            )
+        if settings["show_goal"]:
+            parts.append("goal {goal}")
+        parts.append("{session} this session")
+        return {"line1": "{game}", "line2": " · ".join(parts), "picture": "{game}"}
+
+    def texts(self, values: dict, own: dict | None = None) -> dict:
+        """The three texts, yours or Popped's own."""
+        own = self.settings if own is None else own
+        normal = self.normal(values)
+        out = {
+            key: fit(fill(str(own.get(key) or "").strip() or text, values))
+            for key, text in normal.items()
+        }
+        for key in ("line1", "picture"):  # Nothing left to show: the game's name.
+            out[key] = out[key] or fit(values["game"]) or f"{values['game']} on Steam"
+        return out
+
+    def build(self, values: dict, appid: int, start: float) -> dict:
+        texts = self.texts(values)
+        activity = {
+            "details": texts["line1"],
+            "timestamps": {"start": int(start)},
+            "assets": {"large_image": self.icon(appid), "large_text": texts["picture"]},
+        }
+        if texts["line2"]:
+            activity["state"] = texts["line2"]
+        if self.settings["show_button"]:
             url = f"https://store.steampowered.com/app/{appid}"
             activity["buttons"] = [{"label": "View on Steam", "url": url}]
         return activity
+
+    def activity(self) -> dict | None:
+        """What to show for the live session. None when nothing runs."""
+        session = self.app.session_status()
+        if not session or not session.get("active"):
+            return None
+        return self.build(self.values(session), session["appid"], session["start"])
+
+    def preview(self, own: dict) -> dict:
+        """How this text looks, with your running game or a sample."""
+        session = self.app.session_status()
+        live = bool(session and session.get("active"))
+        values = self.values(session) if live and session else SAMPLE
+        used = {
+            n
+            for key in ("line1", "line2", "picture")
+            for n in FIELD.findall(str(own.get(key) or ""))
+        }
+        return {
+            **self.texts(values, own),
+            "normal": self.normal(values),
+            "live": live,
+            "icon": self.icon(session["appid"] if live and session else 1145360),
+            "unknown": sorted(n for n in used if n.lower() not in SAMPLE),
+        }
 
     def update(self, force: bool = False):
         """Sends the current activity when it changed."""
@@ -255,14 +348,7 @@ class Discord:
                     return {"ok": False, "message": "Discord isn't running on this PC."}
                 return {"ok": False, "message": self.status.replace("error: ", "")}
             try:
-                self.set_activity(
-                    {
-                        "details": "Hades (test)",
-                        "state": "41/63 (65%) · goal 2/3",
-                        "timestamps": {"start": int(time.time())},
-                        "assets": {"large_image": self.icon(1145360), "large_text": "Hades"},
-                    }
-                )
+                self.set_activity(self.build(SAMPLE, 1145360, time.time()))
             except ValueError as e:
                 return {
                     "ok": False,
@@ -296,7 +382,7 @@ class Discord:
 
 # What the UI calls.
 class DiscordApi:
-    """What the UI calls: discord status."""
+    """What the UI calls: Discord status."""
 
     _b: backend.Backend
 
@@ -312,6 +398,11 @@ class DiscordApi:
         d = self._discord()
         d.update()
         return {"status": d.status, "preview": d.activity()}
+
+    def discord_preview(self, own=None):
+        """How your text looks before you save it."""
+        d = self._discord()
+        return d.preview(own if isinstance(own, dict) else d.settings)
 
     def discord_test(self):
         return self._discord().test()

@@ -1972,3 +1972,14 @@ html[data-density="roomy"] {
 .sh-cptabs { width: 260px; margin: 0; overflow: visible; } .sh-cptabs .sh-lay-r { background: var(--row-h); margin-bottom: 2px; }
 .sh-scr { position: relative; width: 128px; height: 72px; background: var(--input); box-shadow: 0 0 0 2px var(--line); overflow: hidden; }
 .sh-scr i { position: absolute; background: var(--blue); }
+
+/* Settings: your own Discord text. */
+.sh-srow.c-discordText { flex-direction: column; align-items: stretch; gap: 10px; }
+.sh-srow.c-discordText .sh-sc { display: flex; align-items: flex-start; gap: 20px; }
+.sh-dcf { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; } .sh-dcf label { display: flex; flex-direction: column; gap: 4px; color: var(--t3); font-size: 12px; }
+.sh-srow .sh-dcf .sh-input { width: 100%; max-width: none; box-sizing: border-box; } .sh-dcf p { margin: 0; } .sh-dcf p:empty { display: none; }
+.sh-dcf .sh-chips { margin: 0; gap: 4px; } .sh-dcf .sh-chips button { padding: 4px 8px; }
+.sh-dc { width: 270px; flex: none; box-sizing: border-box; display: flex; gap: 12px; padding: 12px; margin-top: 20px; background: var(--input); }
+.sh-dc img { width: 60px; height: 60px; flex: none; object-fit: cover; }
+.sh-dc div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; color: var(--t2); }
+.sh-dc b { color: var(--t1); } .sh-dc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .sh-dc em { font-style: normal; font-size: 11.5px; color: var(--t3); }

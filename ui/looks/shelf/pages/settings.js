@@ -252,6 +252,36 @@ const CUSTOM = {
       if (r.ok) { e.target.q.value = ""; const list = $$(".sh-accts")[0]; if (list) CUSTOM.accountList(list); }
     };
   },
+  /* Your own Discord lines, with a preview while you type. */
+  discordText(el) {
+    const dc = S.settings.discord || {}, rows = [["line1", "First line"], ["line2", "Second line"], ["picture", "With the mouse on the picture"]];
+    const fields = { game: "The game's name", unlocked: "Achievements you have", total: "Achievements in the game", left: "Achievements left", percent: "Your progress in %",
+      goal: "Your session goal", session: "Unlocks this session", last: "Your last unlock this session", hours: "Your playtime" };
+    el.innerHTML = `<div class="sh-dcf">${rows.map(([k, l]) => `<label><span>${l}</span><input class="sh-input" data-l="${k}" value="${esc(dc[k] || "")}" maxlength="200" spellcheck="false"></label>`).join("")}
+        <div class="sh-chips">${Object.entries(fields).map(([k, l]) => `<button data-f="${k}" title="${esc(l)}">{${k}}</button>`).join("")}</div><p class="sh-dim small" data-note></p></div>
+      <div class="sh-dc"><img alt=""><div><b>Popped</b><span data-p="line1"></span><span data-p="line2"></span><em></em></div></div>`;
+    const ins = $$("input", el), own = () => Object.fromEntries(ins.map(i => [i.dataset.l, i.value]));
+    let last = ins[0], n = 0, timer;
+    const show = async () => {
+      const turn = ++n, r = await P.api.discord_preview(own()).catch(() => null);
+      if (!r?.normal || turn !== n || !el.isConnected) return;
+      ins.forEach(i => { i.placeholder = r.normal[i.dataset.l]; });
+      $$("[data-p]", el).forEach(s => { s.textContent = r[s.dataset.p] || ""; });
+      const img = $(".sh-dc img", el); img.src = P.cached(r.icon); img.title = r.picture;
+      $(".sh-dc em", el).textContent = r.live ? "Your game now" : "An example";
+      $("[data-note]", el).textContent = r.unknown.length ? `Popped doesn't know ${r.unknown.map(u => `{${u}}`).join(", ")}, so it shows as you typed it.` : "";
+    };
+    ins.forEach(i => {
+      i.onfocus = () => { last = i; };
+      i.oninput = () => { last = i; P.setSetting(`discord.${i.dataset.l}`, i.value.trim()); clearTimeout(timer); timer = setTimeout(show, 200); };
+    });
+    $$("[data-f]", el).forEach(b => b.onclick = () => {
+      last.setRangeText(`{${b.dataset.f}}`, last.selectionStart, last.selectionEnd, "end");
+      last.focus(); last.dispatchEvent(new Event("input"));
+    });
+    el.closest(".sh-set").addEventListener("change", e => { if (!el.contains(e.target)) setTimeout(show, 700); });   // The switches below.
+    show();
+  },
   async discordStatus(el) {
     const r = await P.api.discord_status().catch(() => ({ status: "error" }));
     const T = { off: "Off", no_id: "Paste your application ID above", no_discord: "Discord isn't running on this PC", connected: "Showing your status on Discord",

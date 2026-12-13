@@ -86,6 +86,7 @@
     if (QUIET.has(name)) return name === "_notifications" ? [] : null;
     if (name === "me_history") return history(...args);
     if (name === "preview_notification") return popup(...args);
+    if (name === "discord_preview") return clone(calls[key(name, [])]);
     if (name === "open_url") {
       const url = String(args[0] || "");
       if (/^https:\/\//i.test(url)) window.open(url, "_blank", "noopener");
