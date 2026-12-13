@@ -31,37 +31,37 @@ What i have planned, in order. There are no dates, each version comes out when i
 - [x] **Easier backup and restore:** move everything to another PC in a few clicks. API keys are never included.
 - [x] **Export:** your library, progress and achievement history as CSV or JSON.
 
-### 0.4: Make it yours
+### 0.4: Make it yours ✓
 How Shelf looks:
-- [ ] **Accent colour:** pick the highlight colour for buttons, progress and links.
-- [ ] **Backgrounds:** your own image or a game's hero art behind Home or the whole app, with blur and dim sliders.
-- [ ] **Fonts:** choose the interface font from the fonts on your PC.
-- [ ] **Density:** compact or roomy spacing, and the size of covers and rows.
-- [ ] **Custom CSS:** an advanced box to restyle anything.
-- [ ] **Themes:** export colours, fonts, backgrounds and CSS as a theme file others can import.
+- [x] **Accent colour:** pick the highlight colour for buttons, progress and links.
+- [x] **Backgrounds:** your own image or a game's hero art behind Home or the whole app, with blur and dim sliders.
+- [x] **Fonts:** choose the interface font from the fonts on your PC.
+- [x] **Density:** compact or roomy spacing, and the size of covers and rows.
+- [x] **Custom CSS:** an advanced box to restyle anything.
+- [x] **Themes:** export colours, fonts, backgrounds and CSS as a theme file others can import.
 
 Layout:
-- [ ] **Home panels:** turn panels on or off and drag them into your own order.
-- [ ] **Tabs:** hide, rename or reorder the top tabs.
-- [ ] **Sidebar:** choose the game list's groups, their order and what each row shows.
-- [ ] **Any start page:** start on any page you like, not just Home or the last page.
-- [ ] **Saved library views:** save a filter and sort as a named view, and pin it to the sidebar or Home.
-- [ ] **Achievement list:** choose what each row shows, and the default sort and grouping.
+- [x] **Home panels:** turn panels on or off and drag them into your own order.
+- [x] **Tabs:** hide, rename or reorder the top tabs.
+- [x] **Sidebar:** choose the game list's groups, their order and what each row shows.
+- [x] **Any start page:** start on any page you like, not just Home or the last page.
+- [x] **Saved library views:** save a filter and sort as a named view, and pin it to the sidebar or Home.
+- [x] **Achievement list:** choose what each row shows, and the default sort and grouping.
 
 Per game:
 - [x] **Custom art:** your own cover, hero, logo or icon for any game, from a file or picked from SteamGridDB.
-- [ ] **Rename games:** your own display name, for example without "™" or edition text.
-- [ ] **Popup style per game:** a different popup style or sound for one game.
-- [ ] **Difficulty per game:** override the difficulty and time estimate Popped shows.
+- [x] **Rename games:** your own display name, for example without "™" or edition text.
+- [x] **Popup style per game:** a different popup style or sound for one game.
+- [x] **Difficulty per game:** override the difficulty and time estimate Popped shows.
 
 Everything else:
-- [ ] **Rarity tiers:** your own thresholds and names (for example "Legendary" for under 1%).
-- [ ] **Menu and UI sounds:** your own sounds for clicks, navigation and alerts.
-- [ ] **Notification rules:** per alert type: quiet hours, which games or friends, and Windows notification or only in the app.
-- [ ] **Companion layout:** which tabs and in what order, its size, opacity and side of the screen.
-- [ ] **Discord status text:** your own lines with placeholders such as `{game}` and `{unlocked}/{total}`.
-- [ ] **Share card designs:** layouts, colours and which stats appear.
-- [ ] **Presets:** save a whole setup (look, popups, layout) as a preset, switch between presets, or share one.
+- [x] **Rarity tiers:** your own thresholds and names (for example "Legendary" for under 1%).
+- [x] **Menu and UI sounds:** your own sounds for clicks, navigation and alerts.
+- [x] **Notification rules:** per alert type: quiet hours, which games or friends, and Windows notification or only in the app.
+- [x] **Companion layout:** which tabs and in what order, its size, opacity and side of the screen.
+- [x] **Discord status text:** your own lines with placeholders such as `{game}` and `{unlocked}/{total}`.
+- [x] **Share card designs:** layouts, colours and which stats appear.
+- [x] **Presets:** save a whole setup (look, popups, layout) as a preset, switch between presets, or share one.
 
 ### 0.5: While you play
 - [ ] **Stream overlay:** a page to add to OBS as a browser source, showing popups and progress on stream.

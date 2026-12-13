@@ -67,8 +67,14 @@ When you unlock an achievement, Popped shows a popup in the style you picked, wi
 
 ![Popups in all seven styles: Steam, PS3, PS4, PS5, Xbox 360, Xbox One and Xbox Series](docs/images/popups.jpg)
 
-### Light or dark
-Use the dark theme, the light one, or the same as Windows.
+### Make it yours
+- **Themes:** nine of them, like Glass, Old web, Desktop 95, Handheld, RPG menu, Terminal and Arcade. Or use the normal look in dark, light or the same as Windows.
+- **Style:** pick an accent colour or mix up to five colours, set your own background, font and spacing, or add your own CSS. Save it as a theme file to share it. It's all in **Settings › Style**.
+- **Home and tabs:** right-click a tab to rename, hide or move tabs, or to add new ones like Calendar. **Customize** at the bottom of Home lets you drag its parts into your own order.
+- **Game list and achievements:** choose the groups, sorting and what each row shows with the pencil button.
+- **Saved views:** save a Library filter with its sorting under a name, and put it on Home or in the game list.
+
+![Six of Popped's themes: Glass, Old web, Desktop 95, RPG menu, Terminal and Arcade](docs/images/themes.jpg)
 
 ![A game page in the light theme](docs/images/light.jpg)
 
@@ -92,6 +98,8 @@ Use the dark theme, the light one, or the same as Windows.
 - **100% celebration:** finish a game and Popped celebrates it once you stop playing, with your numbers and your rarest achievement. The game's page turns gold, and you can play the celebration again there.
 - **Presets:** save your whole setup (style, popups and layout), switch between setups, or share one as a file. It's in **Settings › Presets**.
 - **Share cards:** PNG images of a game, your profile or your year. Pick a design (a PC game case, a trading card or one of the themes), the shape, the colour and what's on it.
+
+  ![Three share cards: a PC game case, a trading card and the RPG menu theme](docs/images/cards.jpg)
 - **Discord status:** like "41/63 (65%) · goal 2/3". Or write your own lines with `{game}`, `{left}` and more. You need your own Discord application ID for this.
 - **More:** multiple Steam accounts, look up any public profile and use your own app icon.
 - **Looks:** **Shelf**, inspired by the Steam library, is ready. More looks inspired by Big Picture, the PS5, the PS3 and the Xbox consoles are planned.
@@ -194,7 +202,7 @@ Only deadline reminders and updates to tracked games are on when you start with 
 
 ## What's next
 
-![Popped's roadmap: 0.1, 0.2 and 0.3 are out, 0.4 to 0.9 add customisation, stream tools, backlog tools, rewards, RetroAchievements and winget, 1.0 completes Shelf, then seven more looks](docs/images/roadmap.png)
+![Popped's roadmap: 0.1 to 0.4 are out, 0.5 to 0.9 add stream tools, backlog tools, rewards, RetroAchievements and winget, 1.0 completes Shelf, then seven more looks](docs/images/roadmap.png)
 
 The full plan is in the [roadmap](ROADMAP.md).
 
