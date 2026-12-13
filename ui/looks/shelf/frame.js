@@ -2,10 +2,47 @@
 import { updateDownloadsPage } from "./pages/downloads.js";
 import { wireMenus } from "./menus.js";
 import { libDraw } from "./pages/library.js";
+import { inOrder, isOn, openPanel, readLayout, saveLayout } from "./layout.js";
+import { views, viewGames } from "./views.js";
 import { closeMenu, I, menu, openMenu, pctBar } from "./shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
-const TABS = [["home", "Home"], ["store", "Store"], ["library", "Library"], ["wishlist", "Wishlist"], ["stats", "Stats"], ["friends", "Friends"]];
+/* Top tabs. off: hidden until you turn it on. */
+const TABS = [{ id: "home", label: "Home" }, { id: "store", label: "Store" }, { id: "library", label: "Library" }, { id: "wishlist", label: "Wishlist" },
+  { id: "stats", label: "Stats" }, { id: "friends", label: "Friends" }, { id: "calendar", label: "Calendar", off: true }, { id: "challenges", label: "Challenges", off: true },
+  { id: "next", label: "What next", off: true }, { id: "downloads", label: "Downloads", off: true }];
+const TABS_KEY = "shelf.tabs", SIDE_KEY = "shelf.side";
+let shownTabs = [];
+function drawTabs() {
+  const L = readLayout(TABS_KEY), tabs = inOrder(TABS, L.order).filter(t => isOn(t, L));
+  $$(".sh-tabs a").forEach(a => a.remove());
+  $("#shMe").insertAdjacentHTML("beforebegin", tabs.map(t => `<a href="#/${t.id}" data-tab="${t.id}">${esc(L.names[t.id] || t.label)}</a>`).join(""));
+  shownTabs = tabs.map(t => t.id);
+  markTabs(P.route.name);
+}
+export function markTabs(page) {
+  const has = t => shownTabs.includes(t);
+  const tab = has(page) ? page : page === "game" ? "library" : page === "app" ? "store" : ["friend", "player", "challenges"].includes(page) ? "friends" : page;
+  $$(".sh-tabs a").forEach(a => a.classList.toggle("on", a.dataset.tab === tab));
+  $(".sh-tabs a.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+export function customizeTabs(id) {
+  const p = openPanel($(".sh-tabs"), { key: TABS_KEY, title: "Tabs", hint: "Drag to reorder, type to rename.", names: true, atLeast: 1, items: () => TABS, changed: drawTabs });
+  if (id) $(`[data-id="${id}"] input`, p)?.focus();
+}
+function wireTabs() {
+  $(".sh-tabs").onwheel = e => { $(".sh-tabs").scrollLeft += e.deltaY; };   // More tabs than fit.
+  $(".sh-tabs").oncontextmenu = e => {
+    e.preventDefault();
+    const id = e.target.closest("a")?.dataset.tab, t = TABS.find(x => x.id === id);
+    menu($(".sh-tabs"), [
+      ...(t ? [{ label: "Rename…", on: () => setTimeout(() => customizeTabs(id), 0) },
+        ...(shownTabs.length > 1 ? [{ label: "Hide", on: () => { const L = readLayout(TABS_KEY); if (t.off) delete L.on[id]; else L.on[id] = false; saveLayout(TABS_KEY, L); drawTabs(); } }] : []), { sep: true }] : []),
+      { label: "Customize tabs…", on: () => setTimeout(() => customizeTabs(), 0) },
+      ...(id === "home" ? [{ label: "Customize Home…", on: () => P.go("home/customize") }] : []),
+    ], { at: { x: e.clientX, y: e.clientY } });
+  };
+}
 export const side = { q: "", installed: localStorage.getItem("shelf.installedOnly") === "1", collapsed: new Set(JSON.parse(localStorage.getItem("shelf.collapsed") || "[]")),
   show: localStorage.getItem("shelf.show") || "ach", recent: localStorage.getItem("shelf.recent") === "1" };
 /* Which games the left list and Library show. */
@@ -13,9 +50,9 @@ export const SHOW = [["ach", "Games with achievements"], ["all", "All games"], [
 if (!SHOW.some(([k]) => k === side.show)) side.show = "ach";
 export const statusOf = g => g.no_ach ? "noach" : P.status(g);
 export const STATUS_GROUPS = () => [...P.GROUPS, ["noach", "No achievements"]];
-export function shownGames(L) {
-  const base = side.show === "all" ? [...L.games, ...(L.noach || [])] : L.games;
-  return base.filter(g => (side.show === "ach" || side.show === "all" || statusOf(g) === side.show) && (!side.installed || g.installed));
+export function shownGames(L, { show, installed } = side) {
+  const base = show === "all" ? [...L.games, ...(L.noach || [])] : L.games;
+  return base.filter(g => (!show || show === "ach" || show === "all" || statusOf(g) === show) && (!installed || g.installed));
 }
 /* Today, Yesterday, This week, This month, then the month, then the year. */
 export function recentLabel(t) {
@@ -89,7 +126,7 @@ export async function mount(root) {
     ${titleRow()}
     <header class="sh-top">
       <div class="sh-navbtns"><button class="sh-ico" id="shBack" title="Back" disabled>${I.left}</button><button class="sh-ico" id="shFwd" title="Forward" disabled>${I.right}</button></div>
-      <nav class="sh-tabs">${TABS.map(([k, l]) => `<a href="#/${k}" data-tab="${k}">${l}</a>`).join("")}<button class="sh-me" id="shMe"></button></nav>
+      <nav class="sh-tabs"><button class="sh-me" id="shMe"></button></nav>
       <div class="sh-top-r">
         <button class="sh-ico" id="shFind" title="Search everything">${I.search}</button>
         <button class="sh-session" id="shSession" hidden></button>
@@ -104,7 +141,8 @@ export async function mount(root) {
         <a class="sh-homebtn" href="#/library">${I.home}<span>All games</span></a>
         <div class="sh-sidetools"><button class="sh-showbtn" id="shShow" title="Which games to show"><span id="shShowL"></span>${I.down}</button>
           <button class="sh-ico sh-sidetgl" id="shRecent" title="Sort by recent activity">${I.clock}</button>
-          <button class="sh-ico sh-sidetgl sh-instbtn" id="shInstOnly" title="Show installed games only">${I.download}</button></div>
+          <button class="sh-ico sh-sidetgl sh-instbtn" id="shInstOnly" title="Show installed games only">${I.download}</button>
+          <button class="sh-ico sh-sidetgl" id="shSideEd" title="Customize this list">${I.edit}</button></div>
         <div class="sh-search">${I.search}<input id="shQ" placeholder="Search" spellcheck="false"></div>
         <div class="sh-list" id="shList"></div>
       </aside>
@@ -112,6 +150,7 @@ export async function mount(root) {
     </div>
     <footer class="sh-foot"><a class="sh-foot-dl" id="shFootDl" href="#/downloads"></a></footer></div>`;
   wireTitle();
+  drawTabs(); wireTabs();
   $("#shQ").oninput = P.debounce(e => { side.q = e.target.value.trim().toLowerCase(); drawSide(); }, 100);
   wireSideTools();
   $("#shMe").onclick = () => P.go("me");
@@ -232,6 +271,27 @@ function ring(g) {
     <circle cx="8" cy="8" r="${r}" class="tr"/>${g.unlocked ? `<circle cx="8" cy="8" r="${r}" class="fg" stroke-dasharray="${(c * p / 100).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 8 8)"/>` : ""}</svg>`;
 }
 
+/* The right side of a row in the game list. */
+const ROW_INFO = { ring, pct: g => g.done ? ring(g) : `${Math.floor(g.pct)}%`, count: g => `${g.unlocked}/${g.total_ach}`, left: g => g.done ? ring(g) : String(g.left ?? ""),
+  diff: g => g.done ? ring(g) : `<i class="sh-row-d d-${g.diff}" title="${esc(P.DIFF[g.diff] || "")}"></i>`, none: () => "" };
+const rowInfo = (g, kind) => {
+  if (kind === "play") return g.playtime_h ? `<span class="sh-row-p">${P.hrs(g.playtime_h)}</span>` : "";
+  const s = g.total_ach ? (ROW_INFO[kind] || ring)(g) : "";
+  return s && !s.startsWith("<") ? `<span class="sh-row-p">${s}</span>` : s;
+};
+const SIDE_SORT = { name: (a, b) => a.name.localeCompare(b.name), recent: (a, b) => (b.last_played || 0) - (a.last_played || 0), pct: (a, b) => (b.pct || 0) - (a.pct || 0), left: (a, b) => (a.left ?? 1e6) - (b.left ?? 1e6) };
+/* Every group the list can have: status, your saved views and your Steam collections. */
+const sideItems = L => [...STATUS_GROUPS().map(([id, label]) => ({ id, label })),
+  ...views().map(v => ({ id: "v:" + v.id, label: v.name, hint: "View", off: true })),
+  ...(L?.collections || []).filter(c => !c.dynamic).map(c => ({ id: "c:" + c.id, label: c.name, hint: "Collection", off: true }))];
+export async function customizeSide() {
+  const L = S.has_data ? await P.data.lib() : null;
+  openPanel($("#shSideEd"), { key: SIDE_KEY, title: "Game list", hint: side.recent ? "Your list is sorted by recent activity. Click the clock above it to choose the groups." : "Drag to reorder the groups.", items: () => side.recent ? [] : sideItems(L), changed: drawSide, options: [
+    { id: "info", label: "Show on the right", dflt: "ring", options: [["ring", "Progress ring"], ["pct", "Percent"], ["count", "Unlocked"], ["left", "Achievements left"], ["diff", "Difficulty"], ["play", "Play time"], ["none", "Nothing"]] },
+    ...(side.recent ? [] : [{ id: "sort", label: "Sort each group by", dflt: "auto", options: [["auto", "Automatic"], ["name", "Name"], ["recent", "Last played"], ["pct", "Percent done"], ["left", "Achievements left"]] }]),
+    { id: "icons", label: "Game icons", dflt: true }] });
+}
+
 /* Left game list, grouped by status. */
 export async function drawSide() {
   const el = $("#shList");
@@ -239,7 +299,8 @@ export async function drawSide() {
   const L = await P.data.lib();
   sideDirty = false;
   sideToolsState();
-  const games = shownGames(L).filter(g => !side.q || g.name.toLowerCase().includes(side.q));
+  const found = g => !side.q || g.name.toLowerCase().includes(side.q);
+  const games = shownGames(L).filter(found), lay = readLayout(SIDE_KEY);
   let groups;
   if (side.recent) {   // Newest first.
     groups = [];
@@ -251,7 +312,12 @@ export async function drawSide() {
     games.forEach(g => by[statusOf(g)].push(g));
     by.progress.sort((a, b) => b.pct - a.pct); by.tracking.sort((a, b) => b.pct - a.pct);
     ["new", "perfect", "noach"].forEach(k => by[k].sort((a, b) => a.name.localeCompare(b.name)));
-    groups = STATUS_GROUPS().map(([k, l]) => [k, l, by[k]]);
+    const ids = {};
+    (L.collections || []).forEach(c => { ids["c:" + c.id] = new Set(c.appids); });
+    views().forEach(v => { if (lay.on["v:" + v.id]) by["v:" + v.id] = viewGames(v, L).filter(found); });
+    groups = inOrder(sideItems(L), lay.order).filter(x => isOn(x, lay) || x.id === side.show)   // Picked in the dropdown: never hidden.
+      .map(x => [x.id, x.label, by[x.id] || games.filter(g => ids[x.id]?.has(g.appid)).sort(SIDE_SORT.name)]);
+    if (SIDE_SORT[lay.sort]) groups.forEach(x => x[2].sort(SIDE_SORT[lay.sort]));
   }
   const cur = P.route.name === "game" || P.route.name === "app" ? +P.route.arg : 0, top = el.scrollTop;
   el.innerHTML = groups.map(([k, label, list]) => {
@@ -259,10 +325,10 @@ export async function drawSide() {
     const shut = side.collapsed.has(k) && !side.q;
     return `<div class="sh-grp ${shut ? "shut" : ""}"><button class="sh-grp-h" data-grp="${esc(k)}">${I.down}<span>${esc(label)}</span><em>(${list.length})</em></button>
       ${shut ? "" : `<div class="sh-grp-b">${list.map(g => `<a class="sh-row ${g.appid === cur ? "on" : ""} ${g.no_ach ? "noach" : ""}" href="#/${g.no_ach ? "app" : "game"}/${g.appid}" data-appid="${g.appid}">
-        ${P.img(g, "icon", { cls: "sh-row-ico", fallback: "letter" })}
+        ${lay.icons === false ? "" : P.img(g, "icon", { cls: "sh-row-ico", fallback: "letter" })}
         <span class="sh-row-n">${esc(g.name)}</span>${g.inst_state === "downloading" ? `<i class="sh-row-dl" title="Downloading">${I.download}</i>` : ""}
-        ${g.total_ach ? ring(g) : ""}</a>`).join("")}</div>`}</div>`;
-  }).join("") || `<div class="sh-side-empty">${side.installed || side.show !== "ach" ? "No games found. Try changing the filters above." : "No games match."}</div>`;
+        ${rowInfo(g, lay.info)}</a>`).join("")}</div>`}</div>`;
+  }).join("") || `<div class="sh-side-empty">${games.length && !side.q ? "Every group is hidden. Use the pencil above to show them again." : side.installed || side.show !== "ach" ? "No games found. Try changing the filters above." : "No games match."}</div>`;
   el.scrollTop = top;
   $$(".sh-grp-h", el).forEach(b => b.onclick = () => {
     const k = b.dataset.grp; side.collapsed.has(k) ? side.collapsed.delete(k) : side.collapsed.add(k);
@@ -288,6 +354,7 @@ export function sideChange(patch) {
 }
 function wireSideTools() {
   sideToolsState();
+  $("#shSideEd").onclick = () => customizeSide();
   $("#shRecent").onclick = () => sideChange({ recent: !side.recent });
   $("#shInstOnly").onclick = () => sideChange({ installed: !side.installed });
   $("#shShow").onclick = async e => {

@@ -632,7 +632,7 @@ async function onRoute() {
   const kind = navKind(hash);
   if (shownHash && shownHash !== hash && P.route.name === "home") P.saveSnapshot();
   if (shownHash && shownHash !== hash && LOOK?.save) {
-    try { pageCache.set(shownHash, { saved: LOOK.save(), t: Date.now() }); } catch (e) { console.error(e); }
+    try { const saved = LOOK.save(); if (saved) pageCache.set(shownHash, { saved, t: Date.now() }); } catch (e) { console.error(e); }
     while (pageCache.size > PAGE_MAX) pageCache.delete(pageCache.keys().next().value);
   }
   shownHash = hash;
@@ -711,7 +711,6 @@ document.addEventListener("wheel", e => {
   e.preventDefault();
   P.stepTextSize(e.deltaY < 0 ? 1 : -1);
 }, { passive: false });
-P.TABS = ["home", "store", "library", "wishlist", "stats", "friends"];
 /* Every other key is in keys.js. */
 document.addEventListener("keydown", e => {
   if (window.POPPED_NO_BOOT) return;   // The companion has its own keys.
@@ -1354,9 +1353,11 @@ P.settingsModel = () => {
       { type: "custom", id: "appIcon", label: "App icon", sub: "Window, taskbar, tray, notifications and shortcuts. Use your own .ico or .png (square, up to 2 MB)." },
       ...(P.IS_APP ? [{ type: "custom", id: "shortcuts", label: "Shortcuts", sub: "Popped on your desktop and in the Start menu" }] : []),
       { type: "custom", id: "tour", label: "Tour", sub: "A short walk through Popped, pointing at each part" },
+      { type: "buttons", label: "Layout", sub: "Choose what shows and where. Right-click a tab to change the tabs.", buttons: [["Home", () => P.go("home/customize")], ["Tabs", () => P.currentLook()?.customize?.("tabs")], ["Game list", () => P.currentLook()?.customize?.("side")]] },
       head("Starting and closing"),
       { type: "select", path: "start_page", label: "When Popped opens", value: s.start_page || "home",
-        options: [["home", "Show Home"], ["last", "Show the page I was last on"]] },
+        options: [["home", "Show Home"], ["last", "Show the page I was last on"], ["library", "Show Library"], ...(P.startViews?.() || []).map(([k, l]) => [k, `Show Library: ${l}`]), ["store", "Show Store"],
+          ["wishlist", "Show Wishlist"], ["stats", "Show Stats"], ["friends", "Show Friends"], ["me", "Show my profile"], ["next", "Show What next"], ["calendar", "Show Calendar"], ["challenges", "Show Challenges"], ["downloads", "Show Downloads"]] },
       { type: "select", path: "close_action", label: "When you close the window", sub: "In the tray, popups, alerts and play tracking keep working",
         value: s.close_action || "ask", options: [["ask", "Ask me"], ["tray", "Keep running in the tray"], ["quit", "Quit Popped"]] },
       { type: "custom", id: "startup", label: "Start with Windows", sub: "Starts in the tray, so popups and alerts work right away" },
@@ -1595,11 +1596,12 @@ P.on("homeDrawn", () => setTimeout(() => P.saveSnapshot(), 4000));
   if (document.readyState === "loading") await new Promise(r => document.addEventListener("DOMContentLoaded", r, { once: true }));
   if (window.popRetrying) return;      // A script is missing: the page loads again.
 
-  // "When Popped opens: the page I was last on" (Settings › Home).
-  try {
-    const last = localStorage.getItem("popped.lastPage");
-    if (!location.hash && localStorage.getItem("popped.startPage") === "last" && last && last !== "#/home") history.replaceState(null, "", last);
-  } catch (e) { /* ignore */ }
+  // "When Popped opens" (Settings › Look & window).
+  const startOn = () => {
+    const start = P.kept("popped.startPage", "home"), page = start === "last" ? P.kept("popped.lastPage") : "#/" + start;
+    if (!location.hash && page !== "#/home" && /^#\/[a-z]+(\/|$)/.test(page)) history.replaceState(null, "", page);
+  };
+  startOn();
   const snap = (location.hash || "#/home").startsWith("#/home") ? readSnapshot() : null;
   const look0 = snap && P.lookById(snap.look);
   if (look0?.ready) {
@@ -1619,7 +1621,7 @@ P.on("homeDrawn", () => setTimeout(() => P.saveSnapshot(), 4000));
     return;
   }
   await loadBootstrap();
-  if (S.viewChanged && !location.hash && S.settings.start_page === "last" && P.kept("popped.lastPage")) history.replaceState(null, "", P.kept("popped.lastPage"));
+  startOn();   // Again: now the settings are here.
   const look = P.lookById(S.settings.look);
   if (!look || !look.ready) { P.showPicker({ firstRun: true }); return; }
   document.documentElement.dataset.look = look.id;

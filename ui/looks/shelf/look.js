@@ -1,13 +1,13 @@
 /* Shelf: a look inspired by the Steam library. Registers the look and routes pages. */
 import { openAch } from "./dialogs.js";
-import { drawMe, drawSide, drawStreak, markSide, mount, sideChanged, sideDirty } from "./frame.js";
+import { customizeSide, customizeTabs, drawMe, drawSide, drawStreak, markSide, markTabs, mount, sideChanged, sideDirty } from "./frame.js";
 import { pCalendar } from "./pages/calendar.js";
 import { pChallenges } from "./pages/challenges.js";
 import { pConnect } from "./pages/connect.js";
 import { pDownloads } from "./pages/downloads.js";
 import { pFriend, pFriends, pPlayer } from "./pages/friends.js";
 import { pGame } from "./pages/game.js";
-import { pHome } from "./pages/home.js";
+import { editing, pHome } from "./pages/home.js";
 import { pLibrary } from "./pages/library.js";
 import { pMe } from "./pages/me.js";
 import { pNext } from "./pages/next.js";
@@ -54,14 +54,14 @@ function chrome(route) {
   // The game list shows on Library and game pages only.
   const inLib = route.name === "library" || route.name === "game";
   $(".sh").classList.toggle("noside", !inLib);
-  $$(".sh-tabs a").forEach(a => a.classList.toggle("on", a.dataset.tab === (route.name === "game" ? "library" : route.name === "app" ? "store" : ["friend", "player"].includes(route.name) ? "friends" : route.name)));
+  markTabs(route.name);
   $(".sh-homebtn").classList.toggle("on", route.name === "library");
   $("#shMe")?.classList.toggle("on", route.name === "me");
 }
 /* Page cache for Back and Forward. */
-const savePage = () => { const main = $("#shMain"); return { nodes: [...main.childNodes], scroll: main.scrollTop }; };
+const savePage = () => { if (editing) return null; const main = $("#shMain"); return { nodes: [...main.childNodes], scroll: main.scrollTop }; };
 const restorePage = (route, kept) => render(route, kept);
-const snapshot = () => $("#shMain")?.innerHTML || "";
+const snapshot = () => editing ? "" : $("#shMain")?.innerHTML || "";
 /* The "/" key: this page's own search box. */
 const pageSearch = () => $("#shLQ") || $("#shSQ") || (!$(".sh").classList.contains("noside") ? $("#shQ") : null);
 const showSnapshot = html => { chrome({ name: "home" }); $("#shMain").innerHTML = html; drawMe(); };
@@ -78,4 +78,5 @@ const gameKey = what => {
   else if (what === "track") $("#shTrack")?.click();
   else if (what === "store") P.go("app/" + parseInt(arg));
 };
-P.registerLook({ id: "shelf", mount, render, sounds, save: savePage, restore: restorePage, snapshot, showSnapshot, pageSearch, gameKey, tour: TOUR });
+P.registerLook({ id: "shelf", mount, render, sounds, save: savePage, restore: restorePage, snapshot, showSnapshot, pageSearch, gameKey, tour: TOUR,
+  customize: what => setTimeout(async () => { if (what === "tabs") return customizeTabs(); P.go("library"); for (let i = 0; i < 40 && !$("#shGrid"); i++) await new Promise(r => setTimeout(r, 50)); customizeSide(); }, 0) });

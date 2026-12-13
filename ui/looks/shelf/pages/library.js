@@ -1,6 +1,7 @@
 /* Shelf: Library. */
 import { recentLabel, SHOW, shownGames, side, sideChange, STATUS_GROUPS, statusOf } from "../frame.js";
 import { pConnect } from "./connect.js";
+import { editView, pack, unpack, viewById, views } from "../views.js";
 import { cover, I, tilt } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
@@ -65,9 +66,22 @@ function libSections(list, L, by) {
   }
   return [["all", "", list]];
 }
-export async function pLibrary(main) {
+/* A saved view: its filters, sort, grouping and which games show. */
+const viewNow = () => ({ f: pack(LF), group: libGroup, show: side.show, installed: side.installed });
+const sameView = v => { const n = viewNow(); return JSON.stringify(pack(unpack(v.f))) === JSON.stringify(n.f) && (v.group || "none") === n.group && (v.show || "ach") === n.show && !!v.installed === n.installed; };
+function applyView(v) {
+  LF = unpack(v.f); libGroup = v.group || "none"; P.keep("shelf.libGroup", libGroup);
+  sideChange({ show: SHOW.some(([k]) => k === v.show) ? v.show : "ach", installed: !!v.installed });
+}
+export async function pLibrary(main, arg) {
   if (!S.has_data) return pConnect(main);
   const L = await P.data.lib();
+  if (arg) {   // #/library/<view>: use it once, then it's the normal Library.
+    const v = viewById(arg);
+    libDraw = null;
+    if (v) applyView(v);
+    history.replaceState(null, "", "#/library"); P.route.arg = "";
+  }
   LF = LF || savedFilters(L);
   const F = LF, groups = LIB_GROUPS(L);
   // Time sorts only when a game has a time to 100%.
@@ -87,6 +101,7 @@ export async function pLibrary(main) {
       <button class="sh-link sh-lgrp-all" id="shShutAll" hidden></button>
       <label class="sh-covsize" title="Cover size">${I.stack}<input type="range" id="shCovW" min="${COV_MIN}" max="${COV_MAX}" step="10" value="${covW}" aria-label="Cover size"></label>
       <button class="sh-ico" id="shExp" title="Export this list">${I.download}</button></div>
+    <div class="sh-views" id="shViews" hidden></div>
     <div class="sh-fpanel" id="shFPanel" ${filtersOpen ? "" : "hidden"}>
       ${groups.map(([k, l, opts]) => `<div class="sh-fgrp ${k === "genres" ? "wide" : ""}"><h4>${l}</h4><div class="sh-fopts">${opts.map(([v, lab, n]) =>
         `<label><input type="checkbox" data-k="${k}" value="${esc(v)}" ${F[k].has(v) ? "checked" : ""}><span>${esc(lab)}</span>${n != null ? `<em>${n}</em>` : ""}</label>`).join("")}</div></div>`).join("")}
@@ -97,9 +112,25 @@ export async function pLibrary(main) {
     <div class="sh-libgrid" id="shGrid" style="--cov-w:${covW}px"></div></div>`;
   const label = (k, v) => ((groups.find(g => g[0] === k) || [, , []])[2].find(o => o[0] === v) || [v, v])[1];
   let shown = [];   // For the export button.
+  const drawViews = () => {
+    const el = $("#shViews"), all = views(), now = all.find(sameView);
+    const changed = P.filterCount(F) || side.show !== "ach" || side.installed || libGroup !== "none" || F.sort !== (S.settings.default_sort || "left");
+    el.hidden = !all.length && !changed;
+    el.innerHTML = `${all.map(v => `<span class="sh-view ${v === now ? "on" : ""}" data-v="${esc(v.id)}"><button data-go title="Show this view">${esc(v.name)}</button><button class="ed" data-ed title="Change ${esc(v.name)}" aria-label="Change ${esc(v.name)}">${I.edit}</button></span>`).join("")}
+      ${changed && !now ? `<button class="sh-link" id="shViewNew">${I.plus}Save this view</button>` : ""}`;
+    const again = () => { if (P.route.name === "library" && $("#shViews")) { drawViews(); sideChange({}); } };
+    $$("[data-v]", el).forEach(x => {
+      const v = viewById(x.dataset.v), change = () => editView(v, viewNow(), again);
+      $("[data-go]", x).onclick = () => { libDraw = null; applyView(v); pLibrary(main); };
+      $("[data-ed]", x).onclick = change;
+      x.oncontextmenu = e => { e.preventDefault(); change(); };
+    });
+    const add = $("#shViewNew", el); if (add) add.onclick = () => editView(null, viewNow(), again);
+  };
   const draw = () => {
     if (P.route.name !== "library" || !$("#shGrid")) return;   // Left the page.
     saveFilters(F);
+    drawViews();
     const list = shown = P.filterGames(shownGames(L), F), n = P.filterCount(F);
     $("#shLibT").textContent = side.show === "ach" ? "All games" : SHOW.find(([k]) => k === side.show)[1];
     $("#shCnt").textContent = `(${list.length})`;
@@ -117,7 +148,7 @@ export async function pLibrary(main) {
       const box = k === "noOnline" ? $("#shNoOnline") : $$(`#shFPanel input[data-k="${k}"]`).find(i => i.value === b.dataset.cv);
       if (box) box.checked = false; draw();
     });
-    const clr = $("#shClear"); if (clr) clr.onclick = () => { LF = P.freshFilters(); LF.q = F.q; LF.sort = F.sort; side.show = "ach"; side.installed = false; sideChange({}); pLibrary(main); };
+    const clr = $("#shClear"); if (clr) clr.onclick = () => { LF = P.freshFilters(); LF.q = F.q; LF.sort = F.sort; libDraw = null; side.show = "ach"; side.installed = false; sideChange({}); pLibrary(main); };
     const secs = libSections(list, L, libGroup), grouped = libGroup !== "none";
     const sa = $("#shShutAll"); sa.hidden = !grouped || !list.length;
     const allShut = secs.every(([k]) => libShut.has(libGroup + ":" + k));

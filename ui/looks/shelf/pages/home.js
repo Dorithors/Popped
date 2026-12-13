@@ -1,5 +1,7 @@
 /* Shelf: Home. */
 import { dlWhat, dlWhen, editDeadline, evWhen } from "../dialogs.js";
+import { inOrder, readLayout, saveLayout, sortable } from "../layout.js";
+import { views } from "../views.js";
 import { pConnect } from "./connect.js";
 import { av, DECK_ICON, DECK_PLAY, diffTag, I, inSteam, menu, pctBar, revClass, timeLeft } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
@@ -81,18 +83,18 @@ async function drawFeed(el, force) {
     const m = $("#shFeedMore", body); if (m) m.onclick = () => { feedShown += 12; draw(); };
   };
   draw();
-  // Show more news when the right column is taller.
-  const right = el.parentElement?.querySelector(".sh-home2-r");
-  if (right && mode === "news") {
+  // Show more news when the other column is taller.
+  const mine = el.closest(".sh-home2-c"), other = [...(mine?.parentElement.children || [])].find(c => c !== mine);
+  if (other && mode === "news" && !editing) {
     const fill = () => {
       if (!el.isConnected) return ro.disconnect();
       const list = feedFilter !== "all" ? f.items.filter(i => i.group === feedFilter) : f.items;
-      const gap = right.offsetHeight - el.offsetHeight, per = $(".sh-news", el)?.offsetHeight || 120;
+      const gap = other.offsetHeight - mine.offsetHeight, per = $(".sh-news", el)?.offsetHeight || 120;
       if (gap > per && feedShown < list.length) { feedShown = Math.min(list.length, feedShown + Math.floor(gap / per)); draw(); }
     };
     el._ro?.disconnect();   // One watcher at a time.
     const ro = el._ro = new ResizeObserver(P.debounce(fill, 120));
-    ro.observe(right);
+    ro.observe(other);
     setTimeout(fill, 150);   // Also once now.
   }
 }
@@ -180,46 +182,111 @@ async function drawReleases(el, force) {
   draw();
 }
 
-export async function pHome(main) {
+/* Home is a list of sections. "cols" holds the panels, in a left and a right column. */
+const HOME_KEY = "shelf.home";
+const SECTS = [["cont", "Continue hunting"], ["recent", "Recent games"], ["cols", "Panels"]];
+const PANELS = [["feed", "News", "left"], ["upc", "Coming up", "right"], ["pins", "To-do", "right"], ["almost", "Almost there", "right"], ["rels", "New on PC", "right"], ["fact", "Friends", "right"]];
+const PANEL_HTML = { feed: `<section class="sh-panel sh-feed" id="shFeed"></section>`, upc: `<section class="sh-panel sh-upc" id="shUpc" hidden></section>`,
+  pins: `<section class="sh-panel sh-pins" id="shPins" hidden></section>`, almost: `<section class="sh-panel" id="shAlmost" hidden></section>`,
+  rels: `<section class="sh-panel sh-rels" id="shRels"></section>`, fact: `<section class="sh-panel sh-fact" id="shFAct" hidden></section>` };
+const PANEL_WHEN = { upc: "Shows when you have a deadline or an event coming up.", pins: "Shows when you pinned an achievement.", almost: "Shows when a game has 5 or fewer achievements left.", fact: "Shows when you have friends on Steam." };
+const shelfId = s => "shelf:" + s.type + (s.type === "genre" ? ":" + s.genre : s.id ? ":" + s.id : "");
+
+/* The layout that's drawn: yours, or the draft while you customize. */
+export let editing = null;
+function homeLayout() {
+  const L = readLayout(HOME_KEY), known = PANELS.map(([k]) => k), list = x => (Array.isArray(x) ? x : []).filter(k => known.includes(k));
+  const left = [...new Set(list(L.left))], right = [...new Set(list(L.right))].filter(k => !left.includes(k));
+  PANELS.forEach(([k, , side]) => { if (!left.includes(k) && !right.includes(k)) (side === "left" ? left : right).push(k); });
+  const shelves = [...(S.settings.shelves || [])];
+  const on = { ...L.on }; if (S.settings.home_almost === false) on.almost = false; else delete on.almost;   // Also a switch in Settings.
+  return { order: L.order, left, right, on, shelves };
+}
+const sectionsOf = D => inOrder([...SECTS.map(([id, label]) => ({ id, label })), ...D.shelves.map(s => ({ id: shelfId(s), label: P.shelfTitle(s), shelf: s }))], D.order);
+P.on("nav", () => { if (editing && P.route.name !== "home") editing = null; });
+
+async function saveHome(D) {
+  editing = null;
+  const { almost, ...on } = D.on;
+  saveLayout(HOME_KEY, { order: D.order, left: D.left, right: D.right, on });
+  if ((almost !== false) !== (S.settings.home_almost !== false)) P.setSetting("home_almost", almost !== false);
+  if (JSON.stringify(D.shelves) !== JSON.stringify(S.settings.shelves || [])) { S.settings.shelves = D.shelves; P.setSetting("shelves", D.shelves); }
+}
+/* "Add shelf" menu. */
+function shelfMenu(btn, L, shelves, add) {
+  const have = new Set(shelves.map(shelfId)), can = s => !have.has(shelfId(s));
+  const items = [{ header: "Add a shelf" }, ...ADDABLE.filter(t => can({ type: t })).map(t => ({ label: P.SHELVES[t].title, on: () => add({ type: t }) }))];
+  const group = (title, list) => { if (list.length) items.push({ sep: true }, { header: title }, ...list); };
+  group("Your Library views", views().filter(v => can({ type: "view", id: v.id })).map(v => ({ label: v.name, on: () => add({ type: "view", id: v.id }) })));
+  group("Genre", L.genres.map(([g]) => g).filter(g => can({ type: "genre", genre: g })).slice(0, 14).map(g => ({ label: g, on: () => add({ type: "genre", genre: g }) })));
+  group("Your Steam collections", (L.collections || []).filter(c => !c.dynamic && can({ type: "collection", id: c.id }))
+    .map(c => ({ label: c.name, hint: P.plural(c.appids.length, "game"), on: () => add({ type: "collection", id: c.id, name: c.name }) })));
+  menu(btn, items, { cls: "tall" });
+}
+
+export async function pHome(main, arg) {
   if (!S.has_data) return pConnect(main);
+  if (arg === "customize") { editing ||= homeLayout(); history.replaceState(null, "", "#/home"); P.route.arg = ""; }
   const [L, H] = await Promise.all([P.data.lib(), P.data.home()]);
-  const shelves = S.settings.shelves || [];
-  const sect = (s, i) => {
+  const D = editing || homeLayout(), edit = !!editing, scroll = main.scrollTop;
+  const shown = k => D.on[k] !== false;
+  const shelf = s => {
     const games = P.shelfGames(s, L, H).slice(0, 30);
-    return `<section class="sh-shelf" data-i="${i}"><header><h2>${esc(P.shelfTitle(s))}</h2><span class="sh-count">(${games.length})</span>
-      <div class="sh-shelf-tools">${i >= 0 ? `<button class="sh-ico" data-up="${i}" title="Move up" ${i === 0 ? "disabled" : ""}>${I.left}</button><button class="sh-ico" data-rm="${i}" title="Remove shelf">${I.x}</button><span class="sh-sep"></span>` : ""}
-      <button class="sh-ico" data-scroll="-1" title="Scroll left">${I.left}</button><button class="sh-ico" data-scroll="1" title="Scroll right">${I.right}</button></div></header>
+    return `<section class="sh-shelf"><header><h2>${esc(P.shelfTitle(s))}</h2><span class="sh-count">(${games.length})</span>
+      <div class="sh-shelf-tools"><button class="sh-ico" data-scroll="-1" title="Scroll left">${I.left}</button><button class="sh-ico" data-scroll="1" title="Scroll right">${I.right}</button></div></header>
       <div class="sh-shelf-row">${tileRow(games, s.type === "recent")}</div></section>`;
   };
-  main.innerHTML = `<div class="sh-page sh-homepage">
-    <section class="sh-cont" id="shCont"></section>
-    ${sect({ type: "recent" }, -1)}
-    <div class="sh-home2"><section class="sh-panel sh-feed" id="shFeed"></section>
-      <div class="sh-home2-r"><section class="sh-panel sh-upc" id="shUpc" hidden></section><section class="sh-panel sh-pins" id="shPins" hidden></section><section class="sh-panel" id="shAlmost" hidden></section><section class="sh-panel sh-rels" id="shRels"></section><section class="sh-panel sh-fact" id="shFAct" hidden></section></div></div>
-    ${shelves.map(sect).join("")}
-    <div class="sh-addshelf"><button class="sh-btn ghost" id="shAdd">${I.plus}Add shelf</button></div></div>`;
-  drawCont($("#shCont"), contCandidates(L, H));
-  drawFeed($("#shFeed"));
-  drawReleases($("#shRels"));
-  if (S.settings.friends?.enabled !== false) drawFriendActivity($("#shFAct"));
-  drawPins($("#shPins"), H.pins || []);
-  drawUpcoming($("#shUpc"));
-  drawAlmost($("#shAlmost"), P.almostThere(L.games));
+  // While you customize, every part gets a bar with its name. Hidden parts keep only that bar.
+  const strip = (cls, id, label, body, { rm, bare } = {}) => !edit ? body : `<div class="${cls} ${shown(id) ? "" : "off"}" data-id="${esc(id)}">
+    <div class="sh-hed"><button class="sh-hed-g" title="Drag, or use the arrow keys" aria-label="Move ${esc(label)}">${I.grip}<b>${esc(label)}</b></button>
+      ${bare ? "" : rm ? `<button class="sh-ico" data-rm="${esc(id)}" title="Remove shelf" aria-label="Remove ${esc(label)}">${I.x}</button>`
+        : `<button class="sh-ico" data-eye="${esc(id)}" title="${shown(id) ? "Hide" : "Show"}" aria-label="${shown(id) ? "Hide" : "Show"} ${esc(label)}">${shown(id) ? I.eye : I.eyeOff}</button>`}</div>
+    ${bare ? body : shown(id) ? `<div class="sh-hed-b" inert>${body}${PANEL_WHEN[id] ? `<p class="sh-hed-w">${PANEL_WHEN[id]}</p>` : ""}</div>` : ""}</div>`;
+  const col = (side, ids) => ids.length || edit ? `<div class="sh-home2-c ${side}">${ids.map(k => strip("sh-hpan", k, PANELS.find(p => p[0] === k)[1], PANEL_HTML[k])).join("")}</div>` : "";
+  const cols = () => {
+    const l = edit ? D.left : D.left.filter(shown), r = edit ? D.right : D.right.filter(shown);
+    return edit || l.length || r.length ? `<div class="sh-home2 ${edit || (l.length && r.length) ? "" : "one"}">${col("l", l)}${col("r", r)}</div>` : "";
+  };
+  const body = { cont: () => `<section class="sh-cont" id="shCont"></section>`, recent: () => shelf({ type: "recent" }), cols };
+  main.innerHTML = `<div class="sh-page sh-homepage ${edit ? "sh-homeed" : ""}">
+    ${edit ? `<div class="sh-hedbar"><b>Customize Home</b><span>Drag parts by their name. The eye hides them.</span>
+      <button class="sh-btn ghost" id="shAdd">${I.plus}Add shelf</button><button class="sh-btn ghost" id="heReset">Back to normal</button><button class="sh-btn ghost" id="heNo">Cancel</button><button class="sh-btn primary" id="heOk">Done</button></div>` : ""}
+    <div class="sh-hsecs">${sectionsOf(D).filter(x => edit || x.shelf || shown(x.id)).map(x => strip("sh-hsec", x.id, x.label, x.shelf ? shelf(x.shelf) : body[x.id](), { rm: !!x.shelf, bare: x.id === "cols" })).join("")}</div>
+    ${edit ? "" : `<div class="sh-addshelf"><button class="sh-btn ghost" id="shAdd">${I.plus}Add shelf</button><button class="sh-btn ghost" id="shEdit">${I.edit}Customize Home</button></div>`}</div>`;
+  const el = { cont: $("#shCont"), feed: $("#shFeed"), rels: $("#shRels"), fact: $("#shFAct"), pins: $("#shPins"), upc: $("#shUpc"), almost: $("#shAlmost") };
+  if (el.cont) drawCont(el.cont, contCandidates(L, H));
+  if (el.feed) drawFeed(el.feed);
+  if (el.rels) drawReleases(el.rels);
+  if (el.fact && S.settings.friends?.enabled !== false) drawFriendActivity(el.fact);
+  drawPins(el.pins, H.pins || []);
+  drawUpcoming(el.upc);
+  if (el.almost) drawAlmost(el.almost, P.almostThere(L.games));
   $$("[data-scroll]", main).forEach(b => b.onclick = () => {
     const row = b.closest(".sh-shelf").querySelector(".sh-shelf-row"); row.scrollBy({ left: +b.dataset.scroll * row.clientWidth * .8, behavior: "smooth" });
   });
-  const save = list => { P.setSetting("shelves", list); S.settings.shelves = list; pHome(main); };
-  $$("[data-rm]", main).forEach(b => b.onclick = () => save(shelves.filter((_, i) => i !== +b.dataset.rm)));
-  $$("[data-up]", main).forEach(b => b.onclick = () => { const i = +b.dataset.up, l = [...shelves]; [l[i - 1], l[i]] = [l[i], l[i - 1]]; save(l); });
-  $("#shAdd").onclick = e => {
-    const have = new Set(shelves.map(s => s.type === "genre" ? "genre:" + s.genre : s.type === "collection" ? "collection:" + s.id : s.type));
-    const items = [{ header: "Add a shelf" }, ...ADDABLE.filter(t => !have.has(t)).map(t => ({ label: P.SHELVES[t].title, on: () => save([...shelves, { type: t }]) }))];
-    const genres = L.genres.map(([g]) => g).filter(g => !have.has("genre:" + g)).slice(0, 14);
-    if (genres.length) items.push({ sep: true }, { header: "Genre" }, ...genres.map(g => ({ label: g, on: () => save([...shelves, { type: "genre", genre: g }]) })));
-    const colls = (L.collections || []).filter(c => !c.dynamic && !have.has("collection:" + c.id));
-    if (colls.length) items.push({ sep: true }, { header: "Your Steam collections" }, ...colls.map(c => ({ label: c.name, hint: P.plural(c.appids.length, "game"), on: () => save([...shelves, { type: "collection", id: c.id, name: c.name }]) })));
-    menu(e.currentTarget, items, { cls: "tall" });
+  if (!edit) {
+    $("#shEdit").onclick = () => { editing = homeLayout(); pHome(main).then(() => { main.scrollTop = 0; }); };
+    $("#shAdd").onclick = e => shelfMenu(e.currentTarget, L, D.shelves, async s => { await saveHome({ ...D, shelves: [...D.shelves, s] }); pHome(main); });
+    return;
+  }
+  main.scrollTop = scroll;
+  const read = () => {
+    D.order = $$(".sh-hsec", main).map(x => x.dataset.id);
+    D.left = $$(".sh-home2-c.l > .sh-hpan", main).map(x => x.dataset.id); D.right = $$(".sh-home2-c.r > .sh-hpan", main).map(x => x.dataset.id);
   };
+  const page = $(".sh-homepage", main);   // New on every draw, so no double listeners.
+  sortable(page, { item: ".sh-hpan", grip: ".sh-hpan > .sh-hed .sh-hed-g", list: ".sh-home2-c", scroller: () => main, done: read });
+  sortable(page, { item: ".sh-hsec", grip: ".sh-hsec > .sh-hed .sh-hed-g", list: ".sh-hsecs", scroller: () => main, done: read });
+  const redraw = () => pHome(main);
+  $$("[data-eye]", main).forEach(b => b.onclick = async () => {
+    const k = b.dataset.eye; if (shown(k)) D.on[k] = false; else delete D.on[k];
+    await redraw(); $(`[data-eye="${k}"]`, main)?.focus({ preventScroll: true });
+  });
+  $$("[data-rm]", main).forEach(b => b.onclick = () => { D.shelves = D.shelves.filter(s => shelfId(s) !== b.dataset.rm); redraw(); });
+  $("#shAdd").onclick = e => shelfMenu(e.currentTarget, L, D.shelves, async s => { D.shelves = [...D.shelves, s]; await redraw(); $(`[data-id="${CSS.escape(shelfId(s))}"]`, main)?.scrollIntoView({ block: "center" }); });
+  $("#heReset").onclick = () => { Object.assign(D, { order: [], on: {}, left: PANELS.filter(p => p[2] === "left").map(p => p[0]), right: PANELS.filter(p => p[2] === "right").map(p => p[0]) }); redraw(); };   // Shelves stay: you made those.
+  $("#heNo").onclick = () => { editing = null; redraw(); };
+  $("#heOk").onclick = async () => { await saveHome(D); await redraw(); main.scrollTop = 0; };
 }
 
 /* Home: games with only a few achievements left. */

@@ -1,6 +1,7 @@
 /* Shelf: a game's page. */
 import { dlWhen, editDeadline, openAch } from "../dialogs.js";
 import { fileItems, openProps } from "../menus.js";
+import { openPanel, readLayout } from "../layout.js";
 import { diffTag, flagTags, I, inSteam, menu, pctBar, spoiler } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
@@ -35,7 +36,8 @@ export async function pGame(main, arg) {
     <div class="sh-cols"><div class="sh-colmain">
       <section class="sh-panel sh-achs"><header><div class="sh-tabs2 sh-achview"><button data-av="list">Achievements</button><button data-av="plan">Hunt plan</button></div>
         <span class="sh-dim">You've unlocked ${g.unlocked}/${g.total_ach} (${g.pct.toFixed(0)}%)</span>
-        <select class="sh-select small" id="shAchSort"><option value="easy">Easiest first</option><option value="rare">Rarest first</option><option value="name">Name</option></select></header>
+        <select class="sh-select small" id="shAchSort"><option value="easy">Easiest first</option><option value="rare">Rarest first</option><option value="name">Name</option><option value="recent">Newest unlock</option><option value="steam">Steam's order</option></select>
+        <button class="sh-ico" id="shAchEd" title="Customize this list">${I.edit}</button></header>
         ${pctBar(g.pct, "wide " + (g.done ? "gold" : ""))}${g.unobtainable_left ? `<div class="sh-unob">${I.danger}<div><b>${P.plural(g.unobtainable_left, "achievement")} can't be unlocked any more</b><span>Steam Hunters lists ${g.unobtainable_left === 1 ? "it" : "them"} as unobtainable, so a real 100% isn't possible. ${g.unobtainable_left === 1 ? "It's" : "They're"} left out of difficulty, your hunt plan and the checklist. <a class="sh-link" href="https://steamhunters.com/apps/${g.appid}/achievements">See why on Steam Hunters</a></span></div></div>` : ""}${g.online?.n && !g.online.only ? `<div class="sh-onlrow"><button class="sh-onl ${g.online.skip ? "" : "on"}" id="shOnline" title="${g.online.skip ? "Online achievements are skipped. Click to count them" : "Click to skip online achievements in this game"}">${I.online}Online achievements <b>${g.online.skip ? `Skipped (${g.skipped_left} left)` : "Counted"}</b></button></div>` : ""}${(g.set_list || []).length ? `<div class="sh-sets" id="shSets"></div>` : ""}<div id="shAchList"></div></section>
       <section class="sh-panel sh-gx"><header><div class="sh-tabs2"><button data-gx="news">News</button><button data-gx="tips">Tips &amp; tricks</button><button data-gx="videos">Videos</button></div>
         <button class="sh-ico" id="shGxRef" title="Reload">${I.refresh}</button></header><div id="shGx" class="sh-dim small">Loading…</div></section>
@@ -72,7 +74,13 @@ export async function pGame(main, arg) {
     { sep: true },
     ...(g.installed ? fileItems(g) : [{ label: "Install…", on: () => P.actions.install(g.appid, g.name) }]),
   ], { align: "right" });
+  $("#shAchEd").onclick = e => openPanel(e.currentTarget, { key: ACH_KEY, title: "Achievement list", changed: () => drawAchs(g), options: [
+    { id: "group", label: "Group by", dflt: "state", options: [["state", "Locked and unlocked"], ["rarity", "Rarity"], ["set", "Achievement set"], ["none", "Nothing"]] },
+    { id: "icon", label: "Icon size", dflt: "l", options: [["s", "Small"], ["m", "Medium"], ["l", "Large"]] },
+    { id: "open", label: "Start with unlocked ones open", dflt: false }, { id: "desc", label: "Description", dflt: true }, { id: "flags", label: "Tags, like Missable or Online", dflt: true },
+    { id: "pct", label: "Percent of players", dflt: true }, { id: "when", label: "Unlock date", dflt: true }, { id: "star", label: "Working on star", dflt: true }] });
   $("#shAchSort").value = achSort;
+  if ($("#shAchSort").selectedIndex < 0) $("#shAchSort").value = achSort = "easy";
   $("#shAchSort").onchange = e => { achSort = e.target.value; P.keep("shelf.achSort", achSort); drawAchs(g); };
   $("#shNote").oninput = e => { g.note.text = e.target.value; P.actions.saveNote(g.appid, g.note.text, g.note.working); };
   drawAchs(g);
@@ -246,6 +254,9 @@ async function drawGx(g, force) {
 }
 /* Achievement progress from Steam's stats. */
 export const progBar = (a, cls = "") => a.prog && !a.achieved ? `<div class="sh-ach-prog ${cls}" title="Progress Steam has recorded"><i><b style="width:${P.progPct(a.prog).toFixed(1)}%"></b></i><span>${P.progText(a.prog)}</span></div>` : "";
+const ACH_KEY = "shelf.ach";
+/* What a row shows is done with classes on the list (look.css). */
+const achCls = L => ["desc", "flags", "pct", "when", "star"].filter(k => L[k] === false).map(k => "no-" + k).concat("ico-" + (["s", "m"].includes(L.icon) ? L.icon : "l")).join(" ");
 function achRow(a, working, g) {
   const ico = a.achieved ? a.icon : (a.icongray || a.icon);
   const pinned = g?.pins?.includes(a.api), noted = !!g?.ach_notes?.[a.api];
@@ -286,9 +297,14 @@ function drawSets(g) {
 export function drawAchs(g) {
   $$("[data-av]").forEach(b => { b.classList.toggle("on", b.dataset.av === achView); b.onclick = () => { achView = b.dataset.av; P.keep("shelf.achView", achView); drawAchs(g); }; });
   const sortSel = $("#shAchSort"); if (sortSel) sortSel.hidden = achView === "plan";
+  $("#shAchEd").hidden = achView === "plan";
+  $("#shAchList").className = "";
   if (achView === "plan") return drawPlan(g);
+  const lay = readLayout(ACH_KEY);
+  $("#shAchList").className = achCls(lay);
   const working = new Set(g.note.working || []);
-  const cmp = { easy: (a, b) => (b.pct ?? -1) - (a.pct ?? -1), rare: (a, b) => (a.pct ?? 101) - (b.pct ?? 101), name: (a, b) => a.name.localeCompare(b.name) }[achSort];
+  const cmp = { easy: (a, b) => (b.pct ?? -1) - (a.pct ?? -1), rare: (a, b) => (a.pct ?? 101) - (b.pct ?? 101), name: (a, b) => a.name.localeCompare(b.name),
+    recent: (a, b) => (b.t || 0) - (a.t || 0), steam: () => 0 }[achSort];
   if (achSet.appid !== g.appid) achSet = { appid: g.appid, id: null };
   drawSets(g);
   const pool = achSet.id == null ? g.achievements : g.achievements.filter(a => a.set === achSet.id);
@@ -296,10 +312,18 @@ export function drawAchs(g) {
   const skipped = pool.filter(a => !a.achieved && a.skip).sort(cmp);
   const el = $("#shAchList");
   const open = el.querySelector("details.got")?.open, openSk = el.querySelector("details.skip")?.open;
-  el.innerHTML = `${locked.length ? `<div class="sh-ach-h">Locked <em>(${locked.length})</em></div>${locked.map(a => achRow(a, working, g)).join("")}`
+  // Other groups: locked ones first in each.
+  const mixed = [...locked, ...got], rar = ["Common", "Uncommon", "Rare", "Ultra rare", "Unknown rarity"];
+  const secs = lay.group === "none" ? [["All achievements", achSort === "recent" ? mixed.sort(cmp) : mixed]]
+    : lay.group === "rarity" ? rar.map(r => [r, mixed.filter(a => P.rarity(a.pct) === r)])
+    : lay.group === "set" && (g.set_list || []).length ? [...g.set_list.map(s => [P.setName(s.name, g.name), mixed.filter(a => a.set === s.id)]), ["Other", mixed.filter(a => !setOf(a, g))]] : null;
+  const shut = new Set($$("details[data-sec]:not([open])", el).map(d => d.dataset.sec));
+  if (secs) el.innerHTML = secs.filter(x => x[1].length).map(([t, list]) => `<details data-sec="${esc(t)}" ${shut.has(t) ? "" : "open"}><summary class="sh-ach-h">${I.down}${esc(t)} <em>(${list.filter(a => a.achieved).length}/${list.length})</em></summary>${list.map(a => achRow(a, working, g)).join("")}</details>`).join("")
+    + (skipped.length ? `<details class="skip" ${openSk ? "open" : ""}><summary class="sh-ach-h">${I.down}Not hunting <em>(${skipped.length})</em></summary>${skipped.map(a => achRow(a, working, g)).join("")}</details>` : "");
+  else el.innerHTML = `${locked.length ? `<div class="sh-ach-h">Locked <em>(${locked.length})</em></div>${locked.map(a => achRow(a, working, g)).join("")}`
       : `<div class="sh-ach-h done">${I.trophy}${skipped.length ? "Everything you're hunting is unlocked" : "Every achievement unlocked"}</div>`}
     ${skipped.length ? `<details class="skip" ${openSk ? "open" : ""}><summary class="sh-ach-h">${I.down}${skipped.every(a => a.skip === "online") ? "Skipped online" : skipped.every(a => a.skip === "archived") ? "Archived by the developer" : skipped.every(a => a.skip === "unobtainable") ? "Can't be unlocked any more" : "Not hunting"} <em>(${skipped.length})</em></summary>${skipped.map(a => achRow(a, working, g)).join("")}</details>` : ""}
-    ${got.length ? `<details class="got" ${open ? "open" : ""}><summary class="sh-ach-h">${I.down}Unlocked <em>(${got.length})</em></summary>${got.map(a => achRow(a, working, g)).join("")}</details>` : ""}`;
+    ${got.length ? `<details class="got" ${open ?? lay.open ? "open" : ""}><summary class="sh-ach-h">${I.down}Unlocked <em>(${got.length})</em></summary>${got.map(a => achRow(a, working, g)).join("")}</details>` : ""}`;
   const onl = $("#shOnline");
   if (onl) onl.onclick = async () => {
     const want = g.online.skip ? "count" : "skip";

@@ -144,7 +144,9 @@ def get_page(url: str, params: dict | None = None) -> str:
 def plain(text: str, limit: int = 240) -> str:
     """HTML or Steam BBCode to short plain text."""
     text = re.sub(r"\[/?(?:\*|list|olist)\]", " ", text or "")
-    text = re.sub(r"\[img\].*?\[/img\]|\{STEAM_CLAN_IMAGE\}\S*", " ", text, flags=re.S | re.I)
+    text = re.sub(
+        r"\[img\].*?\[/img\]|[{\[]STEAM_CLAN_(?:LOC_)?IMAGE[}\]]\S*", " ", text, flags=re.S | re.I
+    )
     text = re.sub(r"\[/?[a-z0-9]+(?:[= ][^\]]*)?\]", " ", text, flags=re.I)
     text = re.sub(r"<(script|style)\b.*?</\1>", " ", text, flags=re.S | re.I)
     text = re.sub(r"<[^>]+>", " ", text)
@@ -164,7 +166,9 @@ def notes_text(text: str, limit: int = 4000) -> str:
         text,
         flags=re.I,
     )
-    text = re.sub(r"\[img\].*?\[/img\]|\{STEAM_CLAN_IMAGE\}\S*", "", text, flags=re.S | re.I)
+    text = re.sub(
+        r"\[img\].*?\[/img\]|[{\[]STEAM_CLAN_(?:LOC_)?IMAGE[}\]]\S*", "", text, flags=re.S | re.I
+    )
     text = re.sub(r"\[/?[a-z0-9]+(?:[= ][^\]]*)?\]", "", text, flags=re.I)
     text = html.unescape(re.sub(r"<[^>]+>", "", text))
     text = "\n".join(line.strip() for line in text.splitlines())
