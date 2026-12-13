@@ -168,15 +168,16 @@ class Discord:
             return None
         appid = session["appid"]
         game = self.app._games_by_id.get(appid)
+        name = self.app.real_name(appid) or session.get("name") or "A game"  # Others see this.
         activity = {
             "timestamps": {"start": int(session["start"])},
-            "assets": {"large_image": self.icon(appid), "large_text": session.get("name") or ""},
+            "assets": {"large_image": self.icon(appid), "large_text": name},
         }
         if game:
             unlocked = {a["api"] for a in game["achievements"] if a["achieved"]}
             new = {e["api"] for e in session.get("events", [])} - unlocked
             got, total = len(unlocked) + len(new), game["total_ach"]
-            activity["details"] = game["name"][:128]  # Under the app name: the game and progress.
+            activity["details"] = name[:128]  # Under the app name: the game and progress.
             parts = []
             if settings["show_progress"] and total:
                 parts.append(
@@ -192,7 +193,7 @@ class Discord:
             if parts:
                 activity["state"] = " · ".join(parts)[:128]
         else:
-            activity["details"] = (session.get("name") or "A game")[:128]
+            activity["details"] = name[:128]
         if settings["show_button"]:
             url = f"https://store.steampowered.com/app/{appid}"
             activity["buttons"] = [{"label": "View on Steam", "url": url}]

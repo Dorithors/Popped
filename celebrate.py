@@ -107,12 +107,14 @@ class CelebrateApi:
             b.save_user()
         return True
 
-    def perfect_sound(self):
+    def perfect_sound(self, appid=0):
         """Your own 100% popup sound as a data: URL, or "" for Popped's fanfare."""
         settings = self._b.settings["notify"]
-        style = settings["style"]
-        sound = self._b.notifier and self._b.notifier.custom_sound(
-            style, notifier.tier_for(None, True, settings, style)
+        style = self._b.user["popup_styles"].get(str(appid)) or settings["style"]
+        n = self._b.notifier
+        sound = n and (
+            n.game_sound(int(appid or 0), True)
+            or n.custom_sound(style, notifier.tier_for(None, True, settings, style))
         )
         data = ""
         if sound:

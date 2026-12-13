@@ -246,9 +246,9 @@ class FriendsPart(backend.BackendPart):
             if str(p.get("gameid", "")).isdigit()
             else None
         )
-        if game and not game["name"]:
-            g = self._games_by_id.get(game["appid"])
-            game["name"] = g["name"] if g else ""
+        g = self._games_by_id.get(game["appid"]) if game else None
+        if game and g:
+            game["name"] = g["name"]  # Your own name for it, if you gave it one.
         return {
             **self._friend_basic(p),
             "state": "ingame" if game else self.PERSONA.get(p.get("personastate", 0), "offline"),
@@ -552,7 +552,7 @@ class FriendsPart(backend.BackendPart):
             unl = [
                 {
                     "appid": appid,
-                    "game": g.get("name", ""),
+                    "game": (mine or g).get("name", ""),
                     "name": meta.get(a["apiname"], {}).get("name") or a.get("name") or a["apiname"],
                     "desc": meta.get(a["apiname"], {}).get("desc") or a.get("description", ""),
                     "icon": meta.get(a["apiname"], {}).get("icon", ""),

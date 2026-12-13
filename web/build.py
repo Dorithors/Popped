@@ -75,7 +75,14 @@ def record(api) -> tuple[dict, list[str]]:
     for name in PAGES:
         call(name)
     for game in api._b.lib.get("games") or []:
-        for name in ("game", "friends_for_game", "play_sessions", "screenshots", "game_files"):
+        for name in (
+            "game",
+            "friends_for_game",
+            "play_sessions",
+            "screenshots",
+            "game_files",
+            "game_popup",
+        ):
             call(name, game["appid"])
     for year in api.me_year().get("years") or []:
         call("me_year", year)

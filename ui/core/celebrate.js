@@ -59,8 +59,8 @@ function fanfare(volume) {
   const end = setTimeout(() => ac.close(), 5000);
   return () => { clearTimeout(end); if (ac.state === "closed") return; out.gain.setTargetAtTime(0, ac.currentTime, .08); setTimeout(() => ac.close(), 500); };
 }
-async function play() {
-  const r = await P.api.perfect_sound().catch(() => null);
+async function play(appid) {
+  const r = await P.api.perfect_sound(appid).catch(() => null);
   const volume = r ? r.volume : P.state.settings?.notify?.volume ?? .8;
   if (!volume) return () => { };
   if (!r?.sound) return fanfare(volume);
@@ -101,7 +101,7 @@ P.celebrate = x => {
   ov.querySelector(".pc-cel-ok").focus({ preventScroll: true });
   if (!still()) { confetti(ov.querySelector("canvas")); ov.querySelectorAll("[data-n]").forEach(countUp); }
   // Closing the screen stops the sound.
-  play().then(stop => {
+  play(x.appid).then(stop => {
     if (!ov.isConnected) return stop();
     new MutationObserver((_, m) => { if (!ov.isConnected) { m.disconnect(); stop(); } }).observe(document.body, { childList: true });
   });

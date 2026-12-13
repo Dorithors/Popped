@@ -46,8 +46,8 @@ export const I = {
 };
 
 export const pctBar = (pct, cls = "") => `<div class="sh-pbar ${cls}"><i style="width:${Math.max(0, Math.min(100, pct || 0))}%"></i></div>`;
-export const diffTag = g => `<span class="sh-diff d-${g.diff}" title="${esc(P.diffHint(g.diff))}">${P.DIFF[g.diff] || "Unknown"}</span>`
-  + (g.ultra_left && !["brutal", "done", "maxed"].includes(g.diff) ? `<span class="sh-ultra" title="Achievements left that fewer than ${P.state.settings.diff?.hard ?? 1}% of the players who started have unlocked">+${g.ultra_left} ultra rare</span>` : "")
+export const diffTag = g => `<span class="sh-diff d-${g.diff}" title="${esc(g.own_diff === g.diff ? "Your own difficulty" : P.diffHint(g.diff))}">${P.DIFF[g.diff] || "Unknown"}</span>`
+  + (g.ultra_left && !g.own_diff && !["brutal", "done", "maxed"].includes(g.diff) ? `<span class="sh-ultra" title="Achievements left that fewer than ${P.state.settings.diff?.hard ?? 1}% of the players who started have unlocked">+${g.ultra_left} ultra rare</span>` : "")
   + dangerTag(g);
 /* Achievements that can't be unlocked any more (Steam Hunters): a 100% isn't possible. */
 export const unobLeft = g => g.done ? 0 : g.unobtainable_left ?? g.sh?.unobtainable ?? 0;

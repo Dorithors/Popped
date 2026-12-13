@@ -82,14 +82,15 @@ const ART = [["cover", "Cover", "The tall picture in your library"], ["header", 
 /* A game's Properties, like Steam's: General, Achievements, Artwork, Installed files. */
 export async function openProps(appid) {
   const base = await ownedGame(appid);
-  const [g, files] = await Promise.all([
+  const [g, files, pop] = await Promise.all([
     base && !base.no_ach ? P.data.game(appid).catch(() => null) : null,
-    P.api.game_files(appid).catch(() => ({ installed: false, popups: true })),
+    P.api.game_files(appid).catch(() => ({ installed: false })),
+    P.api.game_popup(appid).catch(() => null),
   ]);
   const x = g || base; if (!x) return P.toast("That game isn't in your library.");
-  const tabs = [...(g ? [["general", "General"], ["ach", "Achievements"]] : []), ["art", "Artwork"], ["files", "Installed files"]];   // No achievements: only art and files.
+  const tabs = [["general", "General"], ...(g ? [["ach", "Achievements"], ...(pop ? [["pop", "Popups"]] : [])] : []), ["art", "Artwork"], ["files", "Installed files"]];   // No achievements: no popups either.
   const ov = P.overlay(`<div class="sh-props"><nav>${tabs.map(([k, l]) => `<button data-pt="${k}">${l}</button>`).join("")}</nav>
-    <div class="sh-props-b"><h3>${esc(x.name)}</h3><div id="ppBody"></div>
+    <div class="sh-props-b"><h3 id="ppName">${esc(x.name)}</h3><div id="ppBody"></div>
     <div class="sh-goal-acts"><span class="sh-sp"></span><button class="sh-btn primary" id="ppClose">Done</button></div></div></div>`, "sh-goal-ov sh-props-ov");
   const body = $("#ppBody", ov);
   let artView = 0;   // Goes up when you leave the art list, so a slow answer is dropped.
@@ -100,12 +101,29 @@ export async function openProps(appid) {
     $$("[data-pt]", ov).forEach(b => b.classList.toggle("on", b.dataset.pt === tab));
     if (tab === "general") {
       body.innerHTML = (g ? check("ppTrack", g.tracked, "Track this game", "Tracked games come first on Home and in the left list.") : "")
-        + (g ? check("ppPop", files.popups, "Show achievement popups", "Switch them off for a game you'd rather play without them.") : "")
+        + `<label class="sh-props-f"><b>Name</b><input class="sh-input" type="text" id="ppNm" maxlength="120" spellcheck="false" value="${esc(x.steam_name ? x.name : "")}" placeholder="${esc(P.realName(x))}">
+            <em>${x.steam_name ? `Steam calls it ${esc(x.steam_name)}. ` : ""}Your own name shows everywhere in Popped. Leave it empty for Steam's name.</em></label>`
         + (g ? `<label class="sh-props-f"><b>Your time to 100%</b><span><input class="sh-input" type="number" id="ppTime" min="0" max="10000" step="0.5" value="${g.time_src === "own" && g.c100_h ? g.c100_h : ""}" placeholder="hours"> hours</span>
             <em>Popped uses it for time left, forecasts and What next. Leave it empty to clear it.</em></label>` : "")
+        + (g && !g.maxed ? `<label class="sh-props-f"><b>Difficulty</b><select class="sh-select" id="ppDiff"><option value="">${g.done ? "Popped's own" : `Popped's own (${P.DIFF[g.auto_diff || g.diff]})`}</option>
+            ${["easy", "moderate", "hard", "brutal"].map(d => `<option value="${d}" ${g.own_diff === d ? "selected" : ""}>${P.DIFF[d]}</option>`).join("")}</select>
+            <em>${g.done ? "This game is already perfect, so you only see it if it gets new achievements." : "Popped uses it for filters, sorting and suggestions."}</em></label>` : "")
         + (g ? check("ppHide", false, "Hide from library", "You can unhide it in Settings › Library.") : "");
       $("#ppTrack", ov)?.addEventListener("change", e => { changed = true; P.actions.track(appid, e.target.checked, x.name); });
-      $("#ppPop", ov)?.addEventListener("change", e => { files.popups = e.target.checked; P.actions.setPopups(appid, e.target.checked, x.name); });
+      $("#ppNm", ov).addEventListener("change", async e => {
+        const real = P.realName(x), r = await P.actions.setName(appid, e.target.value).catch(() => null);
+        if (!r?.name) return;
+        changed = true; x.name = r.name; x.steam_name = r.name === real ? "" : real; sideChanged();
+        P.toast(x.steam_name ? "Name saved" : "Using Steam's name");
+        if (!ov.isConnected) return P.rerender();   // Saved by closing the window.
+        $("#ppName", ov).textContent = x.name;
+        if ($("#ppNm", ov)) { $("#ppNm", ov).value = x.steam_name ? x.name : ""; $("#ppNm", ov).nextElementSibling.textContent = `${x.steam_name ? `Steam calls it ${x.steam_name}. ` : ""}Your own name shows everywhere in Popped. Leave it empty for Steam's name.`; }
+      });
+      $("#ppNm", ov).onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
+      $("#ppDiff", ov)?.addEventListener("change", e => {
+        changed = true; g.auto_diff ||= g.diff; g.own_diff = e.target.value; P.actions.setDifficulty(appid, e.target.value || null);
+        P.toast(e.target.value ? `Difficulty set to ${P.DIFF[e.target.value]}` : "Using Popped's own difficulty");
+      });
       $("#ppTime", ov)?.addEventListener("change", e => {
         const v = e.target.value === "" ? null : +e.target.value;
         if (v != null && !(v > 0 && v <= 10000)) return P.toast("Use a number of hours from 0.5 to 10,000.");
@@ -117,7 +135,7 @@ export async function openProps(appid) {
       const pick = (id, skip, extra = "") => `<select class="sh-select small" ${id} ${extra}><option value="count" ${skip ? "" : "selected"}>Counted</option><option value="skip" ${skip ? "selected" : ""}>Skipped</option></select>`;
       body.innerHTML = `<div class="sh-props-row"><b>Achievements</b><span>${g.unlocked}/${g.total_ach} unlocked</span></div>`
         + (onl?.n ? `<div class="sh-props-row"><b>Online achievements</b><span>${onl.only ? `This game is online only, so they always count (${onl.n}).` : `${onl.n} · ${pick(`id="ppOnl"`, onl.skip)}`}</span></div>` : "")
-        + (sets.length > 1 ? `<h4>Achievement sets</h4>${sets.map(s => `<div class="sh-props-row"><b>${esc(P.setName(s.name, g.name))}${s.dlc ? " <em>DLC</em>" : ""}</b>
+        + (sets.length > 1 ? `<h4>Achievement sets</h4>${sets.map(s => `<div class="sh-props-row"><b>${esc(P.setName(s.name, P.realName(g)))}${s.dlc ? " <em>DLC</em>" : ""}</b>
             <span>${s.unlocked}/${s.total} · ${pick(`data-set="${s.id}"`, s.skip)}</span></div>`).join("")}` : "")
         + `<p class="sh-dim small">Skipped achievements don't count for time left, difficulty, the hunt plan or your session goal. Steam's own numbers stay the same.</p>`;
       $("#ppOnl", ov)?.addEventListener("change", e => { changed = true; P.actions.setOnline(appid, (e.target.value === "skip") === !!S.settings.skip_online ? null : e.target.value); });
@@ -125,6 +143,8 @@ export async function openProps(appid) {
         const s = sets.find(v => v.id === +sel.dataset.set); changed = true;
         P.actions.setSet(appid, s.id, (sel.value === "skip") === !!s.def ? null : sel.value);
       });
+    } else if (tab === "pop") {
+      drawPop();
     } else if (tab === "art") {
       drawArt();
     } else {
@@ -139,6 +159,32 @@ export async function openProps(appid) {
       $$("[data-fi]", ov).forEach(b => b.onclick = () => items[+b.dataset.fi].on());
       $("#ppInst", ov)?.addEventListener("click", () => P.actions.install(appid, x.name));
     }
+  };
+  /* Popups: on or off, another style and your own sounds for this game. */
+  const drawPop = () => {
+    const normal = P.POPUPS.find(p => p[0] === S.settings.notify.style)?.[1] || "";
+    const snd = (kind, label, test) => `<div class="sh-props-row"><b>${label}</b><span><i>${pop.sounds[kind] ? "Your file" : "Normal sound"}</i>
+      <button class="sh-btn ghost small" data-ptest="${kind}">${test}</button><button class="sh-btn ghost small" data-pfile="${kind}">Choose file…</button>
+      ${pop.sounds[kind] ? `<button class="sh-btn ghost small" data-pclear="${kind}">Reset</button>` : ""}</span></div>`;
+    body.innerHTML = check("ppPop", pop.on, "Show achievement popups", "Switch them off for a game you'd rather play without them.")
+      + `<label class="sh-props-f"><b>Style</b><select class="sh-select" id="ppStyle"><option value="">Same as other games (${normal})</option>
+        ${P.POPUPS.map(([id, l]) => `<option value="${id}" ${pop.style === id ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <h4>Sounds</h4>${snd("unlock", "Achievement unlocked", "Test")}${snd("complete", "Game completed", "Test")}
+        <p class="sh-dim small">Your own sound for this game goes before the ones in Settings. Use an .mp3, .wav, .ogg or .m4a file up to 8 MB.</p>`;
+    $("#ppPop", ov).onchange = e => { pop.on = e.target.checked; P.actions.setPopups(appid, pop.on, x.name); };
+    $("#ppStyle", ov).onchange = async e => { pop.style = e.target.value; await P.api.set_popup_style(appid, pop.style); P.toast("Popup style saved"); };
+    $$("[data-ptest]", body).forEach(b => b.onclick = () => P.api.preview_game_popup(appid, b.dataset.ptest));
+    const sound = async (kind, file) => {
+      if (!await P.actions.setGameSound(appid, kind, file)) return;
+      pop.sounds[kind] = file ? file.name : "";
+      if (ov.isConnected && $("[data-pt=pop]", ov).classList.contains("on")) drawPop();
+    };
+    $$("[data-pclear]", body).forEach(b => b.onclick = () => sound(b.dataset.pclear, null));
+    $$("[data-pfile]", body).forEach(b => b.onclick = () => {
+      const f = Object.assign(document.createElement("input"), { type: "file", accept: ".mp3,.wav,.ogg,.m4a,audio/*" });
+      f.onchange = () => f.files[0] && sound(b.dataset.pfile, f.files[0]);
+      f.click();
+    });
   };
   /* Artwork: every picture with your own file, SteamGridDB or Steam's again. */
   const drawArt = () => {

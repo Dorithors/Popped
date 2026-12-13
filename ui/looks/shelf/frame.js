@@ -301,7 +301,7 @@ export async function drawSide() {
   const L = await P.data.lib();
   sideDirty = false;
   sideToolsState();
-  const found = g => !side.q || g.name.toLowerCase().includes(side.q);
+  const found = g => !side.q || P.nameHas(g, side.q);
   const games = shownGames(L).filter(found), lay = readLayout(SIDE_KEY);
   let groups;
   if (side.recent) {   // Newest first.

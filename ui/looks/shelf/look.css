@@ -1623,6 +1623,8 @@ a.sp-count:hover span { color: #fff; } .sp-count b { color: #fff; font-weight: 3
 .sh-props-ck em, .sh-props-f em { font-style: normal; font-size: 12px; color: var(--t3); }
 .sh-props-f span { display: flex; align-items: center; gap: 8px; color: var(--t2); font-size: 13px; }
 .sh-props-f input { width: 110px; }
+.sh-props-f :is(input[type=text], select) { width: 100%; max-width: 360px; margin: 2px 0; }
+.sh-props-row i { font-style: normal; color: var(--t3); }
 .sh-props-row { display: flex; align-items: center; gap: 12px; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .sh-props-row span { color: var(--t2); display: flex; align-items: center; gap: 8px; min-width: 0; }
 .sh-props-row em { font-style: normal; font-size: 11px; color: var(--gold); margin-left: 4px; }

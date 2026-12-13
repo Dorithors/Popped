@@ -262,6 +262,9 @@ def app(b, appid: int, cc: str, force=False) -> dict:
         page["diff"] = (
             b.difficulty(page.get("diff_pct"), False) if page.get("ach_total") else "unknown"
         )
+        own_diff, page["diff_pct"] = b.own_difficulty(appid, page.get("diff_pct"))
+        if own_diff and page.get("ach_total"):
+            page["diff"] = page["own_diff"] = own_diff
         owned, wished = owned_and_wished(b)
         page["owned"], page["wished"] = appid in owned, appid in wished
         page["in_popped"] = appid in b._games_by_id

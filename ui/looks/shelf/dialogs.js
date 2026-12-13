@@ -10,7 +10,7 @@ export async function openAch(g, api) {
   const pinned = () => (g.pins || []).includes(api);
   const working = () => (g.note.working || []).includes(api);
   const ico = a.achieved ? a.icon : (a.icongray || a.icon);
-  const q = encodeURIComponent(`${g.name} ${a.name}`);
+  const q = encodeURIComponent(`${P.realName(g)} ${a.name}`);
   const ov = P.overlay(`<div class="sh-achp ${spoiler(a) ? "spoiler" : ""}">
     <button class="sh-ico sh-achp-x" title="Close (Esc)">${I.x}</button>
     <div class="sh-achp-top"><div class="sh-achp-ico ${a.achieved ? "" : "gray"}" style="${ico ? `background-image:url('${esc(P.cached(ico))}')${P.greyIcon(a)}` : ""}">${ico ? "" : I.trophy}</div>
@@ -21,7 +21,7 @@ export async function openAch(g, api) {
       <div><label>Status</label><b class="${a.achieved ? "ok" : ""}">${a.achieved ? `Unlocked ${a.t ? P.fmtDate(a.t) : ""}` : "Locked"}</b></div>
       <div><label>Players who have it</label><b>${a.pct == null ? "Unknown" : a.pct + "%"}</b></div>
       <div><label>Rarity</label><b class="rar-${(P.rarity(a.pct)).replace(/\s/g, "").toLowerCase()}">${P.rarity(a.pct)}</b></div>
-      ${setOf(a, g) ? `<div><label>Achievement set</label><b>${esc(P.setName(setOf(a, g).name, g.name))}${setOf(a, g).skip ? " (skipped)" : ""}</b></div>` : ""}
+      ${setOf(a, g) ? `<div><label>Achievement set</label><b>${esc(P.setName(setOf(a, g).name, P.realName(g)))}${setOf(a, g).skip ? " (skipped)" : ""}</b></div>` : ""}
       ${a.archived ? `<div><label>Archived</label><b>Retired by the developer</b></div>` : ""}
       ${a.unobtainable && !a.achieved ? `<div><label>Can it be unlocked?</label><b class="sh-unob-t">${I.danger}Not any more (Steam Hunters)</b></div>` : ""}</div>
     ${pctBar(a.pct, a.pct == null ? "" : a.pct < 1 ? "r4" : a.pct < 5 ? "r3" : a.pct < 20 ? "r2" : "r1")}

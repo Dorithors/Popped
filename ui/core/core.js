@@ -94,6 +94,9 @@ P.diffHint = d => {
     hard: `Nearly everything left is unlocked by ${t.hard}–${t.moderate}% ${of}`, brutal: `Some of what's left is unlocked by under ${t.hard}% ${of}`,
     unknown: "No unlock data from Steam", done: "All achievements unlocked", maxed: "Everything that can still be unlocked is unlocked. The rest can't be any more." }[d] || "";
 };
+P.realName = g => g.steam_name || g.name;   // Steam's own name, for searches elsewhere and set names.
+/* Does a game's name have this text in it? Finds it by Steam's name too. */
+P.nameHas = (g, q) => g.name.toLowerCase().includes(q) || !!g.steam_name && g.steam_name.toLowerCase().includes(q);
 P.autoPlan = g => {
   const rank = a => (a.flags || []).includes("missable") ? 0 : (a.flags || []).includes("grind") ? 3 : (a.flags || []).includes("online") ? 2 : 1;
   return g.achievements.filter(a => !a.skip).sort((a, b) => rank(a) - rank(b) || (b.pct ?? -1) - (a.pct ?? -1)).map(a => a.api);
@@ -454,7 +457,7 @@ P.filterGames = (games, F) => {
     (!F.coll?.size || [...F.coll].some(id => P.collSets?.[id]?.has(g.appid))) &&
     (!F.can?.size || F.can.has(g.unobtainable_left ? "no" : "yes")) &&
     (!F.noOnline || !(g.flags_left || {}).online) &&
-    (!q || g.name.toLowerCase().includes(q))
+    (!q || P.nameHas(g, q))
   ).sort((P.SORTS[F.sort] || P.SORTS.left)[1]);
 };
 P.filterCount = F => F.status.size + F.diff.size + F.time.size + F.genres.size + F.play.size + F.ctrl.size + F.deck.size + (F.inst?.size || 0) + (F.coll?.size || 0) + (F.can?.size || 0) + (F.noOnline ? 1 : 0);
@@ -532,6 +535,21 @@ P.actions = {
   },
   async setSet(appid, gid, mode) { await api.set_set(appid, gid, mode); P.invalidate(); P.emit("changed"); },
   async setTime(appid, hours) { await api.set_time(appid, hours); P.invalidate(); P.emit("changed"); },
+  /* Your own name, difficulty and popups for one game. */
+  async setName(appid, name) { const r = await api.set_name(appid, name); P.invalidate(); P.emit("changed"); return r; },
+  async setDifficulty(appid, level) { await api.set_difficulty(appid, level); P.invalidate(); P.emit("changed"); },
+  async setGameSound(appid, kind, file) {
+    let b64 = "";
+    if (file) {
+      if (file.size > 8 * 1024 * 1024) return P.toast("Sound files must be smaller than 8 MB."), false;
+      const data = await new Promise(res => { const f = new FileReader(); f.onload = () => res(String(f.result)); f.onerror = () => res(""); f.readAsDataURL(file); });
+      b64 = data.split(",")[1] || "";
+      if (!b64) return P.toast("Something went wrong when reading this file."), false;
+    }
+    const r = await api.set_game_sound(appid, kind, file?.name || "", b64);
+    P.toast(!r?.ok ? r?.message || "Something went wrong when saving the sound." : file ? "Sound saved" : "Using the normal sound again");
+    return !!r?.ok;
+  },
   async setOnline(appid, mode) { await api.set_online(appid, mode); P.invalidate(); P.emit("changed"); },
   savePlan: P.debounce((appid, order) => api.save_plan(appid, order), 300),
   async setGoal(appid, apis) { const st = await api.set_session_goal(appid, apis); P.emit("session", st); P.toast(apis.length ? `Session goal: ${P.plural(apis.length, "achievement")}` : "Session goal cleared"); },
@@ -1121,7 +1139,7 @@ P.openSearch = async () => {
   let items = [], sel = 0, storeItems = [], storeQ = "";
   const norm = x => (x || "").toLowerCase();
   const score = (name, term) => { const n = norm(name); const i = n.indexOf(term); return i < 0 ? -1 : (i === 0 ? 3 : n[i - 1] === " " ? 2 : 1); };
-  const pick = (list, term, n) => list.map(x => [score(x.t, term), x]).filter(([sc]) => sc >= 0).sort((a, b) => b[0] - a[0]).slice(0, n).map(([, x]) => x);
+  const pick = (list, term, n) => list.map(x => [Math.max(score(x.t, term), x.g?.steam_name ? score(x.g.steam_name, term) : -1), x]).filter(([sc]) => sc >= 0).sort((a, b) => b[0] - a[0]).slice(0, n).map(([, x]) => x);
   const draw = () => {
     const term = norm(q.value.trim());
     const groups = [];

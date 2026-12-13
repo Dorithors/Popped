@@ -485,6 +485,7 @@ class BackupApi:
         b.user = backend.typed_merge(backend.DEFAULT_USER, data.get("user"))
         b.clean_user()
         b.save_user()
+        b._index()  # Your own game names.
         keep = {k: b.settings.get(k, "") for k in backend.SECRETS}
         saved = data.get("settings")
         saved = saved if isinstance(saved, dict) else {}

@@ -21,6 +21,7 @@ import friends
 import library
 import live
 import ownart
+import pergame
 import refresh
 import report
 import steamlocal
@@ -42,6 +43,7 @@ class Api(
     friends.FriendsApi,
     live.LiveApi,
     ownart.OwnArtApi,
+    pergame.PerGameApi,
     ui_style.StyleApi,
     celebrate.CelebrateApi,
     store.StoreApi,
@@ -115,7 +117,7 @@ class Api(
     def status(self):
         b = self._b
         try:
-            downloads = steamlocal.downloads()
+            downloads = b.with_own_names(steamlocal.downloads())
         except Exception:  # noqa: BLE001  Steam files are optional
             downloads = []
         return {

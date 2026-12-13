@@ -852,11 +852,7 @@ class FeedsApi:
         """
 
         b = self._b
-        name = (
-            (b._games_by_id.get(int(appid)) or {}).get("name")
-            or (b.store.get(str(int(appid))) or {}).get("name")
-            or ""
-        )
+        name = b.real_name(appid)
         if not name:
             return {"items": [], "query": ""}
         try:
@@ -886,8 +882,7 @@ class FeedsApi:
 
     def game_extras(self, appid, force=False):
 
-        g = self._b._games_by_id.get(int(appid)) or {}
-        return game_extras(int(appid), g.get("name", ""), bool(force))
+        return game_extras(int(appid), self._b.real_name(appid), bool(force))
 
     def news_groups(self):
 

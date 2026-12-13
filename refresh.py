@@ -537,6 +537,7 @@ class RefreshPart(backend.BackendPart):
             finally:
                 pool.shutdown(wait=False, cancel_futures=True)
             games = self.add_local_unlocks(keep + results, steamid)
+            self.apply_names(games)
             self.find_missed(games, steamid)
             self.find_added(games, steamid)
 

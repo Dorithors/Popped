@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 import backend
+import pergame
 import sessions
 import steamlocal
 
@@ -453,6 +454,10 @@ class Notifier:
         progress=None,
     ) -> dict:
         settings = self.settings
+        own_sound = ""
+        if not style:  # Your choices for this game (its properties).
+            style = self.app.user["popup_styles"].get(str(appid))
+            own_sound = self.game_sound(appid, is_completion)
         style = style or settings["style"]
         tier = tier or tier_for(pct, is_completion, settings, style)
         position = settings.get("position", "default")
@@ -477,7 +482,7 @@ class Notifier:
             "volume": float(settings.get("volume", 0.8)),
             "duration": float(settings.get("duration", 6)),
             "gamerscore": gamerscore(pct) if settings.get("gamerscore") else None,
-            "sound": self.custom_sound(style, tier),
+            "sound": own_sound or self.custom_sound(style, tier),
             "completion": is_completion,
             "xbox_color": settings.get("xbox_color", "#107c10"),
         }
@@ -491,6 +496,34 @@ class Notifier:
                 if file.exists():
                     return file.relative_to(backend.DATA.parent).as_posix()
         return ""
+
+    def game_sound(self, appid: int, completion: bool) -> str:
+        """Path to your own sound for this game, if there is one."""
+        file = pergame.game_sound(appid, completion)
+        return file.relative_to(backend.DATA.parent).as_posix() if file else ""
+
+    def preview_game(self, appid: int, completion: bool):
+        """A test popup with the style and sound you picked for this game."""
+        game = self.app._games_by_id.get(appid)
+        if not game:
+            return None
+        achs = game["achievements"]
+        ach = next((a for a in achs if a.get("icon") and not a.get("hidden")), None) or achs[0]
+        payload = self.build_payload(
+            game=game["name"],
+            name=ach["name"],
+            desc=ach["desc"],
+            icon=ach["icon"],
+            pct=ach["pct"],
+            appid=appid,
+        )
+        if completion:
+            total = {"unlocked": len(achs), "total": len(achs)}
+            payload = self.completion_payload(
+                payload, game["name"], "All achievements unlocked", total
+            )
+        self.show(payload)
+        return payload
 
     def preview(self, style: str | None = None, tier: str | None = None):
         """Shows a test popup, with a real achievement from your library when possible."""

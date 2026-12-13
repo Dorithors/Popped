@@ -251,6 +251,8 @@ class LibraryPart(backend.BackendPart):
             and (why["unobtainable"] + why["archived"]) > 0
             and (why["unobtainable"] + why["archived"] == g["total_ach"] - unlocked)
         )
+        auto = self.difficulty(hunt, done)
+        own_diff, hunt = self.own_difficulty(g["appid"], hunt)
         c100, src = self.time_100(g["appid"], st)
         est = None
         if c100:
@@ -281,7 +283,9 @@ class LibraryPart(backend.BackendPart):
             "rarest_pct": rarest,
             "diff_pct": hunt,  # What difficulty is based on (backend.hunt_pct).
             "ultra_left": ultra,  # Achievements left rarer than Hard, among players who started.
-            "diff": "maxed" if maxed else self.difficulty(hunt, done),
+            "diff": "maxed" if maxed else "done" if done else own_diff or auto,
+            **({"own_diff": own_diff, "auto_diff": auto} if own_diff else {}),
+            **({"steam_name": g["steam_name"]} if g.get("steam_name") else {}),
             "maxed": maxed,  # Not 100%, but nothing left that can be unlocked.
             "c100_h": c100,
             "time_src": src,
@@ -355,8 +359,9 @@ class LibraryPart(backend.BackendPart):
             for d in set(s["developers"] + s["publishers"]):
                 dev_w[d] += wt
                 dev_games[d].add(s["appid"])
-            series_w[series_key(s["name"])] += wt
-            series_games[series_key(s["name"])].add(s["appid"])
+            series = series_key(s.get("steam_name") or s["name"])
+            series_w[series] += wt
+            series_games[series].add(s["appid"])
         # Genres that almost every game has count for less.
         df = Counter(gn for s in summaries for gn in set(s["genres"]))
         n_all = max(1, len(summaries))
@@ -396,8 +401,8 @@ class LibraryPart(backend.BackendPart):
                 if dev_games[d] - {s["appid"]}
             ]
             ser = (
-                series_w.get(series_key(s["name"]), 0)
-                if series_games[series_key(s["name"])] - {s["appid"]}
+                series_w.get(series_key(s.get("steam_name") or s["name"]), 0)
+                if series_games[series_key(s.get("steam_name") or s["name"])] - {s["appid"]}
                 else 0
             )
             dev = 1.0 if (devs or ser) else 0.0
@@ -532,8 +537,10 @@ class LibraryApi:
         )
         return {
             "found": bool(apps or steamlocal.libraries()),
-            "items": steamlocal.downloads(),
-            "recent": [{k: a[k] for k in ("appid", "name", "updated", "size")} for a in done[:12]],
+            "items": self._b.with_own_names(steamlocal.downloads()),
+            "recent": self._b.with_own_names(
+                [{k: a[k] for k in ("appid", "name", "updated", "size")} for a in done[:12]]
+            ),
         }
 
     def home(self):
@@ -909,9 +916,8 @@ class LibraryApi:
     def game_files(self, appid):
         """Where Steam installed a game, for its properties."""
         app = steamlocal.installed().get(int(appid))
-        popups = int(appid) not in self._b.user["no_popups"]
         if not app:
-            return {"installed": False, "popups": popups}
+            return {"installed": False}
         folder = steamlocal.install_folder(app, must_exist=False)
         return {
             "installed": app["state"] != "uninstalling",
@@ -920,7 +926,6 @@ class LibraryApi:
             "size": app["size"],
             "updated": app["updated"],
             "dlc": len(app.get("dlc", [])),
-            "popups": popups,
         }
 
     def browse_local_files(self, appid):

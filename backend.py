@@ -228,8 +228,11 @@ DEFAULT_USER = {
     "session_goal": None,  # {"appid", "apis": [...], "t"}: your session goal.
     "maps": {},  # {"<appid>": {"source": "pins" or "link", "url", "title"}}: the companion's map.
     "pinmaps": {},  # {"<appid>": {"image", "markers": [...]}}: your own map.
-    "times": {},
-}  # {"<appid>": hours}: your own time to 100%.
+    "times": {},  # {"<appid>": hours}: your own time to 100%.
+    "names": {},  # {"<appid>": "name"}: your own names for games.
+    "diffs": {},  # {"<appid>": "easy" | "moderate" | "hard" | "brutal"}: your own difficulty.
+    "popup_styles": {},  # {"<appid>": "ps5"}: another popup style for one game.
+}
 
 
 class BackendPart:
@@ -485,10 +488,17 @@ def log_error(where: str, detail: str):
 import friends  # noqa: E402
 import library  # noqa: E402
 import live  # noqa: E402
+import pergame  # noqa: E402
 import refresh  # noqa: E402
 
 
-class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, live.LivePart):
+class Backend(
+    refresh.RefreshPart,
+    library.LibraryPart,
+    friends.FriendsPart,
+    live.LivePart,
+    pergame.PerGamePart,
+):
     """Loads and caches everything. Shared by the UI, the notifier and the alerts."""
 
     def __init__(self):
@@ -588,6 +598,8 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
                 ):  # Steam gives an address without a file for no icon.
                     if (a.get(kind) or "").endswith("/"):
                         a[kind] = ""
+        self.apply_names(self.lib.get("games", []))
+        self.apply_names(self.lib.get("owned", []))
         self._games_by_id = {g["appid"]: g for g in self.lib.get("games", [])}
 
     def save_user(self):
@@ -609,6 +621,7 @@ class Backend(refresh.RefreshPart, library.LibraryPart, friends.FriendsPart, liv
 
         u["tracked"], u["hidden"] = ids(u["tracked"]), ids(u["hidden"])
         u["no_popups"] = ids(u["no_popups"])
+        pergame.clean(u)
         u["added"] = [
             x
             for x in u["added"]

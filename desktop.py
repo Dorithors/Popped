@@ -79,6 +79,25 @@ def _sound_origin(f) -> str:
     return "steam" if marker.exists() else "yours"
 
 
+def save_sound(folder: Path, name: str, filename, b64) -> dict:
+    """Saves a sound file you picked as folder/name."""
+    import base64
+
+    ext = Path(str(filename)).suffix.lower().lstrip(".")
+    if ext not in SOUND_EXTS:
+        return {"ok": False, "message": "Use an .mp3, .wav, .ogg or .m4a file."}
+    try:
+        data = base64.b64decode(b64 or "", validate=True)
+    except ValueError:
+        return {"ok": False, "message": "Something went wrong when reading this file."}
+    if not data or len(data) > 8 * 1024 * 1024:
+        return {"ok": False, "message": "Sound files must be smaller than 8 MB."}
+    folder.mkdir(parents=True, exist_ok=True)
+    _clear_sound(folder, name)
+    (folder / f"{name}.{ext}").write_bytes(data)
+    return {"ok": True}
+
+
 def _clear_sound(folder: Path, tier: str):
     for ext in SOUND_EXTS:
         for f in (folder / f"{tier}.{ext}", folder / f"{tier}.{ext}.from"):
@@ -253,24 +272,9 @@ class DesktopApi:
         }
 
     def set_sound(self, style, tier, filename, b64):
-        import base64
-
         if style not in SOUND_STYLES or tier not in sound_tiers(style):
             return {"ok": False, "message": "Unknown popup style or tier."}
-        ext = Path(str(filename)).suffix.lower().lstrip(".")
-        if ext not in SOUND_EXTS:
-            return {"ok": False, "message": "Use an .mp3, .wav, .ogg or .m4a file."}
-        try:
-            data = base64.b64decode(b64 or "", validate=True)
-        except ValueError:
-            return {"ok": False, "message": "Something went wrong when reading this file."}
-        if not data or len(data) > 8 * 1024 * 1024:
-            return {"ok": False, "message": "Sound files must be smaller than 8 MB."}
-        folder = backend.DATA / "sounds" / style
-        folder.mkdir(parents=True, exist_ok=True)
-        _clear_sound(folder, tier)
-        (folder / f"{tier}.{ext}").write_bytes(data)
-        return {"ok": True}
+        return save_sound(backend.DATA / "sounds" / style, tier, filename, b64)
 
     def clear_sound(self, style, tier):
         if style in SOUND_STYLES and tier in sound_tiers(style):

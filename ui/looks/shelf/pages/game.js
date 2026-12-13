@@ -237,7 +237,7 @@ async function drawGx(g, force) {
       || `<div class="sh-dim small">${x.error ? esc(x.error) : "No news for this game."}</div>`;
     return;
   }
-  const q = encodeURIComponent(g.name);
+  const q = encodeURIComponent(P.realName(g));
   const stars = n => n == null ? "" : `<span class="sh-stars" title="${n} of 5 stars">${"★".repeat(n)}<s>${"★".repeat(5 - n)}</s></span>`;
   el.innerHTML = `<div class="sh-tips">
     <div class="sh-tipcol"><h4>Steam guides</h4>${(x.guides || []).map(gd => `<a class="sh-tip" href="${esc(inReader(gd.url))}">
@@ -264,7 +264,7 @@ function achRow(a, working, g) {
     ${pinned || noted ? `<div class="sh-ach-marks">${pinned ? `<i title="Pinned to Home">${I.pin}</i>` : ""}${noted ? `<i title="Has a note">${I.note}</i>` : ""}</div>` : ""}
     <div class="sh-ach-ico ${a.achieved ? "" : "gray"}" ${ico ? `style="background-image:url('${esc(P.cached(ico))}')"` : ""}>${ico ? "" : a.achieved ? I.trophy : I.lock}</div>
     <div class="sh-ach-t">${spoiler(a) ? `<em class="sh-spoil-l">Hidden achievement · hover to reveal</em>` : ""}<b>${esc(a.name)}</b><span>${esc(a.desc || (a.hidden ? "Hidden achievement" : ""))}</span>${progBar(a)}
-      ${(a.flags || []).length || setOf(a, g) || (a.skip && a.skip !== "online") ? `<div class="sh-ach-f">${setOf(a, g) ? `<span class="sh-flag set" title="Achievement set">${I.stack}${esc(P.setName(setOf(a, g).name, g.name))}</span>` : ""}${a.skip && a.skip !== "online" && !a.achieved ? `<span class="sh-flag warn">${a.skip === "unobtainable" ? I.danger : ""}${P.SKIP_WHY[a.skip]}</span>` : ""}${(a.flags || []).map(f => `<span class="sh-flag" title="${esc(P.FLAG_HINT[f] || "")}">${I[f] || ""}${P.FLAGS[f] || f}</span>`).join("")}</div>` : ""}</div>
+      ${(a.flags || []).length || setOf(a, g) || (a.skip && a.skip !== "online") ? `<div class="sh-ach-f">${setOf(a, g) ? `<span class="sh-flag set" title="Achievement set">${I.stack}${esc(P.setName(setOf(a, g).name, P.realName(g)))}</span>` : ""}${a.skip && a.skip !== "online" && !a.achieved ? `<span class="sh-flag warn">${a.skip === "unobtainable" ? I.danger : ""}${P.SKIP_WHY[a.skip]}</span>` : ""}${(a.flags || []).map(f => `<span class="sh-flag" title="${esc(P.FLAG_HINT[f] || "")}">${I[f] || ""}${P.FLAGS[f] || f}</span>`).join("")}</div>` : ""}</div>
     ${a.achieved && a.t ? `<div class="sh-ach-when">Unlocked ${P.fmtDate(a.t)}</div>` : ""}
     <div class="sh-ach-p"><b>${a.pct == null ? "–" : a.pct + "%"}</b><span>of players</span>${pctBar(a.pct, a.pct == null ? "" : a.pct < 1 ? "r4" : a.pct < 5 ? "r3" : a.pct < 20 ? "r2" : "r1")}</div>
     ${a.achieved ? "" : `<button class="sh-wk ${working.has(a.api) ? "on" : ""}" data-api="${esc(a.api)}" title="${working.has(a.api) ? "Working on it" : "Mark as working on it"}">${working.has(a.api) ? I.star : I.starO}</button>`}</div>`;
@@ -280,7 +280,7 @@ function drawSets(g) {
   el.innerHTML = `<div class="sh-sets-h"><b>Achievement sets</b><span>${done} of ${sets.length} complete</span>
       ${achSet.id != null ? `<button class="sh-link small" data-setf="">Show all sets</button>` : ""}</div>
     ${shown.map(x => `<div class="sh-aset ${x.done ? "done" : ""} ${x.skip ? "skip" : ""} ${achSet.id === x.id ? "on" : ""}">
-      <button class="sh-aset-n" data-setf="${x.id}" title="Show only this set">${x.done ? I.trophy : ""}<span>${esc(P.setName(x.name, g.name))}</span>${x.dlc ? `<em>DLC</em>` : ""}</button>
+      <button class="sh-aset-n" data-setf="${x.id}" title="Show only this set">${x.done ? I.trophy : ""}<span>${esc(P.setName(x.name, P.realName(g)))}</span>${x.dlc ? `<em>DLC</em>` : ""}</button>
       <div class="sh-aset-p">${pctBar(x.total ? 100 * x.unlocked / x.total : 0, x.done ? "gold" : "")}<span>${x.unlocked}/${x.total}${x.done ? " · Set complete" : ""}</span></div>
       <button class="sh-aset-t" data-sett="${x.id}" title="${x.skip ? "This set is skipped. Click to count it" : "Click to skip this set"}">${x.skip ? `Skipped${x.why === "not_owned" ? " · not owned" : x.why === "not_started" ? " · not started" : ""}` : "Counted"}</button></div>`).join("")}
     ${many ? `<button class="sh-link small" id="shSetsAll">${el.dataset.all ? "Show fewer" : `Show all ${sets.length} sets`}</button>` : ""}`;
@@ -290,7 +290,7 @@ function drawSets(g) {
     const defSkip = !!x.def;   // The default.
     const want = x.skip ? "count" : "skip";
     await P.actions.setSet(g.appid, x.id, (want === "skip") === defSkip ? null : want);
-    P.toast(want === "skip" ? `Skipping ${P.setName(x.name, g.name)}` : `Counting ${P.setName(x.name, g.name)}`);
+    P.toast(want === "skip" ? `Skipping ${P.setName(x.name, P.realName(g))}` : `Counting ${P.setName(x.name, P.realName(g))}`);
   });
   const all = $("#shSetsAll", el); if (all) all.onclick = () => { el.dataset.all = el.dataset.all ? "" : "1"; drawSets(g); };
 }
@@ -316,7 +316,7 @@ export function drawAchs(g) {
   const mixed = [...locked, ...got], rar = ["Common", "Uncommon", "Rare", "Ultra rare", "Unknown rarity"];
   const secs = lay.group === "none" ? [["All achievements", achSort === "recent" ? mixed.sort(cmp) : mixed]]
     : lay.group === "rarity" ? rar.map(r => [r, mixed.filter(a => P.rarity(a.pct) === r)])
-    : lay.group === "set" && (g.set_list || []).length ? [...g.set_list.map(s => [P.setName(s.name, g.name), mixed.filter(a => a.set === s.id)]), ["Other", mixed.filter(a => !setOf(a, g))]] : null;
+    : lay.group === "set" && (g.set_list || []).length ? [...g.set_list.map(s => [P.setName(s.name, P.realName(g)), mixed.filter(a => a.set === s.id)]), ["Other", mixed.filter(a => !setOf(a, g))]] : null;
   const shut = new Set($$("details[data-sec]:not([open])", el).map(d => d.dataset.sec));
   if (secs) el.innerHTML = secs.filter(x => x[1].length).map(([t, list]) => `<details data-sec="${esc(t)}" ${shut.has(t) ? "" : "open"}><summary class="sh-ach-h">${I.down}${esc(t)} <em>(${list.filter(a => a.achieved).length}/${list.length})</em></summary>${list.map(a => achRow(a, working, g)).join("")}</details>`).join("")
     + (skipped.length ? `<details class="skip" ${openSk ? "open" : ""}><summary class="sh-ach-h">${I.down}Not hunting <em>(${skipped.length})</em></summary>${skipped.map(a => achRow(a, working, g)).join("")}</details>` : "");
@@ -359,7 +359,7 @@ function drawGameTime(g) {
   const src = g.time_src === "own" ? "Your own time."
     : g.time_src === "sh" ? `Median of the players who perfected it on <a class="sh-link" href="https://steamhunters.com/apps/${g.appid}">Steam Hunters</a>.`
     : S.settings.steamhunters !== false ? "Steam Hunters has no median for this game yet. Set your own time below." : "No time yet. Set your own below.";
-  el.innerHTML = `<header><h3>Time to 100%</h3><a class="sh-link" href="${esc(P.hltbUrl(g.name))}" title="Look it up on HowLongToBeat">HowLongToBeat ${I.ext}</a></header>
+  el.innerHTML = `<header><h3>Time to 100%</h3><a class="sh-link" href="${esc(P.hltbUrl(P.realName(g)))}" title="Look it up on HowLongToBeat">HowLongToBeat ${I.ext}</a></header>
     <div class="sh-time-big">${g.c100_h != null ? P.fmtH(g.c100_h) : "–"}</div>
     <div class="sh-dim small">${src}${!g.done && g.est_left_h != null ? ` About ${P.fmtH(g.est_left_h)} left${pace}.` : ""}</div>
     <div class="sh-time-own"><input class="sh-input small" id="shTimeIn" type="number" min="0.5" max="10000" step="0.5" placeholder="Hours" value="${g.time_src === "own" ? g.c100_h : ""}">

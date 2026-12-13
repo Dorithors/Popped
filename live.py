@@ -367,8 +367,7 @@ class LiveApi:
 
         b = self._b
         aid = int(appid)
-        g = b._games_by_id.get(aid) or {}
-        name = g.get("name") or (b.store.get(str(aid)) or {}).get("name") or ""
+        name = b.real_name(aid)
         pm = b.user.get("pinmaps", {}).get(str(aid))
         chosen = b.user.get("maps", {}).get(str(aid))
         return {
