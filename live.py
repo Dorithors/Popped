@@ -34,6 +34,12 @@ class LivePart(backend.BackendPart):
         except Exception:  # noqa: BLE001
             pass
 
+    def companion_done(self):
+        """A game closed: the companion closes too, unless another game runs."""
+        fn = self.ui_hooks.get("companion_done")
+        if fn and (self.settings.get("companion") or {}).get("auto_close", True):
+            fn()
+
     # ---------------- Low-resource mode ----------------
     def low_res(self) -> str:
         """Why low-resource mode is on ("always" or "game"), or "" when it's off."""

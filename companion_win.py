@@ -15,6 +15,9 @@ import time
 from ctypes import wintypes
 from pathlib import Path
 
+import backend
+import notifier
+
 try:
     import win32util as win32
     import winframe
@@ -22,7 +25,8 @@ except ImportError:  # Not Windows.
     win32 = winframe = None
 
 TITLE = "Popped companion"
-DEFAULTS = {"mode": "auto", "hotkey": "Ctrl+Shift+Tab", "auto_open": False}
+PLACE_FILE = backend.DATA / "companion-window.json"  # Where you put the window.
+DEFAULTS = {"mode": "auto", "hotkey": "Ctrl+Shift+Tab", "auto_open": False, "auto_close": True}
 MODIFIERS = {"ctrl": 0x2, "control": 0x2, "shift": 0x4, "alt": 0x1, "win": 0x8}
 KEYS = {
     "tab": 0x09,
@@ -65,6 +69,8 @@ class Companion:
         self.registered: dict = {}  # {id: {"key", "ok"}}; not ok: another program has it.
         self.paused_until = 0.0
         self.on_window_key = None  # Shows or hides the main window.
+        self.for_game = False  # Opened for a game, so it closes with it.
+        self.put = None  # Where Popped put the window; anywhere else is your choice.
 
     @property
     def settings(self) -> dict:
@@ -83,11 +89,11 @@ class Companion:
         if self.win is not None and self.mode == mode and self.hwnd():
             return
         if self.win is not None:
+            old, self.win = self.win, None  # First, so closed() ignores the old one.
             try:
-                self.win.destroy()
+                old.destroy()
             except Exception:  # noqa: BLE001
                 pass
-            self.win = None
         options = dict(
             js_api=self.api,
             hidden=True,
@@ -100,7 +106,9 @@ class Companion:
             options.update(frameless=True, on_top=True, easy_drag=False)
         self.win = self.webview.create_window(TITLE, self.url, **options)
         self.mode = mode
-        self.win.events.closed += self.closed
+        win = self.win
+        self.win.events.closing += self.save_place
+        self.win.events.closed += lambda: self.closed(win)
         for _ in range(100):  # Wait for the window.
             if self.hwnd():
                 break
@@ -108,8 +116,50 @@ class Companion:
         if mode == "overlay" and win32 and self.hwnd():
             win32.toolwindow(self.hwnd())
 
-    def closed(self):
+    def closed(self, win):
+        if win is not self.win:
+            return  # The old window, replaced after a change of mode.
+        self.for_game = False
         self.win = None  # You closed the window, the next show makes a new one.
+
+    def place(self):
+        """The window's (x, y, w, h) and whether it's maximized, or None."""
+        hwnd = self.hwnd()
+        if not hwnd or not winframe or winframe.user32.IsIconic(hwnd):
+            return None
+        box = winframe.window_rect(hwnd)
+        at = [box.left, box.top, box.right - box.left, box.bottom - box.top]
+        return {"at": at, "max": winframe.is_max(hwnd)}
+
+    def save_place(self):
+        """Saves the window's size and place once you changed them. No lock: the window's
+        own thread calls this too."""
+        if self.mode != "window" or not self.put or not self.visible():
+            return
+        place = self.place()
+        if place and place != self.put:
+            backend.save_json(PLACE_FILE, place)
+            self.put = place
+
+    def saved_place(self, monitors: list, game_monitor: int):
+        """Where you left the window, if that's still on a screen and not over the game."""
+        saved = backend.load_json(PLACE_FILE, {})
+        try:
+            x, y, w, h = (int(n) for n in saved["at"])
+        except (KeyError, TypeError, ValueError):
+            return None
+
+        def shared(monitor):
+            left, top, width, height = monitor["rect"]
+            across = min(x + w, left + width) - max(x, left)
+            return max(0, across) * max(0, min(y + h, top + height) - max(y, top))
+
+        on = max(monitors, key=shared)
+        if w < 300 or h < 300 or shared(on) < w * h / 4:
+            return None
+        if self.for_game and on["hmon"] == game_monitor and len(monitors) > 1:
+            return None
+        return on["work"] if saved.get("max") else (x, y, w, h)
 
     def target(self, mode: str):
         """Where the window goes: (x, y, w, h)."""
@@ -117,6 +167,9 @@ class Companion:
         monitors = win32.monitors()
         game_monitor = win32.monitor_of(self.game_window) if self.game_window else 0
         if mode == "window":
+            saved = self.saved_place(monitors, game_monitor)
+            if saved:
+                return saved
             others = [m for m in monitors if m["hmon"] != game_monitor] or monitors
             return next((m for m in others if not m["primary"]), others[0])["work"]
         monitor = next((m for m in monitors if m["hmon"] == game_monitor), monitors[0])
@@ -130,10 +183,13 @@ class Companion:
         hwnd = self.hwnd()
         return bool(hwnd and win32 and win32.user32.IsWindowVisible(hwnd))
 
-    def show(self, activate: bool = True):
+    def show(self, activate: bool = True, for_game: bool = False):
         if not win32 or not winframe:
             return
         with self.lock:
+            self.save_place()
+            if not self.visible():  # Already open without a game: it stays open.
+                self.for_game = for_game or notifier.playing()
             front = win32.foreground()
             if front and front != self.hwnd():
                 self.game_window = front  # Give focus back to the game when the overlay hides.
@@ -143,22 +199,36 @@ class Companion:
             if not hwnd:
                 return
             overlay = mode == "overlay"
-            win32.place(hwnd, *self.target(mode), topmost=overlay, activate=activate or overlay)
+            if winframe.is_max(hwnd):  # A maximized window ignores its new place.
+                win32.user32.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
+            target = self.target(mode)
+            win32.place(hwnd, *target, topmost=overlay, activate=activate or overlay)
+            if not overlay:  # Again: a screen with another scale resizes it on arrival.
+                win32.place(hwnd, *target, activate=False)
+            self.put = self.place()
             try:
                 winframe.set_rendering(self.win, True)
             except Exception:  # noqa: BLE001
                 pass
 
-    def hide(self):
+    def hide(self, refocus: bool = True):
         if not win32:
             return
         with self.lock:
+            self.save_place()
+            self.for_game = False
             hwnd = self.hwnd()
             if not hwnd:
                 return
             win32.hide(hwnd)
-            if self.mode == "overlay" and self.game_window:
+            if refocus and self.mode == "overlay" and self.game_window:
                 win32.focus(self.game_window)  # Back into the game.
+
+    def game_over(self):
+        """No game runs any more: hides the companion if it was opened for one."""
+        with self.lock:
+            if self.for_game and self.visible():
+                self.hide(refocus=False)
 
     def toggle(self):
         self.hide() if self.visible() else self.show()
@@ -171,7 +241,7 @@ class Companion:
         False with one monitor, so the caller can show the hotkey instead.
         """
         if self.resolve_mode() == "window":
-            self.show(activate=False)
+            self.show(activate=False, for_game=True)
             return True
         return False
 

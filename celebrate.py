@@ -60,7 +60,7 @@ def waiting(b) -> list[int]:
     if not b.new_perfect or not wanted(b):
         return []
     # Tools like Wallpaper Engine run all day, so those don't count as playing.
-    if any(appid not in notifier.TOOLS for appid in notifier.running_apps()):
+    if notifier.playing():
         return []
     return list(b.new_perfect)
 

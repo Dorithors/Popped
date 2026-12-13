@@ -4,16 +4,47 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Popped</title>
-<link rel="stylesheet" href="core/core.css">
+<script>
+/* A file didn't load: load the page again, or the window stays empty. After 5 times it says so. */
+function popRetry() {
+  if (window.popRetrying) return;
+  window.popRetrying = true;
+  const n = +sessionStorage.getItem("popped.retry") || 0;
+  if (n >= 5) return popFail();
+  sessionStorage.setItem("popped.retry", n + 1);
+  setTimeout(() => location.reload(), 300 * (n + 1));
+}
+/* Everything here is inline: no other file may have loaded. */
+function popFail() {
+  if (!document.body) { document.addEventListener("DOMContentLoaded", popFail); return; }
+  document.querySelector(".pop-fail")?.remove();
+  const el = document.createElement("div");
+  el.className = "pop-fail";
+  el.style.cssText = "position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;background:#1b2838;color:#c7d5e0;font:15px 'Segoe UI',sans-serif;text-align:center";
+  const btn = "border:0;border-radius:2px;padding:9px 20px;font:600 14px 'Segoe UI',sans-serif;cursor:pointer;color:#fff;background:";
+  el.innerHTML = `<div style="position:absolute;inset:0 0 auto;height:34px;app-region:drag"></div>
+    <b style="font-size:20px;color:#fff">Something went wrong when opening Popped</b>
+    <span>Some of Popped's files didn't load. Your data is safe.</span>
+    <div style="display:flex;gap:10px"><button style="${btn}#1a6fb0">Try again</button><button style="${btn}#3d4450">Quit Popped</button></div>
+    <span style="color:#8f98a0;font-size:13px">Still not working? Run the installer again, you keep your data.</span>`;
+  const [again, close] = el.querySelectorAll("button");
+  again.onclick = () => { sessionStorage.removeItem("popped.retry"); location.reload(); };
+  close.onclick = () => window.pywebview?.api?.close_choice?.("quit", false);
+  close.hidden = true;                                            // Only in the app's own window.
+  setTimeout(() => { close.hidden = !window.pywebview; }, 1000);
+  document.body.append(el);
+}
+</script>
+<link rel="stylesheet" href="core/core.css" onerror="popRetry()">
 </head>
 <body>
 <div id="app"></div>
 <div id="toasts"></div>
-<script src="core/core.js"></script>
-<script src="core/picker.js"></script>
-<script src="core/share.js"></script>
-<script src="core/celebrate.js"></script>
-<script src="core/keys.js"></script>
-<script src="core/tour.js"></script>
+<script src="core/core.js" onerror="popRetry()"></script>
+<script src="core/picker.js" onerror="popRetry()"></script>
+<script src="core/share.js" onerror="popRetry()"></script>
+<script src="core/celebrate.js" onerror="popRetry()"></script>
+<script src="core/keys.js" onerror="popRetry()"></script>
+<script src="core/tour.js" onerror="popRetry()"></script>
 </body>
 </html>

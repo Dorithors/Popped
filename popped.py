@@ -43,7 +43,7 @@ import backend  # noqa: E402
 import backup  # noqa: E402
 import api  # noqa: E402
 import desktop  # noqa: E402
-from notifier import Notifier, OVERLAY_W, OVERLAY_H, running_appid  # noqa: E402
+from notifier import Notifier, OVERLAY_W, OVERLAY_H, playing, running_appid  # noqa: E402
 
 try:
     import win32util as win32  # Windows only.
@@ -53,6 +53,7 @@ except Exception:
 UI = HERE / "ui"
 OVERLAY_TITLE = "Popped notifications"
 UI_PORT = 42001  # pywebview's default port. The page's localStorage is tied to it.
+UI_QUEUE = 256  # Connections that may wait for pywebview's file server.
 DROPPED = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)
 # The look's scripts are modules, which need a JavaScript type. Windows' registry can say
 # text/plain for .js.
@@ -319,6 +320,15 @@ def low_res_loop(b: backend.Backend, on_check=None):
     threading.Thread(target=run, daemon=True, name="low-res").start()
 
 
+def longer_queue():
+    """pywebview's file server lets only 5 connections wait, and Windows refuses the rest.
+    Then a script can be missing at startup and the window stays empty.
+    """
+    from wsgiref.simple_server import WSGIServer
+
+    WSGIServer.request_queue_size = UI_QUEUE
+
+
 def ui_port() -> int:
     """The port for pywebview's file server. pywebview doesn't notice when 42001 is taken,
     so use the next free port when it is.
@@ -478,6 +488,7 @@ class MainWindow:
         self.companion.start_hotkey()
         b.ui_hooks["hotkeys"] = self.companion.hotkeys
         b.ui_hooks.update(companion=self.companion.act, companion_auto=self.companion_auto)
+        b.ui_hooks["companion_done"] = self.companion_done
         running = running_appid()
         if running:  # Popped started while a game was running.
             b.begin_session(running, from_steam=True)
@@ -567,6 +578,11 @@ class MainWindow:
             backend.save_json(WINDOW_FILE, place)
             self.place = place
 
+    def save_companion(self):
+        companion = getattr(self, "companion", None)
+        if companion:
+            companion.save_place()
+
     def place_loop(self):
         """Every 20 s, so it's also saved when Windows shuts down."""
         while not self.quitting:
@@ -574,6 +590,7 @@ class MainWindow:
             try:
                 if not self.quitting:
                     self.save_place()
+                    self.save_companion()
             except Exception as error:  # noqa: BLE001
                 backend.log_error("window place", repr(error))
 
@@ -675,6 +692,7 @@ class MainWindow:
     def quit(self):
         try:
             self.save_place()
+            self.save_companion()
         except Exception as error:  # noqa: BLE001
             backend.log_error("window place", repr(error))
         self.quitting = True
@@ -713,6 +731,16 @@ class MainWindow:
 
         threading.Thread(target=ask, daemon=True).start()
         return False
+
+    def companion_done(self):
+        """Closes the companion a moment after the game, in case the game just restarts."""
+
+        def run():
+            time.sleep(5)
+            if not playing():
+                self.companion.game_over()
+
+        threading.Thread(target=run, daemon=True).start()
 
     def companion_auto(self, appid):
         def later():
@@ -833,6 +861,7 @@ def run_window(
         main_window.setup()
         if route:  # Started from the taskbar's list: open that page.
             main_window.open_on_load(route)
+    longer_queue()
     webview.start(
         private_mode=False,
         storage_path=str(backend.DATA / "webview"),

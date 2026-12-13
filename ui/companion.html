@@ -4,14 +4,46 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Popped companion</title>
-<link rel="stylesheet" href="core/core.css">
-<link rel="stylesheet" href="companion.css">
+<script>
+/* A file didn't load: load the page again, or the window stays empty. After 5 times it says so. */
+function popRetry() {
+  if (window.popRetrying) return;
+  window.popRetrying = true;
+  const n = +sessionStorage.getItem("popped.retry") || 0;
+  if (n >= 5) return popFail();
+  sessionStorage.setItem("popped.retry", n + 1);
+  setTimeout(() => location.reload(), 300 * (n + 1));
+}
+/* Everything here is inline: no other file may have loaded. */
+function popFail() {
+  if (!document.body) { document.addEventListener("DOMContentLoaded", popFail); return; }
+  document.querySelector(".pop-fail")?.remove();
+  const el = document.createElement("div");
+  el.className = "pop-fail";
+  el.style.cssText = "position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;background:#1b2838;color:#c7d5e0;font:15px 'Segoe UI',sans-serif;text-align:center";
+  const btn = "border:0;border-radius:2px;padding:9px 20px;font:600 14px 'Segoe UI',sans-serif;cursor:pointer;color:#fff;background:";
+  el.innerHTML = `<div style="position:absolute;inset:0 0 auto;height:34px;app-region:drag"></div>
+    <b style="font-size:20px;color:#fff">Something went wrong when opening the companion</b>
+    <span>Some of Popped's files didn't load. Your data is safe.</span>
+    <div style="display:flex;gap:10px"><button style="${btn}#1a6fb0">Try again</button><button style="${btn}#3d4450">Close</button></div>
+    <span style="color:#8f98a0;font-size:13px">Still not working? Run the installer again, you keep your data.</span>`;
+  const [again, close] = el.querySelectorAll("button");
+  again.onclick = () => { sessionStorage.removeItem("popped.retry"); location.reload(); };
+  close.onclick = () => window.pywebview?.api?.companion?.("hide");
+  close.hidden = true;                                            // Only in the app's own window.
+  setTimeout(() => { close.hidden = !window.pywebview; }, 1000);
+  document.body.append(el);
+}
+addEventListener("load", () => window.popRetrying || sessionStorage.removeItem("popped.retry"));
+</script>
+<link rel="stylesheet" href="core/core.css" onerror="popRetry()">
+<link rel="stylesheet" href="companion.css" onerror="popRetry()">
 <script>window.POPPED_NO_BOOT = true;</script>
 </head>
 <body>
 <div id="cp"></div>
 <div id="toasts"></div>
-<script src="core/core.js"></script>
-<script src="companion.js"></script>
+<script src="core/core.js" onerror="popRetry()"></script>
+<script src="companion.js" onerror="popRetry()"></script>
 </body>
 </html>

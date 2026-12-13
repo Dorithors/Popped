@@ -158,6 +158,11 @@ def running_appid() -> int:
     return next(iter(running_apps()), 0)
 
 
+def playing() -> bool:
+    """A real game runs, not just a tool like Wallpaper Engine."""
+    return any(appid not in TOOLS for appid in running_apps())
+
+
 def steam_path() -> Path | None:
     path = read_registry("SteamPath")
     if path and Path(path).exists():
@@ -268,6 +273,8 @@ class Notifier:
             except Exception:  # noqa: BLE001  The session log never stops popups.
                 pass
             self.session_app, self.session_beat = appid, time.time()
+            if previous:
+                self.app.companion_done()
         elif appid and time.time() - self.session_beat >= 60:
             self.session_beat = time.time()
             try:

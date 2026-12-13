@@ -597,8 +597,8 @@ P.registerLook = look => { LOOK = look; };
 P.currentLook = () => LOOK;
 function loadLook(id) {
   return new Promise((res, rej) => {
-    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = `looks/${id}/look.css`; document.head.appendChild(css);
-    const js = document.createElement("script"); js.type = "module"; js.src = `looks/${id}/look.js`; js.onload = res; js.onerror = rej; document.body.appendChild(js);
+    const css = document.createElement("link"); css.rel = "stylesheet"; css.href = `looks/${id}/look.css`; css.onerror = () => window.popRetry?.(); document.head.appendChild(css);
+    const js = document.createElement("script"); js.type = "module"; js.src = `looks/${id}/look.js`; js.onload = res; js.onerror = () => { window.popRetry?.(); rej(new Error("The look didn't load")); }; document.body.appendChild(js);
   });
 }
 
@@ -1432,6 +1432,7 @@ P.settingsModel = () => {
       { type: "key", id: "companion", label: "Hotkey", sub: "Opens and closes it from anywhere, also in a game" },
       { type: "toggle", path: "companion.auto_open", label: "Open when a game starts", sub: "Opens on your other monitor without taking focus. With one monitor you get a notification with the hotkey instead.",
         value: !!cp.auto_open },
+      { type: "toggle", path: "companion.auto_close", label: "Close when the game closes", sub: "Stays open if you opened it without a game running.", value: cp.auto_close !== false },
       { type: "buttons", label: "Try it", buttons: [["Open the companion", () => P.settingsApi.openCompanion()]] },
     ] },
     { id: "discord", group: "While you play", title: "Discord", lead: "Show the game you're hunting and your progress on your Discord profile. Popped only talks to the Discord app on this PC.", rows: [
@@ -1592,6 +1593,7 @@ P.on("homeDrawn", () => setTimeout(() => P.saveSnapshot(), 4000));
   if (window.POPPED_NO_BOOT) return;   // The in-game companion uses the core without a look.
   // The look needs the scripts after this one too (keys, tour, ...).
   if (document.readyState === "loading") await new Promise(r => document.addEventListener("DOMContentLoaded", r, { once: true }));
+  if (window.popRetrying) return;      // A script is missing: the page loads again.
 
   // "When Popped opens: the page I was last on" (Settings › Home).
   try {
@@ -1605,7 +1607,7 @@ P.on("homeDrawn", () => setTimeout(() => P.saveSnapshot(), 4000));
     Object.assign(S, { settings: snap.settings, player: snap.player, has_data: true });
     document.documentElement.dataset.look = look0.id;
     await loadLook(look0.id);
-    await LOOK.mount(P.$("#app"));
+    await LOOK.mount(P.$("#app")); sessionStorage.removeItem("popped.retry");
     if (LOOK.showSnapshot) LOOK.showSnapshot(snap.html);   // Last session's Home, right away.
     await loadBootstrap();                                  // Then the live data.
     bootingFromSnap = false;
@@ -1622,9 +1624,12 @@ P.on("homeDrawn", () => setTimeout(() => P.saveSnapshot(), 4000));
   if (!look || !look.ready) { P.showPicker({ firstRun: true }); return; }
   document.documentElement.dataset.look = look.id;
   await loadLook(look.id);
-  await LOOK.mount(P.$("#app"));
+  await LOOK.mount(P.$("#app")); sessionStorage.removeItem("popped.retry");
   await onRoute();
   poll();
   updWatch();
-})();
+})().catch(e => {
+  if (!LOOK && !window.popRetrying) window.popFail?.();   // Nothing on screen yet.
+  throw e;
+});
 })();

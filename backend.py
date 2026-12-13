@@ -26,7 +26,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.3.3"  # Shown by the installer.
+VERSION = "0.3.4"  # Shown by the installer.
 # Installed copies keep data in %APPDATA%\Popped, so updating or uninstalling never touches it.
 # A copy run from its own folder keeps data\ next to it.
 INSTALLED = (HERE / "installed.txt").exists()
@@ -160,6 +160,7 @@ DEFAULT_SETTINGS = {
         "mode": "auto",
         "hotkey": "Ctrl+Shift+Tab",
         "auto_open": False,
+        "auto_close": True,  # Closes with the game it opened for.
     },  # In-game companion.
     "native_titlebar": False,  # True: Windows' own title bar (on the next start).
     "update_channel": "stable",  # Installed copies: "stable" or "beta".

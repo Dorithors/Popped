@@ -328,11 +328,28 @@ user32.GetWindowPlacement.argtypes = user32.SetWindowPlacement.argtypes = (
 def place(hwnd: int) -> dict | None:
     """Where the window is: its normal place, and whether it's maximized."""
     at = PLACEMENT(length=ctypes.sizeof(PLACEMENT))
-    if not hwnd or not user32.GetWindowPlacement(hwnd, ctypes.byref(at)):
+    if not hwnd or user32.IsIconic(hwnd):
+        return None  # Minimized: the last saved place still counts.
+    if not user32.GetWindowPlacement(hwnd, ctypes.byref(at)):
         return None
-    box = at.rcNormalPosition
-    maximized = bool(user32.IsZoomed(hwnd)) or (at.showCmd == 2 and bool(at.flags & 2))
+    box, maximized = at.rcNormalPosition, bool(user32.IsZoomed(hwnd))
+    if not maximized:
+        # Snapped to half the screen, the normal position is still the one from before.
+        box = window_rect(hwnd)
+        dx, dy = work_offset(hwnd)
+        box = RECT(box.left - dx, box.top - dy, box.right - dx, box.bottom - dy)
     return {"box": [box.left, box.top, box.right, box.bottom], "max": maximized}
+
+
+def work_offset(hwnd: int) -> tuple[int, int]:
+    """Placements don't count a taskbar at the top or left, window rects do."""
+    import win32util
+
+    monitor = win32util.monitor_of(hwnd)
+    for m in win32util.monitors():
+        if m["hmon"] == monitor:
+            return m["work"][0] - m["rect"][0], m["work"][1] - m["rect"][1]
+    return 0, 0
 
 
 def good_box(box) -> bool:
