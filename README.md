@@ -148,6 +148,8 @@ Game art is saved in the `art` folder, so covers show instantly, even offline. T
 - To get popups without opening Popped, turn on **Start with Windows** in Settings › Look & window. Popped then starts hidden in the tray.
 - Unlocked something while Popped was closed? A small message shows what you got the next time it opens.
 
+**On your stream:** turn on **Popups in OBS** in **Settings › Achievement popups**, then add a **Browser** source in OBS with the address you see there. It's see-through and only shows your achievement popups. They can have their own position, size and sound on stream. The page only works on your own PC.
+
 **How unlocks are found:** Popped sees which game Steam is running and watches the file Steam writes the moment you unlock something, so the popup shows right away. The Steam Web API is the backup.
 
 **Changing the sounds:** in **Settings › Achievement popups › Sounds**, every tier has **Test**, **Choose file…** and **Reset**.

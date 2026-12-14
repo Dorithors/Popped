@@ -11,7 +11,6 @@ Popped: an alternative Steam client for achievement hunting.
 from __future__ import annotations
 
 import argparse
-import base64
 import json
 import mimetypes
 import os
@@ -44,7 +43,7 @@ import backend  # noqa: E402
 import backup  # noqa: E402
 import api  # noqa: E402
 import desktop  # noqa: E402
-from notifier import Notifier, OVERLAY_W, OVERLAY_H, playing, running_appid  # noqa: E402
+from notifier import OVERLAY_H, OVERLAY_W, Notifier, inline_sound, playing, running_appid  # noqa: E402
 
 try:
     import win32util as win32  # Windows only.
@@ -269,20 +268,6 @@ class Overlay:
             print("overlay: couldn't toggle WebView2 rendering:", error, file=sys.stderr)
 
 
-def inline_sound(payload: dict) -> dict:
-    """Your own sound as a data: URL, because the page can't load files from data/."""
-    sound = payload.get("sound")
-    if not sound or sound.startswith("data:"):
-        return payload
-    path = (backend.DATA.parent / sound).resolve()
-    try:
-        mime = mimetypes.guess_type(path.name)[0] or "audio/mpeg"
-        encoded = base64.b64encode(path.read_bytes()).decode()
-        return {**payload, "sound": f"data:{mime};base64,{encoded}"}
-    except OSError:
-        return {**payload, "sound": ""}
-
-
 class OverlayApi:
     def __init__(self, overlay: Overlay):
         self._overlay = overlay
@@ -318,6 +303,14 @@ def start_art(b: backend.Backend):
         b.defer(
             "art", lambda: artcache.prefetch(b)
         )  # No refresh coming: download anything missing now.
+
+
+def start_stream(b: backend.Backend):
+    """The popups page for OBS, when it's switched on."""
+    import stream
+
+    b.stream = stream.Stream(b)
+    b.stream.start()
 
 
 def low_res_loop(b: backend.Backend, on_check=None):
@@ -878,6 +871,7 @@ def run_window(
     overlay = Overlay(webview, b)
     overlay.create()
     b.notifier = Notifier(b, overlay.show)
+    start_stream(b)
     b.notifier.start()
     if not notifier_only:
         main_window = MainWindow(webview, b, icon_file, start_hidden, overlay.alert_sound)
@@ -981,6 +975,7 @@ class BrowserServer(ThreadingHTTPServer):
 def run_browser(b: backend.Backend, port: int = 0, open_tab: bool = True):
     pending: list[dict] = []
     b.notifier = Notifier(b, pending.append)
+    start_stream(b)
     b.notifier.start()
     server = BrowserServer(port, api.Api(b), pending)
     start_art(b)

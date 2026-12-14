@@ -27,6 +27,7 @@ import refresh
 import report
 import steamlocal
 import store
+import stream
 import ui_style
 import uisounds
 import updater
@@ -44,6 +45,7 @@ class Api(
     library.LibraryApi,
     friends.FriendsApi,
     live.LiveApi,
+    stream.StreamApi,
     ownart.OwnArtApi,
     pergame.PerGameApi,
     ui_style.StyleApi,
@@ -153,6 +155,8 @@ class Api(
         b.save_settings()
         if "companion" in new and "companion_layout" in b.ui_hooks:
             threading.Thread(target=b.ui_hooks["companion_layout"], daemon=True).start()
+        if "stream" in new and b.stream:
+            b.stream.changed.set()
         changed = old_identity != (b.settings["key"], b.settings["user"])
         return {"ok": True, "identity_changed": changed, "pace": b.pace_factor()}
 

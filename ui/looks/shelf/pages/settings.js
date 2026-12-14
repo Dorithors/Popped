@@ -360,6 +360,27 @@ const CUSTOM = {
     el.innerHTML = `<label class="sh-tog"><input type="checkbox" ${ns.startup ? "checked" : ""} ${ns.windows ? "" : "disabled"}><span></span></label>`;
     el.querySelector("input").onchange = e => P.settingsApi.setStartup(e.target.checked);
   },
+  /* The address for OBS, whether OBS is listening, and the steps. */
+  async stream(el) {
+    el.innerHTML = `<div class="sh-strm"><input class="sh-input" readonly aria-label="Address for OBS"><button class="sh-btn" data-a="copy">Copy address</button><button class="sh-btn ghost" data-a="test">Show a test popup</button></div>
+      <p class="sh-dim" data-st></p>
+      <ol><li>In OBS, add a <b>Browser</b> source and paste the address as its URL.</li><li>Make it as big as your canvas, like 1920 × 1080. Popped takes care of the rest!</li></ol>
+      <p class="sh-dim small">Was OBS open before Popped? Click the source and choose <b>Refresh</b>. With Display Capture the popups on your screen are already in the picture, so you don't need this.</p>`;
+    const [copy, test] = $$("button", el), inp = $("input", el);
+    const show = async () => {
+      const r = await P.api.stream_status().catch(() => null), on = S.settings.stream?.enabled;
+      if (!el.isConnected) return;
+      inp.value = r?.url || ""; copy.disabled = !r?.on; test.disabled = !r?.pages;
+      $("[data-st]", el).textContent = !on ? "Off" : r?.taken ? "Another program, or another copy of Popped, uses this address. Popped keeps trying."
+        : r?.pages ? "OBS is connected" : r?.on ? "Waiting for OBS" : "Starting…";
+    };
+    inp.onfocus = () => inp.select();
+    copy.onclick = async () => { try { await navigator.clipboard.writeText(inp.value); P.toast("Address copied"); } catch { inp.focus(); } };
+    test.onclick = async () => { if (!await P.api.stream_test()) P.toast("OBS isn't connected"); };
+    el.closest(".sh-set").addEventListener("change", () => setTimeout(show, 700));
+    const timer = setInterval(() => el.isConnected ? show() : clearInterval(timer), 3000);
+    await show();
+  },
   async notifierStatus(el) {
     const ns = await P.settingsApi.notifierStatus();
     el.innerHTML = `<div class="sh-dim">${esc(ns.status)}${ns.windows ? (ns.steam_found ? ". Steam found." : ". Steam folder not found.") : ". Popups for real games only work on Windows."}${ns.overlay ? "" : " Browser mode: test popups appear inside this page."}</div>

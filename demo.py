@@ -425,8 +425,10 @@ def install():
     global _real_sh
     import steamlocal
     import store
+    import stream
     import userprofile
 
+    stream.PORT += 1  # Next to your real Popped.
     _real_sh = store.steamhunters
     store.steamhunters = fake_steamhunters
     store.sh_unobtainable = fake_unobtainable

@@ -28,7 +28,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.4"  # Shown by the installer.
+VERSION = "0.4.1"  # Shown by the installer.
 # Installed copies keep data in %APPDATA%\Popped, so updating or uninstalling never touches it.
 # A copy run from its own folder keeps data\ next to it.
 INSTALLED = (HERE / "installed.txt").exists()
@@ -175,6 +175,8 @@ DEFAULT_SETTINGS = {
         "opacity": 100,
         "solid": True,  # Fully visible while your mouse is on it.
     },  # In-game companion.
+    # Popups for OBS (stream.py): their own place, size and sound.
+    "stream": {"enabled": False, "position": "default", "scale": 1.0, "sound": False},
     "native_titlebar": False,  # True: Windows' own title bar (on the next start).
     "update_channel": "stable",  # Installed copies: "stable" or "beta".
     "update_mode": "ask",  # Installed copies: "ask" or "auto".
@@ -394,6 +396,16 @@ def clean_companion(cp: dict) -> None:
         cp[key] = int(min(most, max(least, cp[key])))
 
 
+POSITIONS = [f"{y}-{x}" for y in ("top", "bottom") for x in ("left", "center", "right")]
+
+
+def clean_stream(st: dict) -> None:
+    """The popups on your stream: a place and a size that work."""
+    if st["position"] not in POSITIONS:
+        st["position"] = "default"
+    st["scale"] = min(3.0, max(0.5, st["scale"])) if math.isfinite(st["scale"]) else 1.0
+
+
 def clean_rarity(tiers) -> list[dict]:
     """Your own rarity tiers, most common first. The first one has no limit."""
     out = []
@@ -589,6 +601,7 @@ class Backend(
                 self.settings["default_sort"] = "recent"
             self.settings["_sort_v2"] = True
         self.notifier: Any = None
+        self.stream: Any = None
         self.updater: Any = None
         self.browser_mode = False
         self.user = typed_merge(DEFAULT_USER, load_json(F_USER, {}))
@@ -796,6 +809,7 @@ class Backend(
         for kind in alertrules.KINDS:
             alerts[kind] = alertrules.clean_mode(alerts[kind], DEFAULT_SETTINGS["alerts"][kind])
         clean_companion(self.settings["companion"])
+        clean_stream(self.settings["stream"])
         self.settings["alert_rules"] = alertrules.clean(self.settings.get("alert_rules"))
         if self.settings.get("low_res") not in ("game", "always", "off"):
             self.settings["low_res"] = "game"

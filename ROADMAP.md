@@ -62,9 +62,9 @@ Everything else:
 - [x] **Discord status text:** your own lines with placeholders such as `{game}` and `{unlocked}/{total}`.
 - [x] **Share card designs:** layouts, colours and which stats appear.
 - [x] **Presets:** save a whole setup (look, popups, layout) as a preset, switch between presets, or share one.
+- [x] **Stream overlay:** a page to add to OBS as a browser source, with only your achievement popups (0.4.1).
 
 ### 0.5: While you play
-- [ ] **Stream overlay:** a page to add to OBS as a browser source, showing popups and progress on stream.
 - [ ] **Screenshot on unlock:** a screenshot is taken when an achievement pops.
 - [ ] **Popup designer:** make your own popup style, with its colours, layout, font and sound.
 - [ ] **Share popup styles:** export a design with its sounds, so others can import it.

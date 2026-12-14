@@ -293,7 +293,8 @@ function playSound(p){
  *  Show one popup
  * ------------------------------------------------------------------ */
 function finished(){
-  if (window.pywebview?.api?.done) window.pywebview.api.done();
+  if (window.popupDone) window.popupDone();   // The stream page (stream.js).
+  else if (window.pywebview?.api?.done) window.pywebview.api.done();
   else if (window.parent !== window) window.parent.postMessage({type: "popped-done"}, "*");
 }
 /* Your own sound for a Windows notification. Not new Audio(): that waits until this window shows. */

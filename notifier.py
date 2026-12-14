@@ -8,6 +8,8 @@ Popups show over borderless and windowed games, not exclusive fullscreen.
 
 from __future__ import annotations
 
+import base64
+import mimetypes
 import sys
 import threading
 import time
@@ -193,6 +195,20 @@ class Watch:
             return 0.0
 
 
+def inline_sound(payload: dict) -> dict:
+    """Your own sound as a data: URL, because the page can't load files from data/."""
+    sound = payload.get("sound")
+    if not sound or sound.startswith("data:"):
+        return payload
+    path = (backend.DATA.parent / sound).resolve()
+    try:
+        mime = mimetypes.guess_type(path.name)[0] or "audio/mpeg"
+        encoded = base64.b64encode(path.read_bytes()).decode()
+        return {**payload, "sound": f"data:{mime};base64,{encoded}"}
+    except OSError:
+        return {**payload, "sound": ""}
+
+
 class Notifier:
     def __init__(self, app, show_callback):
         self.app = app
@@ -355,6 +371,12 @@ class Notifier:
                 self.announce(watch, new)
                 break
 
+    def tell(self, payload: dict):
+        """A real unlock: on your screen and on your stream."""
+        self.show(payload)
+        if self.app.stream:
+            self.app.stream.show(payload)
+
     def announce(self, watch: Watch, new_apis: set[str], times: dict | None = None):
         appid = watch.appid
         game = self.app._games_by_id.get(appid) or {}
@@ -387,7 +409,7 @@ class Notifier:
         except Exception:  # noqa: BLE001
             pass
         # Popups can be switched off per game (game properties).
-        show = self.show if appid not in self.app.user.get("no_popups", []) else (lambda p: None)
+        show = self.tell if appid not in self.app.user.get("no_popups", []) else (lambda p: None)
         for number, api in enumerate(new, 1):
             ach, from_api = known.get(api, {}), answer.get(api, {})
             if ach:
@@ -529,7 +551,7 @@ class Notifier:
         self.show(payload)
         return payload
 
-    def preview(self, style: str | None = None, tier: str | None = None):
+    def preview(self, style: str | None = None, tier: str | None = None, show=None):
         """Shows a test popup, with a real achievement from your library when possible."""
         sample = next(
             (
@@ -576,5 +598,5 @@ class Notifier:
             payload["progress"] = {"unlocked": total, "total": total}
         elif not payload.get("progress"):
             payload["progress"] = {"unlocked": 12, "total": 40}
-        self.show(payload)
+        (show or self.show)(payload)
         return payload

@@ -1398,7 +1398,7 @@ document.addEventListener("change", e => { if (e.target.type === "checkbox") P.s
    { type: "head" } rows are subheadings. Old section ids still open (P.SETTINGS_ALIAS). */
 P.SETTINGS_ALIAS = { accounts: "account", hide: "library", pace: "difficulty", tray: "look" };
 P.settingsModel = () => {
-  const s = S.settings, n = s.notify || {}, pace = S.pace || {}, al = s.alerts || {}, dc = s.discord || {}, cp = s.companion || {};
+  const s = S.settings, n = s.notify || {}, pace = S.pace || {}, al = s.alerts || {}, dc = s.discord || {}, cp = s.companion || {}, st = s.stream || {};
   const pct = v => Math.round(v * 100) + "%", x = v => "×" + (+v).toFixed(2), raw = v => (+v).toFixed(1);
   const alert = (kind, label, sub) => ({ type: "select", path: `alerts.${kind}`, label, sub, value: al[kind], rules: kind, options: [["off", "Off"], ["app", "Only in Popped"], ["windows", "Windows notification"]] });
   const head = label => ({ type: "head", label });
@@ -1514,6 +1514,12 @@ P.settingsModel = () => {
       { type: "number", path: "notify.monitor", label: "Monitor", sub: "0 is your main screen", value: n.monitor, min: 0, max: 8, step: 1 },
       { type: "range", path: "notify.scale", label: "Size", value: n.scale, min: .6, max: 1.6, step: .05, fmt: x },
       { type: "number", path: "notify.duration", label: "Show for", sub: "Seconds", value: n.duration, min: 2, max: 20, step: 1 },
+      head("On your stream"),
+      { type: "toggle", path: "stream.enabled", label: "Popups in OBS", sub: "A see-through page with only your achievement popups, for a browser source", value: !!st.enabled },
+      { type: "custom", id: "stream", label: "Browser source" },
+      { type: "select", path: "stream.position", label: "Position on your stream", value: st.position || "default", options: [["default", "Same as on your screen"], ["top-left", "Top left"], ["top-center", "Top center"], ["top-right", "Top right"], ["bottom-left", "Bottom left"], ["bottom-center", "Bottom center"], ["bottom-right", "Bottom right"]] },
+      { type: "range", path: "stream.scale", label: "Size on your stream", value: st.scale || 1, min: .5, max: 3, step: .05, fmt: x },
+      { type: "toggle", path: "stream.sound", label: "Sound from the browser source", sub: "Leave this off when OBS records your desktop sound, or your viewers hear it twice", value: !!st.sound },
       head("Popup tiers"),
       { type: "number", path: "notify.gold_below", label: "PlayStation Gold", sub: "Below this % of players. 100% of a game is Platinum.", value: n.gold_below, min: 0, max: 100, step: .5 },
       { type: "number", path: "notify.silver_below", label: "PlayStation Silver", sub: "Below this % of players. Everything else is Bronze.", value: n.silver_below, min: 0, max: 100, step: .5 },
