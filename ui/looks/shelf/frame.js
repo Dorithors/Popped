@@ -191,7 +191,7 @@ export async function mount(root) {
 }
 export function drawMe() {
   const p = S.player;
-  $("#shMe").innerHTML = `<span class="sh-me-n">${esc(p?.name || "Not connected")}</span>`;
+  $("#shMe").innerHTML = `<span class="sh-me-n">${esc(p?.name || "Connect")}</span>`;
   $("#shMe").classList.toggle("on", P.route.name === "me");
 }
 export async function drawStreak() {
@@ -336,7 +336,7 @@ export async function drawSide() {
     if (!list.length) return "";
     const shut = side.collapsed.has(k) && !side.q;
     return `<div class="sh-grp ${shut ? "shut" : ""}"><button class="sh-grp-h" data-grp="${esc(k)}">${I.down}<span>${esc(label)}</span><em>(${list.length})</em></button>
-      ${shut ? "" : `<div class="sh-grp-b">${list.map(g => `<a class="sh-row ${g.appid === cur ? "on" : ""} ${g.no_ach ? "noach" : ""}" href="#/${g.no_ach ? "app" : "game"}/${g.appid}" data-appid="${g.appid}">
+      ${shut ? "" : `<div class="sh-grp-b">${list.map(g => `<a class="sh-row ${g.appid === cur ? "on" : ""} ${g.no_ach ? "noach" : ""}" href="#/game/${g.appid}" data-appid="${g.appid}">
         ${lay.icons === false ? "" : P.img(g, "icon", { cls: "sh-row-ico", fallback: "letter" })}
         <span class="sh-row-n">${esc(g.name)}</span>${g.inst_state === "downloading" ? `<i class="sh-row-dl" title="Downloading">${I.download}</i>` : ""}
         ${rowInfo(g, lay.info)}</a>`).join("")}</div>`}</div>`;

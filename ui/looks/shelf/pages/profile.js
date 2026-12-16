@@ -9,7 +9,7 @@ export function spShell(o) {
         <div class="sp-ava"><span class="sh-av sp-av" style="${o.avatar ? `background-image:url('${esc(P.cached(o.avatar))}')` : ""}">${o.avatar ? "" : esc((o.name || "?")[0])}</span><img class="sp-frame" id="spFrame" alt="" hidden></div>
         <div class="sp-id"><h1>${esc(o.name || "")}</h1><div class="sp-real" id="spReal"></div><div class="sp-summary" id="spSummary"></div></div>
         <div class="sp-lv">
-          <div class="sp-lv-row">Level ${o.level != null ? `<span class="sh-lvl" style="border-color:${lvlColor(o.level)}">${o.level}</span>` : `<span class="sh-lvl">?</span>`}</div>
+          <div class="sp-lv-row" ${o.level != null ? "" : "hidden"}>Level ${o.level != null ? `<span class="sh-lvl" style="border-color:${lvlColor(o.level)}">${o.level}</span>` : `<span class="sh-lvl">?</span>`}</div>
           ${o.xpBar || ""}<div id="spBadge"></div>
           <div class="sp-acts">${o.actions || ""}</div></div>
       </header>
@@ -23,7 +23,7 @@ export async function spFill(root, sid, { comments = true, side = true } = {}) {
   const c = await P.data.community(sid).catch(() => null);
   if (!c || !root.isConnected) return;
   const lvEl = $(".sp-lv-row .sh-lvl", root);   // Private profile: level from the page.
-  if (lvEl && lvEl.textContent === "?" && c.level != null) { lvEl.textContent = c.level; lvEl.style.borderColor = lvlColor(c.level); }
+  if (lvEl && lvEl.textContent === "?" && c.level != null) { lvEl.textContent = c.level; lvEl.style.borderColor = lvlColor(c.level); lvEl.parentElement.hidden = false; }
   const bg = $("#spBg", root);
   if (c.bg_video && (c.bg_video.webm || c.bg_video.mp4)) {
     bg.innerHTML = `<video ${P.lowRes ? "" : "autoplay"} muted loop playsinline poster="${esc(P.cached(c.bg_video.poster))}">${c.bg_video.webm ? `<source src="${esc(c.bg_video.webm)}" type="video/webm">` : ""}${c.bg_video.mp4 ? `<source src="${esc(c.bg_video.mp4)}" type="video/mp4">` : ""}</video>`;

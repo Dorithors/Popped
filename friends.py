@@ -12,6 +12,10 @@ from concurrent.futures import ThreadPoolExecutor
 import backend
 
 
+class NoAnswer(Exception):
+    """Steam didn't answer a lookup (no connection or a refused key)."""
+
+
 class FriendsPart(backend.BackendPart):
     """The Backend's part for friends and profiles."""
 
@@ -474,14 +478,19 @@ class FriendsPart(backend.BackendPart):
         data = backend.steam_get(
             "ISteamUser/ResolveVanityURL/v1/", {"key": self.settings["key"], "vanityurl": q}
         )
-        r = (data or {}).get("response") or {}
+        if data is None:
+            raise NoAnswer
+        r = data.get("response") or {}
         return r.get("steamid") if r.get("success") == 1 else None
 
     def player_profile(self, query: str) -> dict:
         """Looks up any public Steam profile to compare with yours."""
         if not self.settings.get("key"):
             return {"error": "Add your Steam Web API key first."}
-        sid = self.resolve_profile(query)
+        try:
+            sid = self.resolve_profile(query)
+        except NoAnswer:
+            return {"error": "Steam didn't answer. Check your API key, or try again in a bit."}
         if not sid:
             return {
                 "error": "This Steam profile wasn't found. Paste a profile link, custom URL name or SteamID64."
@@ -753,5 +762,8 @@ class FriendsApi:
         return self._b.player_profile(str(query))
 
     def resolve_profile(self, query):
-        sid = self._b.resolve_profile(str(query)) if self._b.settings.get("key") else None
+        try:
+            sid = self._b.resolve_profile(str(query)) if self._b.settings.get("key") else None
+        except NoAnswer:
+            sid = None
         return {"steamid": sid}

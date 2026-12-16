@@ -96,7 +96,10 @@ P.diffHint = d => {
 };
 P.realName = g => g.steam_name || g.name;   // Steam's own name, for searches elsewhere and set names.
 /* Does a game's name have this text in it? Finds it by Steam's name too. */
-P.nameHas = (g, q) => g.name.toLowerCase().includes(q) || !!g.steam_name && g.steam_name.toLowerCase().includes(q);
+/* "gta" finds Grand Theft Auto: the first letters of the words. */
+P.initials = name => String(name || "").toLowerCase().replace(/[®™:'’]/g, "").split(/[^a-z0-9]+/).filter(Boolean).map(w => w[0]).join("");
+P.byInitials = (name, q) => q.length > 1 && !/\s/.test(q) && P.initials(name).startsWith(q);
+P.nameHas = (g, q) => g.name.toLowerCase().includes(q) || !!g.steam_name && g.steam_name.toLowerCase().includes(q) || P.byInitials(g.steam_name || g.name, q);
 P.autoPlan = g => {
   const rank = a => (a.flags || []).includes("missable") ? 0 : (a.flags || []).includes("grind") ? 3 : (a.flags || []).includes("online") ? 2 : 1;
   return g.achievements.filter(a => !a.skip).sort((a, b) => rank(a) - rank(b) || (b.pct ?? -1) - (a.pct ?? -1)).map(a => a.api);
@@ -162,7 +165,7 @@ P.artSrc = (g, kind) => {
 /* Old icon addresses are moved to Steam's current host. The old ones don't have newer games. */
 P.iconUrl = url => typeof url === "string"
   ? url.replace(/^https:\/\/[\w.-]+\/steamcommunity\/public\/images\/apps\//, "https://shared.fastly.steamstatic.com/community_assets/images/apps/") : url;
-P.cached = url => (url = P.iconUrl(url), P.artBase && /^https:\/\/([^/]+\.)?(steamstatic\.com|steampowered\.com|steamgriddb\.com|steamusercontent\.com|akamaihd\.net)\//.test(url || ""))
+P.cached = url => (url = P.iconUrl(url), P.artBase && /^https:\/\/([^/]+\.)?(steamstatic\.com|steampowered\.com|steamgriddb\.com|steamusercontent\.com|steam(cdn|store|userimages|usercontent)-a\.akamaihd\.net)\//.test(url || ""))
   ? `${P.artBase}/img?u=${encodeURIComponent(url)}` : (url || "");
 /* A game's icon as a background image address. `icon` when the item has no appid art of its own. */
 P.gameIcon = g => P.ownArt[g.appid]?.icon && P.artBase ? P.artSrc(g, "icon")[0] : P.cached(g.icon);
@@ -1148,7 +1151,7 @@ P.openSearch = async () => {
     ...sec.rows.filter(r => r.label && r.type !== "head").map(r => ({ t: r.label, h: `#/settings/${sec.id}`, sub: `Settings › ${sec.title}` }))]);
   let items = [], sel = 0, storeItems = [], storeQ = "";
   const norm = x => (x || "").toLowerCase();
-  const score = (name, term) => { const n = norm(name); const i = n.indexOf(term); return i < 0 ? -1 : (i === 0 ? 3 : n[i - 1] === " " ? 2 : 1); };
+  const score = (name, term) => { const n = norm(name); const i = n.indexOf(term); return i < 0 ? (P.byInitials(name, term) ? 1.5 : -1) : (i === 0 ? 3 : n[i - 1] === " " ? 2 : 1); };
   const pick = (list, term, n) => list.map(x => [Math.max(score(x.t, term), x.g?.steam_name ? score(x.g.steam_name, term) : -1), x]).filter(([sc]) => sc >= 0).sort((a, b) => b[0] - a[0]).slice(0, n).map(([, x]) => x);
   const draw = () => {
     const term = norm(q.value.trim());
@@ -1158,7 +1161,7 @@ P.openSearch = async () => {
       groups.push(["Recently played", recent.map(g => ({ t: g.name, h: `#/game/${g.appid}`, sub: `${g.unlocked}/${g.total_ach} achievements`, g }))]);
       groups.push(["Go to", PAGE_LINKS.map(([k, l]) => ({ t: l, h: `#/${k}`, sub: "Page" }))]);
     } else {
-      groups.push(["Your games", pick((lib?.games || []).map(g => ({ t: g.name, h: `#/game/${g.appid}`, sub: `${g.unlocked}/${g.total_ach} achievements · ${P.DIFF[g.diff] || ""}`, g })), term, 7)]);
+      groups.push(["Your games", pick((lib?.games || []).concat(lib?.noach || []).map(g => ({ t: g.name, h: `#/game/${g.appid}`, sub: g.no_ach ? "No Steam achievements" : `${g.unlocked}/${g.total_ach} achievements · ${P.DIFF[g.diff] || ""}`, g })), term, 7)]);
       groups.push(["Friends", pick((fr?.friends || []).map(f => ({ t: f.name, h: `#/friend/${f.steamid}`, sub: P.presence(f), img: f.avatar })), term, 4)]);
       groups.push(["Pages", pick(PAGE_LINKS.map(([k, l]) => ({ t: l, h: `#/${k}`, sub: "Page" })), term, 3)]);
       groups.push(["Settings", pick(settings, term, 4)]);

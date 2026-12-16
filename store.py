@@ -258,6 +258,13 @@ def app(b, appid: int, cc: str, force=False) -> dict:
         }
 
     page = dict(cached(f"store:app5:{cc}:{appid}", "app", build, force))  # A copy.
+    for key in (
+        "about",
+        "req_min",
+        "req_rec",
+    ):  # Cleaned again, in case the saved copy was changed.
+        if isinstance(page.get(key), str):
+            page[key] = clean_html(page[key])
     if page.get("appid"):
         page["diff"] = (
             b.difficulty(page.get("diff_pct"), False) if page.get("ach_total") else "unknown"

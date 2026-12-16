@@ -1,5 +1,7 @@
 /* Shelf: connecting a Steam account. */
 const P = window.Popped, S = P.state, $ = P.$, esc = P.esc;
+// Until these are done, a wrong profile or key can still fail.
+const FIRST = new Set(["Starting", "Finding your profile", "Loading your library"]);
 
 export async function pConnect(main) {
   const route = P.route, saved = S.settings.user || "";
@@ -37,10 +39,17 @@ export async function pConnect(main) {
   if (other) other.onclick = () => { pick = ""; draw(); $("#cUser", main).focus(); };
   draw();
   const msg = (text, err) => { const m = $("#cMsg", main); if (m) { m.hidden = !text; m.className = "sh-cmsg" + (err ? " err" : ""); m.textContent = text; } };
-  if (S.settings.user && !S.has_data) {   // A refresh that already failed.
-    const st = await P.api.status().catch(() => null);
-    if (st?.refresh?.error && !st.refresh.running) msg(st.refresh.error, true);
-  }
+  // A refresh that failed, or is still checking your key.
+  if (S.settings.user && !S.has_data) (async () => {
+    for (let i = 0; i < 240 && main.isConnected; i++) {
+      const st = (await P.api.status().catch(() => null))?.refresh;
+      if (!st || !main.isConnected) return;
+      if (!st.running) { if (st.error) msg(st.error, true); return; }
+      if (!FIRST.has(st.stage)) return;
+      msg(`${st.stage}…`);
+      await new Promise(r => setTimeout(r, 500));
+    }
+  })();
   const back = $("#cBack", main);
   if (back) back.onclick = e => { e.preventDefault(); P.chooseBackup(); };
   $("#cGo").onclick = async () => {
@@ -56,7 +65,7 @@ export async function pConnect(main) {
       const st = (await P.api.status().catch(() => null))?.refresh;
       if (!st) break;
       if (st.error && !st.running) { msg(st.error, true); btn.disabled = false; return; }
-      if (st.running && st.stage !== "Starting" && st.stage !== "Finding your profile") break;
+      if (st.running && !FIRST.has(st.stage)) break;
       msg(st.running ? `${st.stage}…` : ""); 
       if (!st.running) break;
       await new Promise(r => setTimeout(r, 500));

@@ -51,6 +51,8 @@ class PerGamePart(backend.BackendPart):
         """Steam's own name, for searches on other sites."""
         game = self._games_by_id.get(int(appid)) or {}
         store = self.store.get(str(int(appid))) or {}
+        if not game:  # Games without achievements are only in owned.
+            game = next((g for g in self.lib.get("owned", []) if g.get("appid") == int(appid)), {})
         return game.get("steam_name") or game.get("name") or store.get("name") or ""
 
     def with_own_names(self, rows: list[dict]) -> list[dict]:

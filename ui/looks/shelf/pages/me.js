@@ -82,7 +82,7 @@ function customizeShowcases(o) {
   draw();
 }
 const achLine = u => `<a class="sh-fp-un" href="#/game/${u.appid}" title="${esc(u.desc || "")}"><i class="sh-ficon" style="${u.icon ? `background-image:url('${esc(P.cached(u.icon))}')` : ""}"></i>
-  <div><b>${esc(u.name)}</b><span>${esc(u.game)}${u.pct != null ? ` · ${u.pct}% · ${P.rarity(u.pct)}` : ""}</span></div><em>${P.ago(u.t)}</em></a>`;
+  <div><b>${esc(u.name)}</b><span>${esc(u.game)}${u.pct != null ? ` · ${u.pct}% · ${esc(P.rarity(u.pct))}` : ""}</span></div><em>${P.ago(u.t)}</em></a>`;
 function meOverview(body, o) {
   const max = Math.max(1, ...o.by_year.map(([, n]) => n));
   body.innerHTML = `<div class="sh-fp-cols"><div>
@@ -142,7 +142,7 @@ async function meHistory(body) {
       const h = day !== lastDay ? `<div class="sh-me-day">${day}</div>` : "";
       lastDay = day;
       return h + `<a class="sh-me-hrow" href="#/game/${u.appid}"><i class="sh-ficon" style="${u.icon ? `background-image:url('${esc(P.cached(u.icon))}')` : ""}"></i>
-        <div><b>${esc(u.name)}</b><span>${esc(u.desc || "")}</span></div><div class="sh-me-hg"><b>${esc(u.game)}</b><span>${u.pct != null ? `${u.pct}% · ${P.rarity(u.pct)}` : ""}</span></div>
+        <div><b>${esc(u.name)}</b><span>${esc(u.desc || "")}</span></div><div class="sh-me-hg"><b>${esc(u.game)}</b><span>${u.pct != null ? `${u.pct}% · ${esc(P.rarity(u.pct))}` : ""}</span></div>
         <em>${new Date(u.t * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</em></a>`;
     }).join("");
     list.dataset.lastDay = lastDay;

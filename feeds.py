@@ -151,6 +151,9 @@ def plain(text: str, limit: int = 240) -> str:
     text = re.sub(r"<(script|style)\b.*?</\1>", " ", text, flags=re.S | re.I)
     text = re.sub(r"<[^>]+>", " ", text)
     text = re.sub(r"\s+", " ", html.unescape(text)).strip()
+    # Bare links read as junk in a short text.
+    text = re.sub(r"\s*\bhttps?://\S+", "", text).strip()
+    text = re.sub(r" ([,.;:!?])(?=\s|$)", r"\1", text)  # Where a closing tag stood.
     if limit and len(text) > limit:
         text = text[:limit].rsplit(" ", 1)[0].rstrip(",.;:") + "…"
     return text
@@ -473,7 +476,8 @@ def parse_feed(source: str, body: bytes) -> list[dict]:
 # Steam's news API also has press articles. Only allowed sources are kept.
 PRESS_OK = {"pcgamesn"}
 STEAM_HOSTS = ("steamstatic.com", "steampowered.com", "steamusercontent.com")
-STEAM_HOSTS += ("steamcommunity.com", "akamaihd.net")
+STEAM_HOSTS += ("steamcommunity.com", "steamcdn-a.akamaihd.net", "steamstore-a.akamaihd.net")
+STEAM_HOSTS += ("steamuserimages-a.akamaihd.net", "steamusercontent-a.akamaihd.net")
 PATCH_WORDS = re.compile(r"\b(patch|hotfix|update|changelog|version)\b", re.I)
 
 
@@ -495,7 +499,7 @@ def steam_own(item: dict) -> bool:
     if "/news/app/" in item.get("url", ""):
         return True
     host = urlparse(item.get("image") or "").hostname or ""
-    return bool(host) and host.endswith(STEAM_HOSTS)
+    return any(host == h or host.endswith("." + h) for h in STEAM_HOSTS)
 
 
 def steam_news(appids: list[int], names: dict[int, str], patch_only: bool) -> list[dict]:
@@ -503,7 +507,7 @@ def steam_news(appids: list[int], names: dict[int, str], patch_only: bool) -> li
         params = {
             "appid": appid,
             "count": 10 if patch_only else 5,
-            "maxlength": 0 if patch_only else 400,
+            "maxlength": 0,  # Steam's own short text glues words together.
         }
         if patch_only:
             params["feeds"] = "steam_community_announcements"
@@ -812,7 +816,7 @@ def game_extras(appid: int, name: str, force: bool = False) -> dict:
     """News and tips for one game."""
 
     def build():
-        answer = get_json(NEWS_API, {"appid": appid, "count": 12, "maxlength": 400}) or {}
+        answer = get_json(NEWS_API, {"appid": appid, "count": 12, "maxlength": 0}) or {}
         news_items = []
         for news_item in (answer.get("appnews") or {}).get("newsitems", []):
             official = is_official(news_item)

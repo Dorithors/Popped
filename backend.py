@@ -412,7 +412,7 @@ def clean_rarity(tiers) -> list[dict]:
     for tier in tiers if isinstance(tiers, list) else []:
         if not isinstance(tier, dict):
             continue
-        name = " ".join(str(tier.get("name") or "").split())[:24]
+        name = " ".join(re.sub(r'[<>"]', "", str(tier.get("name") or "")).split())[:24]
         color = str(tier.get("color") or "").lower()
         try:
             below = float(tier.get("below") or 0)
@@ -813,6 +813,19 @@ class Backend(
         self.settings["alert_rules"] = alertrules.clean(self.settings.get("alert_rules"))
         if self.settings.get("low_res") not in ("game", "always", "off"):
             self.settings["low_res"] = "game"
+        import presets
+
+        normal = presets._normal()
+        for path, allowed in presets.CHOICES.items():  # Popup style, place, home feed...
+            *above, last = path.split(".")
+            box, base = self.settings, normal
+            for key in above:
+                box, base = box.get(key), base.get(key)
+            if isinstance(box, dict) and box.get(last) not in allowed:
+                box[last] = base[last]
+        notify = self.settings["notify"]
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(notify.get("xbox_color"))):
+            notify["xbox_color"] = normal["notify"]["xbox_color"]
 
     def save_settings(self):
         save_json(F_SETTINGS, self.settings)

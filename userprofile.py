@@ -486,7 +486,7 @@ def community(sid: str, force: bool = False) -> dict:
         out["url"] = f"{COMMUNITY}/profiles/{sid}/"
         return out
 
-    return feeds.cached(f"community:{sid}", "game", build, force)
+    return reader.reclean(feeds.cached(f"community:{sid}", "game", build, force))
 
 
 SHOWCASES = {

@@ -24,11 +24,11 @@ export const fileItems = g => g.installed ? [
 ] : [];
 
 function gameItems(g) {
-  const page = !g.no_ach && P.route.name !== "game";
+  const page = !(P.route.name === "game" && +P.route.arg === g.appid);
   return [
     playItem(g),
     { sep: true },
-    ...(page ? [{ label: "Achievements", on: () => P.go(`game/${g.appid}`) }] : []),
+    ...(page ? [{ label: g.no_ach ? "Game page" : "Achievements", on: () => P.go(`game/${g.appid}`) }] : []),
     { label: "Store page", on: () => P.go(`app/${g.appid}`) },
     ...(g.no_ach ? [] : [{ label: g.tracked ? "Stop tracking" : "Track", on: () => P.actions.track(g.appid, !g.tracked, g.name) }]),
     ...(g.installed ? [{ sep: true }, ...fileItems(g)] : []),

@@ -349,7 +349,7 @@ async function drawAppExtras(a) {
       <div class="sh-ach-ico" ${h.icon ? `style="background-image:url('${esc(P.cached(h.icon))}')"` : ""}>${h.icon ? "" : I.trophy}</div>
       <div class="sh-ach-t">${h.hidden && hideSp ? `<em class="sh-spoil-l">Hidden achievement · hover to reveal</em>` : ""}<b>${esc(h.name)}</b><span>${esc(h.desc || (h.hidden ? "Hidden achievement" : ""))}</span>
         ${h.unobtainable ? `<div class="sh-ach-f"><span class="sh-flag warn" title="Steam Hunters lists it as unobtainable">${I.danger}Can't be unlocked any more</span></div>` : ""}</div>
-      <div class="sh-ach-p"><b>${h.pct == null ? "–" : h.pct + "%"}</b><span>${P.rarity(h.pct)}</span>${rarBar(h.pct)}</div></div>`;
+      <div class="sh-ach-p"><b>${h.pct == null ? "–" : h.pct + "%"}</b><span>${esc(P.rarity(h.pct))}</span>${rarBar(h.pct)}</div></div>`;
     const draw = () => {
       const shown = appAchAll ? list : list.slice(0, 12);
       sec.innerHTML = `<header><h2>Achievements <span class="sh-count">(${list.length || a.ach_total})</span></h2>

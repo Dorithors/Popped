@@ -67,7 +67,7 @@ export const flagTags = g => Object.entries(g.flags_left || {}).map(([k, n]) =>
 export const timeLeft = g => g.done ? "Complete" : g.maxed ? "Maxed out" : g.est_left_h == null ? "No estimate" : `${P.fmtH(g.est_left_h)} left`;
 /* Tall cover. Progress, time left and difficulty show on hover. */
 export function cover(g) {
-  return `<a class="sh-cov ${g.done ? "is-done" : ""} ${g.installed === false ? "not-inst" : ""}" href="#/${g.no_ach ? "app" : "game"}/${g.appid}" data-appid="${g.appid}" title="${esc(g.name)}">
+  return `<a class="sh-cov ${g.done ? "is-done" : ""} ${g.installed === false ? "not-inst" : ""}" href="#/game/${g.appid}" data-appid="${g.appid}" title="${esc(g.name)}">
     <div class="sh-cov-art">${P.img(g, "cover", { fallback: "built", alt: g.name })}
       ${g.tracked ? `<span class="sh-cov-pin" title="Tracking">${I.star}</span>` : ""}
       ${g.done ? `<span class="sh-cov-done" title="Perfect">${I.trophy}</span>` : ""}

@@ -7,6 +7,7 @@ html[data-skin] :is(.sh-tabs a, .sh-shelf h2, .sh-lib-head h2, .sh-sec h2, .sh-p
 [data-skin="terminal"] :is(.sh-btn, .sh-fbtn, .sh-play, .sh-select, .sh-input) { border-radius: 0; background: rgba(var(--accrgb), .08); border: 1px solid rgba(var(--accrgb), .55); color: var(--acc2); box-shadow: none; }
 [data-skin="terminal"] :is(.sh-btn, .sh-fbtn, .sh-play):hover:not(:disabled) { background: var(--acc); color: var(--acc-t); }
 [data-skin="terminal"] .sh-play::before { content: "> "; } [data-skin="terminal"] .sh-play svg { display: none; }
+[data-skin="terminal"] .sh-play:is(.install, .busy) { background: rgba(var(--accrgb), .08); color: var(--acc2); } /* Over look.css, which loads later. */
 [data-skin="terminal"] .sh-panel { border: 1px solid rgba(var(--accrgb), .35); }
 [data-skin="terminal"] :is(.sh-panel h3, .sh-shelf h2, .sh-sec h2)::before { content: "$ "; color: var(--acc); }
 [data-skin="terminal"] .sh-tabs a { letter-spacing: 0; font-size: 15px; font-weight: 600; text-transform: lowercase; }

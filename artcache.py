@@ -19,7 +19,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urljoin, urlparse
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -39,7 +39,11 @@ ALLOWED_HOSTS = (
     "steampowered.com",
     "steamgriddb.com",
     "steamusercontent.com",
-    "akamaihd.net",
+    # Only Steam's, not every Akamai customer.
+    "steamcdn-a.akamaihd.net",
+    "steamstore-a.akamaihd.net",
+    "steamuserimages-a.akamaihd.net",
+    "steamusercontent-a.akamaihd.net",
 )
 CDN = "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/"
 AKA = "https://cdn.akamai.steamstatic.com/steam/apps/"
@@ -75,7 +79,9 @@ def art_urls(b, appid: int, kind: str) -> list[str]:
     """Art URLs for one game, best first."""
     store = b.store.get(str(appid)) or {}
     a, sg = store.get("assets") or {}, store.get("sgdb") or {}
-    game = b._games_by_id.get(appid) or {}
+    game = b._games_by_id.get(appid) or next(
+        (g for g in b.lib.get("owned", []) if g.get("appid") == appid), {}
+    )  # Games without achievements are only in owned.
     urls = {
         "cover": [
             a.get("cover"),
@@ -111,16 +117,28 @@ class Transient(Exception):
     """A network error, timeout or server error: try again later."""
 
 
+def get_here(url: str):
+    """Follows redirects only to Steam's and SteamGridDB's hosts."""
+    for _ in range(4):
+        response = http.get(url, timeout=15, allow_redirects=False)
+        if not response.is_redirect:
+            return response
+        url = urljoin(url, response.headers.get("Location", ""))
+        if not allowed(url):
+            return None
+    return None
+
+
 def download(url: str, tries: int = 3) -> tuple[bytes, str] | None:
     """The image, None if it doesn't exist, or Transient if it might later."""
     response = None
     for attempt in range(tries):
         try:
-            response = http.get(url, timeout=15)
+            response = get_here(url)
         except Exception as e:  # noqa: BLE001
             error = f"{type(e).__name__}: {e}"
         else:
-            if response.status_code != 429 and response.status_code < 500:
+            if response is None or response.status_code != 429 and response.status_code < 500:
                 break
             error = f"HTTP {response.status_code}"
         if attempt == tries - 1:

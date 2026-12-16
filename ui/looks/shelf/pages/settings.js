@@ -38,6 +38,7 @@ function wire(r, el) {
   else if (r.type === "number") inp.onchange = () => {   // Keeps typed values within min and max.
     let v = inp.value.trim() === "" ? NaN : +inp.value;
     if (!isFinite(v)) { inp.value = r.value; return P.toast("Enter a number"); }
+    if (Number.isInteger(+r.step) && +r.step >= 1) v = Math.round(v);   // A screen or a count: no fractions.
     if (r.min != null && r.min !== "") v = Math.max(+r.min, v);
     if (r.max != null && r.max !== "") v = Math.min(+r.max, v);
     inp.value = r.value = v; P.setSetting(r.path, v);
@@ -383,7 +384,8 @@ const CUSTOM = {
   },
   async notifierStatus(el) {
     const ns = await P.settingsApi.notifierStatus();
-    el.innerHTML = `<div class="sh-dim">${esc(ns.status)}${ns.windows ? (ns.steam_found ? ". Steam found." : ". Steam folder not found.") : ". Popups for real games only work on Windows."}${ns.overlay ? "" : " Browser mode: test popups appear inside this page."}</div>
+    const said = String(ns.status || ""), cap = said.charAt(0).toUpperCase() + said.slice(1);
+    el.innerHTML = `<div class="sh-dim">${esc(cap)}${ns.windows ? (ns.steam_found ? ". Steam found." : ". Steam folder not found.") : ". Popups for real games only work on Windows."}${ns.overlay ? "" : " Browser mode: test popups appear inside this page."}</div>
       ${ns.history.length ? `<div class="sh-hist">${ns.history.slice(0, 8).map(h => `<div class="sh-wk-row"><i style="${h.icon ? `background-image:url('${esc(P.cached(h.icon))}')` : ""}"></i><span>${esc(h.name)} <em class="sh-dim">${esc(h.game)}</em></span><em>${P.ago(h.t)}</em></div>`).join("")}</div>` : ""}`;
   },
   async sounds(el) {

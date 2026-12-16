@@ -35,6 +35,8 @@ body > *:not(#app) { app-region: no-drag; }
 
 .pk { position: fixed; inset: 0; z-index: 5000; background: #0e0f11; color: #e8e8e8; font-family: "Segoe UI", system-ui, sans-serif;
   overflow: auto; display: flex; flex-direction: column; }
+/* The look picker stays dark in every theme: its drawings use the dark colours. */
+.pk { --ink: initial; --shade: initial; --kb0a0b10: initial; --kb0b0d10: initial; --kb0f1210: initial; --kb101010: initial; --kb13161c: initial; --kb171d25: initial; --kb1a1a1a: initial; --kb1b2129: initial; --kb1c1c1c: initial; --kb23272e: initial; --kb24322a: initial; --kb2a2440: initial; --kb2a2a2a: initial; --kb2a3240: initial; --kb2b313b: initial; --kb2c302d: initial; --kb2f3a49: initial; --kb333333: initial; --kb3a3f48: initial; --kb3d4b5c: initial; --kb4f6176: initial; --kb8fa0aa: initial; --kbcfd3d6: initial; --kbffffff: initial; }
 .pk-in { margin: auto; width: min(1180px, 100%); padding: 40px 40px 32px; }
 .pk header h1 { font-size: 30px; font-weight: 600; margin: 0 0 6px; letter-spacing: -.01em; }
 .pk header p { margin: 0 0 28px; color: #8d9096; font-size: 14px; }

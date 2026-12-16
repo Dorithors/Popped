@@ -13,6 +13,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 import backend
 import refresh
@@ -48,6 +49,14 @@ def fmt_h(h):
     if h < 1:
         return f"{max(1, round(h * 60))}m"
     return f"{h:.1f}h" if h < 10 else f"{round(h)}h"
+
+
+def real_case(folder: Path) -> Path:
+    """Steam keeps its own path in lower case. Windows knows the real one."""
+    try:
+        return folder.resolve(strict=True)
+    except OSError:
+        return folder
 
 
 class LibraryPart(backend.BackendPart):
@@ -593,6 +602,38 @@ class LibraryApi:
             },
         }
 
+    def _plain_summary(self, o: dict) -> dict:
+        """An owned game without achievements, shaped like a summary."""
+        b = self._b
+        st = b.store.get(str(o["appid"]), {})
+        return {
+            "appid": o["appid"],
+            "name": o["name"],
+            **({"steam_name": o["steam_name"]} if o.get("steam_name") else {}),
+            "no_ach": True,
+            "playtime_h": o["playtime_h"],
+            "last_played": o.get("last_played", 0),
+            "total_ach": 0,
+            "unlocked": 0,
+            "left": 0,
+            "pct": 0,
+            "done": False,
+            "completed_at": 0,
+            "rarest_pct": None,
+            "diff": "none",
+            "est_left_h": None,
+            "c100_h": None,
+            "main_h": None,
+            "extra_h": None,
+            "genres": st.get("genres", []),
+            "controller": st.get("controller", "unknown") if st.get("ok") else "unknown",
+            "deck": st.get("deck", "unknown"),
+            "flags_left": {},
+            "tracked": False,
+            "hidden": False,
+            **b.local_state(o["appid"]),
+        }
+
     def library(self):
         b = self._b
         sums = [s for s in b.all_summaries() if b.visible(s)]
@@ -609,35 +650,7 @@ class LibraryApi:
         for o in b.lib.get("owned", []):
             if o["appid"] not in no_ach or o["appid"] in hidden:
                 continue
-            st = b.store.get(str(o["appid"]), {})
-            noach.append(
-                {
-                    "appid": o["appid"],
-                    "name": o["name"],
-                    "no_ach": True,
-                    "playtime_h": o["playtime_h"],
-                    "last_played": o.get("last_played", 0),
-                    "total_ach": 0,
-                    "unlocked": 0,
-                    "left": 0,
-                    "pct": 0,
-                    "done": False,
-                    "completed_at": 0,
-                    "rarest_pct": None,
-                    "diff": "none",
-                    "est_left_h": None,
-                    "c100_h": None,
-                    "main_h": None,
-                    "extra_h": None,
-                    "genres": st.get("genres", []),
-                    "controller": st.get("controller", "unknown") if st.get("ok") else "unknown",
-                    "deck": st.get("deck", "unknown"),
-                    "flags_left": {},
-                    "tracked": False,
-                    "hidden": False,
-                    **b.local_state(o["appid"]),
-                }
-            )
+            noach.append(self._plain_summary(o))
         sid = (b.lib.get("player") or {}).get("steamid")
         try:
             colls = steamlocal.collections(sid)
@@ -659,7 +672,7 @@ class LibraryApi:
             return None
         g = b._games_by_id.get(appid)
         if not g:
-            return None
+            return self._plain_game(appid)
         s = b.summary(g, b.pace_factor()["factor"])
         note = b.user["notes"].get(str(appid), {"text": "", "working": []})
         achs = sorted(
@@ -702,6 +715,22 @@ class LibraryApi:
             "ach_notes": b.user.get("ach_notes", {}).get(str(appid), {}),
             "pins": pins,
             "has_friends": bool(b.friends.get("friends")),
+            "steamid": (b.lib.get("player") or {}).get("steamid"),
+        }
+
+    def _plain_game(self, appid: int):
+        """The page of a game you own that has no Steam achievements."""
+        b = self._b
+        o = next((x for x in b.lib.get("owned", []) if x["appid"] == appid), None)
+        if not o or appid not in set(b.lib.get("no_achievements", [])):
+            return None
+        st = b.store.get(str(appid), {})
+        return {
+            **self._plain_summary(o),
+            "hidden": appid in set(b.user["hidden"]),
+            "developers": st.get("developers", []),
+            "note": b.user["notes"].get(str(appid), {"text": "", "working": []}),
+            "achievements": [],
             "steamid": (b.lib.get("player") or {}).get("steamid"),
         }
 
@@ -922,7 +951,7 @@ class LibraryApi:
         return {
             "installed": app["state"] != "uninstalling",
             "state": app["state"],
-            "path": str(folder) if folder else "",
+            "path": str(real_case(folder)) if folder else "",
             "size": app["size"],
             "updated": app["updated"],
             "dlc": len(app.get("dlc", [])),

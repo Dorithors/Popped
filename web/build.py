@@ -84,6 +84,11 @@ def record(api) -> tuple[dict, list[str]]:
             "game_popup",
         ):
             call(name, game["appid"])
+    no_ach = set(api._b.lib.get("no_achievements") or [])
+    for game in api._b.lib.get("owned") or []:
+        if game["appid"] in no_ach:  # Games without achievements have a page too.
+            for name in ("game", "play_sessions", "screenshots", "game_files"):
+                call(name, game["appid"])
     for year in api.me_year().get("years") or []:
         call("me_year", year)
     for friend in api.friends_list().get("friends", []):

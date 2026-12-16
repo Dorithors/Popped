@@ -342,7 +342,12 @@ class DesktopApi:
         b = self._b
         if backend.DATA.name == "data-demo":
             return {"ok": False, "message": "Accounts can't be added in demo mode."}
-        sid = b.resolve_profile(profile)
+        import friends
+
+        try:
+            sid = b.resolve_profile(profile)
+        except friends.NoAnswer:
+            return {"ok": False, "message": "Steam didn't answer. Try again in a bit."}
         if not sid:
             return {"ok": False, "message": "This Steam profile wasn't found."}
         if sid == (b.lib.get("player") or {}).get("steamid") or any(

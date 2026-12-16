@@ -277,21 +277,38 @@ def thread(appid: int, forum: str, topic: str, page_number: int) -> dict:
     }
 
 
+HTML_KEYS = ("html", "desc", "summary")
+
+
+def reclean(o):
+    """Cleans saved HTML again when it's read, in case the saved copy was changed."""
+    if isinstance(o, dict):
+        return {
+            k: clean(v) if k in HTML_KEYS and isinstance(v, str) else reclean(v)
+            for k, v in o.items()
+        }
+    if isinstance(o, list):
+        return [reclean(v) for v in o]
+    return o
+
+
 def read(url: str, page: int = 1, force: bool = False) -> dict:
     """The guide or thread at `url`, cached for 6 hours."""
     target = parse_url(url)
     if not target:
         return {"error": "Popped can only show Steam guides and discussion threads here."}
     if target["kind"] == "guide":
-        return feeds.cached(
-            f"read:guide:{target['id']}", "game", lambda: guide(target["id"]), force
+        return reclean(
+            feeds.cached(f"read:guide:{target['id']}", "game", lambda: guide(target["id"]), force)
         )
     page = max(1, int(page or 1))
-    return feeds.cached(
-        f"read:thread:{target['topic']}:{page}",
-        "game",
-        lambda: thread(target["appid"], target["forum"], target["topic"], page),
-        force,
+    return reclean(
+        feeds.cached(
+            f"read:thread:{target['topic']}:{page}",
+            "game",
+            lambda: thread(target["appid"], target["forum"], target["topic"], page),
+            force,
+        )
     )
 
 

@@ -8,7 +8,7 @@ const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 const ADDABLE = ["closest", "quick", "suggested", "tracking", "easiest", "unplayed", "perfect", "deck"];
 function tile(g) {
-  return `<a class="sh-tile ${g.done ? "is-done" : ""}" href="#/${g.no_ach ? "app" : "game"}/${g.appid}" data-appid="${g.appid}" title="${esc(g.name)}">
+  return `<a class="sh-tile ${g.done ? "is-done" : ""}" href="#/game/${g.appid}" data-appid="${g.appid}" title="${esc(g.name)}">
     <div class="sh-tile-art">${P.img(g, "header", { fallback: "built", alt: g.name })}
       ${g.tracked ? `<span class="sh-cov-pin" title="Tracking">${I.star}</span>` : ""}
       ${g.deck === "verified" ? `<span class="sh-tile-deck" title="Steam Deck Verified">${DECK_ICON}</span>` : ""}</div>

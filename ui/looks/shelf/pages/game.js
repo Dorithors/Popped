@@ -8,8 +8,9 @@ const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 let achSort = P.kept("shelf.achSort", "easy"), achSet = { appid: 0, id: null };   // The set the list is filtered to.
 export async function pGame(main, arg) {
   const g = await P.data.game(+arg);
-  // Games without achievements show their store page.
+  // Games you don't own show their store page.
   if (!g) { history.replaceState(null, "", `#/app/${+arg}`); return P.rerender(); }
+  if (g.no_ach) return pPlainGame(main, g);
   const sid = g.steamid;
   const won = g.perfect;
   main.innerHTML = `<div class="sh-game ${won ? "won" : ""}">
@@ -90,6 +91,49 @@ export async function pGame(main, arg) {
   drawGameShots(g);
   drawGameSessions(g);
   drawGoalChip(g);
+}
+/* A game you own without Steam achievements: like Steam's library page. */
+function pPlainGame(main, g) {
+  if (gxTab === "videos") gxTab = "news";
+  main.innerHTML = `<div class="sh-game sh-game-plain">
+    <div class="sh-hero">${P.img(g, "hero", { fallback: "header", cls: "sh-hero-img" })}<div class="sh-hero-shade"></div>
+      <div class="sh-logo">${P.img(g, "logo", { fallback: "text", cls: "sh-logo-img", alt: g.name })}</div></div>
+    <div class="sh-bar">
+      ${playBtn(g)}
+      <div class="sh-bstat"><i>${I.play}</i><div><label>Play time</label><b>${P.hrs(g.playtime_h)}</b></div></div>
+      <div class="sh-bstat"><i>${I.refresh}</i><div><label>Last played</label><b>${g.last_played ? P.fmtDate(g.last_played) : "Never"}</b></div></div>
+      ${g.installed && g.size ? `<div class="sh-bstat"><i>${I.download}</i><div><label>Size on disk</label><b>${P.bytes(g.size)}</b></div></div>` : ""}
+      <div class="sh-bar-r">
+        <a class="sh-ico big" href="#/app/${g.appid}" title="Store page">${I.ext}</a>
+        <button class="sh-ico big" id="shMore" title="More">${I.gear}</button></div>
+    </div>
+    <div class="sh-sub"><span class="sh-dim small">This game has no Steam achievements.</span></div>
+    <div class="sh-cols"><div class="sh-colmain">
+      <section class="sh-panel sh-gx"><header><div class="sh-tabs2"><button data-gx="news">News</button><button data-gx="tips">Guides</button></div>
+        <button class="sh-ico" id="shGxRef" title="Reload">${I.refresh}</button></header><div id="shGx" class="sh-dim small">Loading…</div></section>
+      </div>
+      <div class="sh-colside">
+        <section class="sh-panel"><header><h3>Notes</h3></header>
+          <textarea class="sh-input sh-notes" id="shNote" rows="5" maxlength="100000" placeholder="Write a note…">${esc(g.note.text || "")}</textarea></section>
+        <section class="sh-panel sh-sess-p" id="shSessP" hidden></section>
+        <section class="sh-panel sh-shots-p" id="shShotsP" hidden></section>
+        <section class="sh-panel"><header><h3>Info</h3></header><dl class="sh-info">
+          ${g.genres.length ? `<dt>Genre</dt><dd>${g.genres.map(esc).join(", ")}</dd>` : ""}
+          ${(g.developers || []).length ? `<dt>Developer</dt><dd>${g.developers.map(esc).join(", ")}</dd>` : ""}
+          <dt>Controller</dt><dd>${P.CTRL[g.controller] || "Unknown"}</dd><dt>Steam Deck</dt><dd>${P.DECK[g.deck] || "Unknown"}</dd></dl>
+          <div class="sh-links"><a href="${esc(inSteam(`https://steamcommunity.com/app/${g.appid}/guides/`))}">Guides ${I.ext}</a>
+          <a href="${esc(inSteam(`https://steamcommunity.com/app/${g.appid}/discussions/`))}">Discussions ${I.ext}</a></div></section>
+      </div></div></div>`;
+  wirePlay(g);
+  $("#shMore").onclick = e => menu(e.currentTarget, [
+    { label: "Properties…", on: () => openProps(g.appid) },
+    { sep: true },
+    ...(g.installed ? fileItems(g) : [{ label: "Install…", on: () => P.actions.install(g.appid, g.name) }]),
+  ], { align: "right" });
+  $("#shNote").oninput = e => { g.note.text = e.target.value; P.actions.saveNote(g.appid, g.note.text, g.note.working || []); };
+  drawGx(g);
+  drawGameShots(g);
+  drawGameSessions(g);
 }
 /* Your screenshots of this game. */
 async function drawGameShots(g) {
@@ -239,18 +283,18 @@ async function drawGx(g, force) {
   }
   const q = encodeURIComponent(P.realName(g));
   const stars = n => n == null ? "" : `<span class="sh-stars" title="${n} of 5 stars">${"★".repeat(n)}<s>${"★".repeat(5 - n)}</s></span>`;
-  el.innerHTML = `<div class="sh-tips">
+  el.innerHTML = `<div class="sh-tips ${g.no_ach ? "one" : ""}">
     <div class="sh-tipcol"><h4>Steam guides</h4>${(x.guides || []).map(gd => `<a class="sh-tip" href="${esc(inReader(gd.url))}">
-        <b>${esc(gd.title)}</b><span>${stars(gd.stars)}${gd.achievement ? `<em class="sh-tag">Achievements</em>` : ""}</span></a>`).join("")
+        <b>${esc(gd.title)}</b><span>${stars(gd.stars)}${gd.achievement && !g.no_ach ? `<em class="sh-tag">Achievements</em>` : ""}</span></a>`).join("")
       || `<div class="sh-dim small">No guides found.</div>`}
       <a class="sh-link" href="${esc(inSteam(`https://steamcommunity.com/app/${g.appid}/guides/`))}">All guides ${I.ext}</a></div>
-    <div class="sh-tipcol"><h4>Achievement discussions</h4>${(x.threads || []).map(d => `<a class="sh-tip" href="${esc(inReader(d.url))}">
+    ${g.no_ach ? "" : `<div class="sh-tipcol"><h4>Achievement discussions</h4>${(x.threads || []).map(d => `<a class="sh-tip" href="${esc(inReader(d.url))}">
         <b>${esc(d.title)}</b><span>${P.plural(d.replies, "reply", "replies")}${d.t ? ` · ${P.ago(d.t)}` : ""}</span></a>`).join("")
       || `<div class="sh-dim small">No achievement threads found.</div>`}
       <h4 class="sh-tip-h2">Search elsewhere</h4>
       <div class="sh-tiplinks">
         <a href="https://truesteamachievements.com/searchresults.aspx?search=${q}">TrueSteamAchievements ${I.ext}</a>
-        <a href="https://www.reddit.com/search/?q=${q}+achievements">Reddit ${I.ext}</a></div></div></div>`;
+        <a href="https://www.reddit.com/search/?q=${q}+achievements">Reddit ${I.ext}</a></div></div>`}</div>`;
 }
 /* Achievement progress from Steam's stats. */
 export const progBar = (a, cls = "") => a.prog && !a.achieved ? `<div class="sh-ach-prog ${cls}" title="Progress Steam has recorded"><i><b style="width:${P.progPct(a.prog).toFixed(1)}%"></b></i><span>${P.progText(a.prog)}</span></div>` : "";
