@@ -68,7 +68,7 @@ Everything else:
 - [ ] **Screenshot on unlock:** a screenshot is taken when an achievement pops.
 - [ ] **Popup designer:** make your own popup style, with its colours, layout, font and sound.
 - [ ] **Share popup styles:** export a design with its sounds, so others can import it.
-- [ ] **Session summary:** when you close a game, a card with time played, what you unlocked and what's next.
+- [ ] **Session summary:** on a game's page, your last sessions with time played, what you unlocked and what's next.
 - [ ] **Companion timers and counters:** stopwatches and tap counters for runs, collectibles and grinds.
 - [ ] **Collectible tracker:** tick off collectibles from a list you make or paste in, with progress.
 
