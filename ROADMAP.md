@@ -64,13 +64,11 @@ Everything else:
 - [x] **Presets:** save a whole setup (look, popups, layout) as a preset, switch between presets, or share one.
 - [x] **Stream overlay:** a page to add to OBS as a browser source, with only your achievement popups (0.4.1).
 
-### 0.5: While you play
-- [ ] **Screenshot on unlock:** a screenshot is taken when an achievement pops.
-- [ ] **Popup designer:** make your own popup style, with its colours, layout, font and sound.
-- [ ] **Share popup styles:** export a design with its sounds, so others can import it.
-- [ ] **Session summary:** on a game's page, your last sessions with time played, what you unlocked and what's next.
-- [ ] **Companion timers and counters:** stopwatches and tap counters for runs, collectibles and grinds.
-- [ ] **Collectible tracker:** tick off collectibles from a list you make or paste in, with progress.
+### 0.5: While you play ✓
+- [x] **Popup designer:** make your own popup style, with its colours, layout, font and sound.
+- [x] **Share popup styles:** export a design with its sounds, so others can import it.
+- [x] **Session summary:** on a game's page, your last session with time played, what you unlocked and how far it got you.
+- [x] **Companion timers and counters:** tap counters, stopwatches, countdowns and run timers with splits, for runs, collectibles and grinds.
 
 ### 0.6: Your backlog and hunts
 - [ ] **Statuses and priority:** mark games Playing, Next, On hold or Dropped, and put them in order.

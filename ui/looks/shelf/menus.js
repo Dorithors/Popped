@@ -162,13 +162,13 @@ export async function openProps(appid) {
   };
   /* Popups: on or off, another style and your own sounds for this game. */
   const drawPop = () => {
-    const normal = P.POPUPS.find(p => p[0] === S.settings.notify.style)?.[1] || "";
+    const normal = P.allPopups().find(p => p[0] === S.settings.notify.style)?.[1] || "";
     const snd = (kind, label, test) => `<div class="sh-props-row"><b>${label}</b><span><i>${pop.sounds[kind] ? "Your file" : "Normal sound"}</i>
       <button class="sh-btn ghost small" data-ptest="${kind}">${test}</button><button class="sh-btn ghost small" data-pfile="${kind}">Choose file…</button>
       ${pop.sounds[kind] ? `<button class="sh-btn ghost small" data-pclear="${kind}">Reset</button>` : ""}</span></div>`;
     body.innerHTML = check("ppPop", pop.on, "Show achievement popups", "Switch them off for a game you'd rather play without them.")
       + `<label class="sh-props-f"><b>Style</b><select class="sh-select" id="ppStyle"><option value="">Same as other games (${normal})</option>
-        ${P.POPUPS.map(([id, l]) => `<option value="${id}" ${pop.style === id ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        ${P.allPopups().map(([id, l]) => `<option value="${id}" ${pop.style === id ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <h4>Sounds</h4>${snd("unlock", "Achievement unlocked", "Test")}${snd("complete", "Game completed", "Test")}
         <p class="sh-dim small">Your own sound for this game goes before the ones in Settings. Use an .mp3, .wav, .ogg or .m4a file up to 8 MB.</p>`;
     $("#ppPop", ov).onchange = e => { pop.on = e.target.checked; P.actions.setPopups(appid, pop.on, x.name); };

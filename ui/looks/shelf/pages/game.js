@@ -35,6 +35,7 @@ export async function pGame(main, arg) {
       <button class="sh-btn" id="shWonGo">${I.play}Play the celebration</button></div>` : ""}
     <div class="sh-sub">${flagTags(g)}<div class="sh-goalchip" id="shGoalChip"></div><span class="sh-sub-sp"></span><div class="sh-friends-mini" id="shFrMini"></div></div>
     <div class="sh-cols"><div class="sh-colmain">
+      <section class="sh-panel sh-last" id="shLastS" hidden></section>
       <section class="sh-panel sh-achs"><header><div class="sh-tabs2 sh-achview"><button data-av="list">Achievements</button><button data-av="plan">Hunt plan</button></div>
         <span class="sh-dim">You've unlocked ${g.unlocked}/${g.total_ach} (${g.pct.toFixed(0)}%)</span>
         <select class="sh-select small" id="shAchSort"><option value="easy">Easiest first</option><option value="rare">Rarest first</option><option value="name">Name</option><option value="recent">Newest unlock</option><option value="steam">Steam's order</option></select>
@@ -173,10 +174,30 @@ async function drawGameSessions(g) {
   const el = $("#shSessP");
   if (!el || !r || P.route.name !== "game" || +P.route.arg !== g.appid) return;
   el.hidden = false;
+  drawLastSession(g, r.sessions?.[0]);
   el.innerHTML = `<header><h3>Play sessions</h3>${r.count ? `<span class="sh-count">(${r.count})</span><a class="sh-link" href="#/me/sessions">All sessions</a>` : ""}</header>
     ${r.count ? `<div class="sh-dim small">${P.mins(r.minutes)} logged by Popped${r.since ? ` since ${P.fmtDate(r.since)}` : ""}</div>
       <div class="sh-sess-list">${r.sessions.slice(0, 6).map(sessRow).join("")}</div>`
       : `<div class="sh-dim small">No play sessions for this game yet. Popped logs them while it's running.</div>`}`;
+}
+/* Your last session: how long, what you unlocked and how far it got you. */
+function drawLastSession(g, x) {
+  const el = $("#shLastS");
+  if (!el || !x || !g.total_ach) { if (el) el.hidden = true; return; }
+  const end = x.live ? Date.now() / 1000 : x.end;
+  const got = g.achievements.filter(a => a.achieved && a.t >= x.start - 30 && a.t <= end + 120)
+    .sort((a, b) => (a.pct ?? 101) - (b.pct ?? 101));
+  const before = g.achievements.filter(a => a.achieved && (!a.t || a.t < x.start - 30)).length;
+  const after = before + got.length, pct = n => Math.floor(n / g.total_ach * 100);
+  const day = new Date(x.start * 1000).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+  el.hidden = false;
+  el.innerHTML = `<header><h3>${x.live ? "This session" : "Your last session"}</h3><span class="sh-count">${esc(day)} · ${P.mins(x.minutes)}${x.live ? " so far" : ""}</span></header>
+    <div class="sh-last-p"><div><b>${got.length ? P.plural(got.length, "unlock") : "No unlocks"}</b><span>${got.length ? `${pct(before)}% → ${pct(after)}%` : `Still at ${pct(after)}%`} · ${after === g.total_ach ? "everything unlocked!" : `${g.total_ach - after} left`}</span></div>
+      <i class="sh-last-bar"><b style="width:${before / g.total_ach * 100}%"></b><em style="left:${before / g.total_ach * 100}%;width:${got.length / g.total_ach * 100}%"></em></i></div>
+    ${got.length ? `<div class="sh-last-u">${got.slice(0, 12).map(a => `<button class="sh-last-a" data-ach="${esc(a.api)}" title="${esc(a.name)}${a.pct != null ? ` · ${a.pct}% of players` : ""}">
+      <img src="${esc(P.cached(a.icon))}" alt=""><span><b>${esc(a.name)}</b><small>${a.pct != null ? `${a.pct}%` : ""}</small></span></button>`).join("")}
+      ${got.length > 12 ? `<span class="sh-dim small">and ${got.length - 12} more</span>` : ""}</div>` : ""}`;
+  $$("[data-ach]", el).forEach(b => b.onclick = () => openAch(g, b.dataset.ach));
 }
 export const sessRow = x => `<div class="sh-sess-r ${x.live ? "live" : ""}"><b>${new Date(x.start * 1000).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })}</b>
   <span>${new Date(x.start * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}–${x.live ? "now" : new Date(x.end * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span><em>${P.mins(x.minutes)}</em></div>`;

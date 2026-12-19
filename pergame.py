@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import backend
@@ -19,8 +20,15 @@ def clean(user: dict) -> None:
     """Drops broken entries from your data."""
     names = {k: clean_name(v) for k, v in user["names"].items() if isinstance(v, str)}
     user["names"] = {k: v for k, v in names.items() if str(k).isdigit() and v}
+    own = re.compile(r"own-[0-9a-f]{8}$")
     for key, allowed in (("diffs", LEVELS), ("popup_styles", desktop.SOUND_STYLES)):
-        user[key] = {k: v for k, v in user[key].items() if str(k).isdigit() and v in allowed}
+        user[key] = {
+            k: v
+            for k, v in user[key].items()
+            if str(k).isdigit()
+            and isinstance(v, str)
+            and (v in allowed or (key == "popup_styles" and own.fullmatch(v)))
+        }
 
 
 def sound_folder(appid: int) -> Path:
@@ -113,7 +121,11 @@ class PerGameApi:
         }
 
     def set_popup_style(self, appid, style=""):
-        self._put("popup_styles", appid, style if style in desktop.SOUND_STYLES else None)
+        import ownpopup
+
+        self._put(
+            "popup_styles", appid, style if ownpopup.is_style(self._b.settings, style) else None
+        )
         return True
 
     def set_game_sound(self, appid, kind, filename="", b64=""):

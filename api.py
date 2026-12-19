@@ -13,6 +13,7 @@ import backend
 import celebrate
 import challenges
 import community
+import counters
 import desktop
 import discord_rpc
 import export
@@ -21,6 +22,7 @@ import friends
 import library
 import live
 import ownart
+import ownpopup
 import pergame
 import presets
 import refresh
@@ -47,6 +49,8 @@ class Api(
     live.LiveApi,
     stream.StreamApi,
     ownart.OwnArtApi,
+    ownpopup.OwnPopupApi,
+    counters.CountersApi,
     pergame.PerGameApi,
     ui_style.StyleApi,
     presets.PresetsApi,

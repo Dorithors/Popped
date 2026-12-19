@@ -2,9 +2,9 @@
 import { menu } from "../shared.js";
 const P = window.Popped, esc = P.esc, api = P.api;
 
-const PARTS = [["style", "Style", "Theme, colours, background, font, spacing, your CSS and menu sounds"], ["popups", "Popups", "Style, place, size, tiers and rarity names"], ["layout", "Layout", "Home, tabs, the game list, saved views, start page and the companion"]];
+const PARTS = [["style", "Style", "Theme, colours, background, font, spacing, your CSS and menu sounds"], ["popups", "Popups", "Style, your own designs, place, size, tiers and rarity names"], ["layout", "Layout", "Home, tabs, the game list, saved views, start page and the companion"]];
 const partNames = p => PARTS.filter(([id]) => p.parts.includes(id)).map(x => x[1]).join(" · ");
-const popupName = id => (P.POPUPS.find(x => x[0] === id) || [])[1];
+const popupName = id => (P.allPopups().find(x => x[0] === id) || [])[1];
 const failed = r => { if (!r.ok) P.toast(r.message); return !r.ok; };
 
 /* A small picture of the preset's colours. */

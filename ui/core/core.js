@@ -608,7 +608,32 @@ P.POPUPS = [
   ["steam", "Steam", "Dark toast, bottom right"], ["ps5", "PS5", "Rounded bar, top right"], ["ps4", "PS4", "Black box, top left"],
   ["ps3", "PS3", "Glass box, top right"], ["xseries", "Xbox Series", "Pill with spinning disc, bottom"],
   ["xone", "Xbox One", "Circle that opens into a bar, bottom"], ["x360", "Xbox 360", "Grey pill with ring, bottom"]];
-P.popupTiers = style => style.startsWith("ps") ? [["bronze", "Bronze"], ["silver", "Silver"], ["gold", "Gold"], ["platinum", "Platinum"]]
+/* Popped's styles and your own designs. */
+P.allPopups = () => [...P.POPUPS, ...Object.entries(S.settings.own_popups || {}).map(([id, d]) => ["own-" + id, d.name, d.theirs ? "From a file" : "Your own design"])];
+/* Someone's popup design (a .poppedpopup file): added to your list, nothing changes until you pick it. */
+P.addPopupFile = async text => {
+  const r = await api.own_popup_import(text).catch(() => null);
+  P.popupAdded(r);
+};
+P.popupAdded = r => {
+  if (!r?.ok) return P.toast(r?.message || "Something went wrong when adding the design.");
+  S.settings.own_popups = { ...(S.settings.own_popups || {}), [r.id]: r.design };
+  P.toast(`${r.name} is in your popup styles now!`);
+  if (P.route?.name === "settings") P.go("settings/popups");
+};
+/* Drop a .poppedpopup file anywhere on the window. */
+document.addEventListener("dragover", e => { if ([...(e.dataTransfer?.items || [])].some(i => i.kind === "file")) e.preventDefault(); });
+document.addEventListener("drop", async e => {
+  const files = [...(e.dataTransfer?.files || [])];
+  if (!files.length) return;
+  e.preventDefault();   // Never open a dropped file as a page.
+  const f = files.find(f => /\.poppedpopup$/i.test(f.name));
+  if (!f) return P.toast("Drop a .poppedpopup file here to add a popup design.");
+  if (f.size > 48 * 1024 * 1024) return P.toast("This file is too big.");
+  P.addPopupFile(await f.text());
+});
+P.OWN_TIERS = [["common", "Common"], ["uncommon", "Uncommon"], ["rare", "Rare"], ["done", "100%"]];
+P.popupTiers = style => style.startsWith("own-") ? P.OWN_TIERS : style.startsWith("ps") ? [["bronze", "Bronze"], ["silver", "Silver"], ["gold", "Gold"], ["platinum", "Platinum"]]
   : [["normal", "Normal"], ["rare", "Rare"], ["complete", "Completed"]];
 P.lookById = id => P.LOOKS.find(l => l.id === id);
 /* Choosing a look also picks its popup style, unless you picked another one yourself. */
@@ -1000,6 +1025,9 @@ P.checkBackups = async () => {
     if (await P.confirmAsk("Your backup is back!", `<p>Backups never include API keys. Add your Steam Web API key so Popped can keep your games up to date.</p>`, "Add my key", "Later")) P.go("connect");
   } else if (r) P.toast(r.backup ? "Your backup is restored!" : "Your restore point is back!");
   if (w.opened) P.askBackup(w.opened);
+  const pop = w.popup;   // A .poppedpopup file you double-clicked.
+  if (pop?.error) P.toast(pop.error);
+  else if (pop && await P.confirmAsk(`Add ${pop.name}?`, `<p>This popup design goes in your popup styles${pop.sounds ? `, with ${P.plural(pop.sounds, "sound")}` : ""}. Nothing changes until you pick it.</p>`, "Add it")) P.popupAdded(await api.own_popup_add_opened());
 };
 /* Restore points: made before every update. Put one back, or go back a version. */
 P.restorePoint = async p => {

@@ -28,7 +28,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.4.2"  # Shown by the installer.
+VERSION = "0.5"  # Shown by the installer.
 # Installed copies keep data in %APPDATA%\Popped, so updating or uninstalling never touches it.
 # A copy run from its own folder keeps data\ next to it.
 INSTALLED = (HERE / "installed.txt").exists()
@@ -151,6 +151,7 @@ DEFAULT_SETTINGS = {
     "low_res": "game",  # Low-resource mode: "game" (while a game runs), "always" or "off".
     "store_region": "nl",
     "diff": {"easy": 10.0, "moderate": 3.0, "hard": 1.0},  # See hunt_pct.
+    "own_popups": {},  # Your own popup designs: {"<id>": design}, see ownpopup.py.
     "rarity": [],  # Your own rarity tiers, most common first: [{"name", "below", "color"}].
     "quick_hours": 5.0,
     "hide_min_ach": 0,
@@ -165,7 +166,7 @@ DEFAULT_SETTINGS = {
         "hotkey": "Ctrl+Shift+Tab",
         "auto_open": False,
         "auto_close": True,  # Closes with the game it opened for.
-        "tabs": ["map", "check", "guides", "notes"],  # The order.
+        "tabs": ["map", "check", "guides", "notes", "counters"],  # The order.
         "tabs_off": [],
         # The overlay: its side, size (% of the screen) and how solid it is (%).
         "side": "right",
@@ -253,6 +254,7 @@ DEFAULT_USER = {
     "names": {},  # {"<appid>": "name"}: your own names for games.
     "diffs": {},  # {"<appid>": "easy" | "moderate" | "hard" | "brutal"}: your own difficulty.
     "popup_styles": {},  # {"<appid>": "ps5"}: another popup style for one game.
+    "counters": {},  # {"<appid>": [...]}: the companion's counters and timers (counters.py).
 }
 
 
@@ -568,6 +570,7 @@ def log_error(where: str, detail: str):
 
 # The Backend, put together from one part per topic. These imports come last: the parts
 # import this module.
+import counters  # noqa: E402
 import friends  # noqa: E402
 import library  # noqa: E402
 import live  # noqa: E402
@@ -582,6 +585,7 @@ class Backend(
     friends.FriendsPart,
     live.LivePart,
     pergame.PerGamePart,
+    counters.CountersPart,
 ):
     """Loads and caches everything. Shared by the UI, the notifier and the alerts."""
 
@@ -734,6 +738,7 @@ class Backend(
             for p in u["pins"]
             if isinstance(p, dict) and p.get("api") and str(p.get("appid", "")).isdigit()
         ]
+        counters.clean_all(u)
         for key in ("notes", "ach_notes", "sets", "online", "maps", "pinmaps"):
             u[key] = {k: v for k, v in u[key].items() if str(k).isdigit()}
         for key in ("ach_notes", "sets", "maps", "pinmaps"):
@@ -813,8 +818,10 @@ class Backend(
         self.settings["alert_rules"] = alertrules.clean(self.settings.get("alert_rules"))
         if self.settings.get("low_res") not in ("game", "always", "off"):
             self.settings["low_res"] = "game"
+        import ownpopup
         import presets
 
+        ownpopup.clean_all(self.settings)
         normal = presets._normal()
         for path, allowed in presets.CHOICES.items():  # Popup style, place, home feed...
             *above, last = path.split(".")
@@ -822,6 +829,8 @@ class Backend(
             for key in above:
                 box, base = box.get(key), base.get(key)
             if isinstance(box, dict) and box.get(last) not in allowed:
+                if path == "notify.style" and ownpopup.is_style(self.settings, box.get(last)):
+                    continue  # One of your own designs.
                 box[last] = base[last]
         notify = self.settings["notify"]
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(notify.get("xbox_color"))):

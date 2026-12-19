@@ -303,7 +303,7 @@ class Companion:
             wintypes.UINT,
         )
         WM_HOTKEY, MOD_NOREPEAT, PM_REMOVE = 0x0312, 0x4000, 1
-        ids = {"companion": 0x5070, "window": 0x5071}
+        ids = {"companion": 0x5070, "window": 0x5071, "count": 0x5072, "timer": 0x5073}
         current: dict = {}
         msg = wintypes.MSG()
         while True:
@@ -327,7 +327,9 @@ class Companion:
                 if msg.message != WM_HOTKEY:
                     continue
                 name = next((n for n, i in ids.items() if i == msg.wParam), "")
-                action = self.toggle if name == "companion" else self.on_window_key
+                action = {"companion": self.toggle, "window": self.on_window_key}.get(name)
+                if name in ("count", "timer"):
+                    action = lambda which=name: self.app.counter_key(which)  # noqa: E731
                 if name and action:
                     threading.Thread(target=action, daemon=True).start()
             time.sleep(0.03)
@@ -336,11 +338,21 @@ class Companion:
         """The keys to register now; none while the settings page records one."""
         if time.time() < self.paused_until:
             return {}
+        own = self.app.settings.get("keys") or {}
         keys = {
             "companion": self.settings.get("hotkey"),
-            "window": (self.app.settings.get("keys") or {}).get("window"),
+            **{name: own.get(name) for name in ("window", "count", "timer")},
         }
         return {name: key for name, key in keys.items() if key}
+
+    def counters_changed(self, appid: int) -> None:
+        """A key changed a counter: the open companion shows it at once."""
+        win = self.win
+        if win:
+            try:
+                win.evaluate_js(f"window.cpCounters && window.cpCounters({int(appid)})")
+            except Exception:  # noqa: BLE001
+                pass  # Closing or not loaded yet.
 
     def hotkeys(self, pause=None) -> dict:
         if pause is not None:  # Never longer than 30 seconds, in case the page goes away.

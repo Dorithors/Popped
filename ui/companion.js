@@ -9,6 +9,7 @@ const I = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 5 5 9-10"/></svg>',
   flag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4h11l-1.5 4L16 12H5"/></svg>',
   pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.3-6-10a6 6 0 0 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg>',
+  dots: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6"/></svg>',
 };
 const st = { appid: 0, game: null, g: null, tab: localStorage.getItem("cp.tab") || "map", mapUrl: "", reader: null, session: null };
@@ -33,7 +34,7 @@ function shell() {
   };
 }
 /* Your tabs, in your order. True: the open tab changed. */
-const TABS = { map: "Map", check: "Checklist", guides: "Guides", notes: "Notes" };
+const TABS = { map: "Map", check: "Checklist", guides: "Guides", notes: "Notes", counters: "Counters" };
 function tabs() {
   const s = st.settings || {}, list = (s.tabs || Object.keys(TABS)).filter(k => TABS[k] && !(s.tabs_off || []).includes(k));
   const nav = $(".cp-tabs"), now = list.join();
@@ -112,7 +113,7 @@ function draw() {
   $$("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === st.tab));
   const body = $("#cpBody");
   if (!st.appid) { body.innerHTML = `<div class="cp-empty">No game is running. Start one in Steam or pick a game above.</div>`; return; }
-  ({ map: drawMap, check: drawCheck, guides: drawGuides, notes: drawNotes })[st.tab](body);
+  ({ map: drawMap, check: drawCheck, guides: drawGuides, notes: drawNotes, counters: drawCounters })[st.tab](body);
 }
 
 /* Map Genie maps are shown with their own embed. Every other map site opens in your browser. */
@@ -328,6 +329,119 @@ function drawNotes(body) {
   $("#cpNote").oninput = e => { g.note.text = e.target.value; P.actions.saveNote(g.appid, g.note.text, g.note.working || []); };
   $$("[data-an]", body).forEach(t => t.oninput = () => { g.ach_notes = { ...(g.ach_notes || {}), [t.dataset.an]: t.value }; P.actions.saveAchNote(g.appid, t.dataset.an, t.value); });
 }
+
+/* Counters: tap counters, stopwatches, countdowns and runs with splits. Popped keeps them, so they
+ * keep going while the companion is closed, and the in-game keys work on the top ones. */
+const KINDS = [["count", "Tap counter", "+1 and −1, with a goal if you like"], ["watch", "Stopwatch", "Start, pause and reset"],
+  ["down", "Countdown", "A sound when it reaches zero"], ["run", "Run timer", "Splits, and your best run kept"]];
+const cn = { items: [], skew: 0, rang: new Set() };
+const tnow = () => Date.now() + cn.skew;
+const span = ms => { ms = Math.max(0, ms); const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = s % 60;
+  return (h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + `:${String(r).padStart(2, "0")}`; };
+const tenth = ms => span(ms) + "." + Math.floor(Math.max(0, ms) % 1000 / 100);
+const elapsedOf = x => x.kind === "watch" ? x.ms + (x.since ? tnow() - x.since : 0) : x.since ? tnow() - x.since : (x.splits.at(-1) || 0);
+const leftOf = x => Math.max(0, x.left - (x.since ? tnow() - x.since : 0));
+function took(r) {
+  if (!r || r.error) { if (r?.error) P.toast(r.error); return false; }
+  cn.items = r.items; cn.skew = r.now - Date.now(); cn.keys = r.keys || {};
+  return true;
+}
+async function drawCounters(body) {
+  if (!took(await api.counters(st.appid).catch(() => null))) { body.innerHTML = `<div class="cp-empty">Something went wrong when loading your counters.</div>`; return; }
+  if (!body.isConnected || st.tab !== "counters") return;
+  paintCounters(body);
+}
+const achOf = x => x.api && st.g?.achievements.find(a => a.api === x.api);
+function paintCounters(body) {
+  const items = cn.items, topCount = items.find(x => x.kind === "count"), topTimer = items.find(x => x.kind !== "count");
+  const keyMark = x => { const k = x === topCount ? cn.keys.count : x === topTimer ? cn.keys.timer : ""; return k ? `<span class="cp-key" title="Your key for this one">${esc(k)}</span>` : ""; };
+  const row = x => {
+    const a = achOf(x), done = a?.achieved;
+    const name = esc(x.name || a?.name || KINDS.find(k => k[0] === x.kind)[1]);
+    const icon = a ? `<i class="cp-ico2" style="background-image:url('${esc(P.cached(done ? a.icon : a.icongray || a.icon))}')${done ? "" : P.greyIcon(a)}"></i>` : "";
+    let value = "", btns = "", sub = a && x.name ? esc(a.name) : "";
+    if (x.kind === "count") {
+      const full = x.goal && x.n >= x.goal;
+      value = `<b class="cp-cv ${full ? "full" : ""}">${x.n}${x.goal ? `<small>/${x.goal}</small>` : ""}</b>`;
+      btns = `<button class="cp-cb" data-do="minus" title="Take 1 off">−</button><button class="cp-cb big" data-do="plus" title="Add 1">+</button>`;
+      if (x.goal) sub = `<span class="cp-prog"><i><b style="width:${Math.min(100, x.n / x.goal * 100).toFixed(1)}%"></b></i></span>` + (sub ? ` ${sub}` : "");
+    } else if (x.kind === "watch") {
+      value = `<b class="cp-cv" data-t="${x.id}">${span(elapsedOf(x))}</b>`;
+      btns = `<button class="cp-cb wide" data-do="toggle">${x.since ? "Pause" : x.ms ? "Go on" : "Start"}</button>`;
+    } else if (x.kind === "down") {
+      const left = leftOf(x);
+      value = `<b class="cp-cv ${left ? "" : "full"}" data-t="${x.id}">${left ? span(left) : "Done!"}</b>`;
+      btns = `<button class="cp-cb wide" data-do="toggle">${x.since && left ? "Pause" : left && left < x.len ? "Go on" : left ? "Start" : "Again"}</button>`;
+      sub = sub || `of ${span(x.len)}`;
+    } else {
+      value = `<b class="cp-cv" data-t="${x.id}">${tenth(elapsedOf(x))}</b>`;
+      btns = x.since ? `<button class="cp-cb wide" data-do="split">Split</button><button class="cp-cb wide" data-do="finish">Finish</button>` : `<button class="cp-cb wide" data-do="start">${x.splits.length ? "New run" : "Start"}</button>`;
+      const best = x.best.at(-1);
+      sub = [best ? `Best ${tenth(best)}` : "", sub].filter(Boolean).join(" · ");
+      if (x.splits.length) sub += `<span class="cp-splits">${x.splits.map((s, i) => { const b = x.best[i], d = b != null ? s - b : null;
+        return `<span>${i + 1}. ${tenth(s - (x.splits[i - 1] || 0))}${d != null ? `<em class="${d <= 0 ? "ahead" : "behind"}">${d <= 0 ? "−" : "+"}${tenth(Math.abs(d))}</em>` : ""}</span>`; }).join("")}</span>`;
+    }
+    return `<div class="cp-ctr ${done ? "done" : ""}" data-id="${x.id}">${icon}<div class="cp-cn"><b>${name}${done ? ` ${I.check}` : ""}${keyMark(x)}</b>${sub ? `<span>${sub}</span>` : ""}</div>
+      ${value}<div class="cp-cbs">${btns}<button class="cp-ico cp-cedit" data-edit title="Change">${I.dots}</button></div></div>`;
+  };
+  body.innerHTML = `<section class="cp-sec">${items.map(row).join("") || `<div class="cp-empty">Count collectibles and grinds, or time runs and respawns. Popped keeps them per game.</div>`}
+    ${items.length < 20 ? `<button class="cp-btn cp-cadd" id="cpCAdd">+ Add</button>` : `<div class="cp-dim">20 counters and timers is the most for one game.</div>`}
+    ${items.length && !(cn.keys.count || cn.keys.timer) ? `<div class="cp-dim">Tip: set keys for the top counter and timer in Popped's Settings › Keyboard shortcuts, then you can count without leaving the game.</div>` : ""}</section>`;
+  $$(".cp-ctr", body).forEach(r => {
+    const id = r.dataset.id;
+    $$("[data-do]", r).forEach(b => b.onclick = async () => { if (took(await api.counter_act(st.appid, id, b.dataset.do))) paintCounters(body); });
+    $("[data-edit]", r).onclick = () => editCounter(cn.items.find(x => x.id === id));
+  });
+  const add = $("#cpCAdd", body); if (add) add.onclick = () => addCounter();
+}
+function addCounter() {
+  const ov = P.overlay(`<div class="cp-pinedit"><h3>Add</h3><div class="cp-kinds">${KINDS.map(([k, l, d]) => `<button class="cp-row" data-k="${k}"><b>${l}</b><span>${d}</span></button>`).join("")}</div>
+    <div class="cp-acts"><span></span><button class="cp-link" id="ckX">Cancel</button></div></div>`, "cp-ov");
+  $("#ckX", ov).onclick = P.closeOverlay;
+  $$("[data-k]", ov).forEach(b => b.onclick = () => { P.closeOverlay(); editCounter({ kind: b.dataset.k, name: "", api: "", goal: 0, len: 5 * 60000 }); });
+}
+function editCounter(x) {
+  const isNew = !x.id, ach = st.g?.achievements || [];
+  const mins = x.kind === "down" ? Math.round(x.len / 1000) : 0;
+  const ov = P.overlay(`<div class="cp-pinedit"><h3>${isNew ? "New" : "Change"} ${KINDS.find(k => k[0] === x.kind)[1].toLowerCase()}</h3>
+      <label>Name<input class="cp-input" id="ceN" maxlength="40" value="${esc(x.name || "")}" placeholder="${x.kind === "count" ? "Feathers, kills, runs…" : "Respawn, boss, speedrun…"}"></label>
+      ${ach.length ? `<label>Achievement<select class="cp-input" id="ceA"><option value="">None</option>${ach.map(a => `<option value="${esc(a.api)}" ${a.api === x.api ? "selected" : ""}>${esc(a.name)}${a.achieved ? " (unlocked)" : ""}</option>`).join("")}</select></label>` : ""}
+      ${x.kind === "count" ? `<label>Goal<input class="cp-input" id="ceG" type="number" min="0" max="999999" value="${x.goal || ""}" placeholder="No goal"></label>` : ""}
+      ${x.kind === "down" ? `<label>Time<span class="cp-time"><input class="cp-input" id="ceM" type="number" min="0" max="1440" value="${Math.floor(mins / 60)}"> min <input class="cp-input" id="ceS" type="number" min="0" max="59" value="${mins % 60}"> s</span></label>` : ""}
+      <div class="cp-acts">${isNew ? "<span></span>" : `<span class="cp-ceacts"><button class="cp-link" id="ceUp">Move up</button><button class="cp-link" id="ceR">Reset</button><button class="cp-link" id="ceD">Delete</button></span>`}<button class="cp-btn" id="ceOk">${isNew ? "Add" : "Save"}</button></div></div>`, "cp-ov");
+  const sel = $("#ceA", ov), goal = $("#ceG", ov);
+  if (sel && goal) sel.onchange = () => { const a = ach.find(a => a.api === sel.value); if (a?.prog && !+goal.value) goal.value = a.prog.max; };   // Steam's target.
+  $("#ceN", ov).focus();
+  const done = r => { if (took(r)) { P.closeOverlay(); if (st.tab === "counters") paintCounters($("#cpBody")); } };
+  $("#ceOk", ov).onclick = async () => {
+    const item = { ...x, name: $("#ceN", ov).value.trim(), api: sel?.value || "" };
+    if (goal) item.goal = Math.max(0, Math.min(999999, Math.floor(+goal.value || 0)));
+    if (x.kind === "down") item.len = Math.max(1, (+$("#ceM", ov).value || 0) * 60 + (+$("#ceS", ov).value || 0)) * 1000;
+    done(await api.counter_set(st.appid, item));
+  };
+  if (isNew) return;
+  $("#ceUp", ov).onclick = async () => done(await api.counter_act(st.appid, x.id, "up"));
+  $("#ceR", ov).onclick = async () => done(await api.counter_act(st.appid, x.id, "reset"));
+  $("#ceD", ov).onclick = async () => done(await api.counter_act(st.appid, x.id, "remove"));
+}
+/* Running timers tick here; the sound at zero comes from Popped itself. */
+setInterval(() => {
+  if (st.tab !== "counters") return;
+  for (const x of cn.items) {
+    const el = x.since && $(`[data-t="${x.id}"]`);
+    if (!el) continue;
+    if (x.kind === "down") {
+      const left = leftOf(x);
+      if (!left) { paintCounters($("#cpBody")); return; }
+      el.textContent = span(left);
+    } else el.textContent = x.kind === "run" ? tenth(elapsedOf(x)) : span(elapsedOf(x));
+  }
+}, 100);
+/* Popped calls this when an in-game key changed a counter. */
+window.cpCounters = async appid => {
+  if (appid !== st.appid || st.tab !== "counters") return;
+  if (took(await api.counters(st.appid).catch(() => null))) paintCounters($("#cpBody"));
+};
 
 /* Guides and threads open in the companion, everything else opens outside. */
 window.addEventListener("hashchange", () => {

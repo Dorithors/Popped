@@ -82,13 +82,16 @@ def parse_args():
     parser.add_argument(
         "--open", default="", help="open this page, e.g. library (the taskbar's list)"
     )
-    parser.add_argument("file", nargs="?", default="", help="a .popped backup to restore")
+    parser.add_argument(
+        "file", nargs="?", default="", help="a .popped backup or .poppedpopup design to open"
+    )
     return parser.parse_args()
 
 
 def remember_backup(file: str) -> None:
-    """A .popped file was double-clicked: the window asks about it (backup.backup_waiting)."""
-    if file.lower().endswith(".popped"):
+    """A .popped backup or .poppedpopup design was double-clicked: the window asks about it
+    (backup.backup_waiting)."""
+    if file.lower().endswith((".popped", ".poppedpopup")):
         path = str(Path(file).resolve())
         backend.save_json(backend.ROOT / backup.OPEN, {"path": path})
 
@@ -201,6 +204,15 @@ class Overlay:
         call = f"window.playFile({json.dumps(sound)}, {volume})"
         threading.Thread(target=lambda: self.win.evaluate_js(call), daemon=True).start()
         return True
+
+    def chime(self) -> None:
+        """A countdown reached zero."""
+        if not self.ready.is_set():
+            return
+        volume = float(self.b.settings["notify"].get("volume", 0.8))
+        threading.Thread(
+            target=lambda: self.win.evaluate_js(f"synth('ps5', 'gold', {volume})"), daemon=True
+        ).start()
 
     def rect(self, payload) -> tuple[int, int, int, int]:
         """(x, y, w, h) in screen pixels for this popup."""
@@ -505,6 +517,8 @@ class MainWindow:
         b.ui_hooks.update(companion=self.companion.act, companion_auto=self.companion_auto)
         b.ui_hooks["companion_layout"] = self.companion.refit
         b.ui_hooks["companion_done"] = self.companion_done
+        b.ui_hooks["counters_changed"] = self.companion.counters_changed
+        b.arm_all()  # Countdowns that were running when Popped closed.
         running = running_appid()
         if running:  # Popped started while a game was running.
             b.begin_session(running, from_steam=True)
@@ -871,6 +885,7 @@ def run_window(
     overlay = Overlay(webview, b)
     overlay.create()
     b.notifier = Notifier(b, overlay.show)
+    b.ui_hooks["chime"] = overlay.chime
     start_stream(b)
     b.notifier.start()
     if not notifier_only:

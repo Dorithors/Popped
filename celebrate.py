@@ -8,6 +8,7 @@ import mimetypes
 
 import backend
 import notifier
+import ownpopup
 
 AT_ONCE = 3  # Finished more at once (a first refresh, say)? Only the newest get a celebration.
 
@@ -112,9 +113,18 @@ class CelebrateApi:
         settings = self._b.settings["notify"]
         style = self._b.user["popup_styles"].get(str(appid)) or settings["style"]
         n = self._b.notifier
+        design = ownpopup.design_of(self._b.settings, style)
+        own = (
+            design
+            and design["sound"].get("done") == "file"
+            and ownpopup.sound_file(style[4:], "done")
+        )
         sound = n and (
             n.game_sound(int(appid or 0), True)
-            or n.custom_sound(style, notifier.tier_for(None, True, settings, style))
+            or (own and own.relative_to(backend.DATA.parent).as_posix())
+            or (
+                not design and n.custom_sound(style, notifier.tier_for(None, True, settings, style))
+            )
         )
         data = ""
         if sound:

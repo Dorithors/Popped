@@ -3,11 +3,13 @@ import { av, I } from "../shared.js";
 import { sortable } from "../layout.js";
 import { STYLE_ROWS } from "./style.js";
 import { PRESET_ROWS } from "./presets.js";
+import { drawDesigner, newDesign } from "./popupdesign.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 export async function pSettings(main, arg) {
   const model = P.settingsModel();
-  const id = P.SETTINGS_ALIAS[arg] || arg;
+  const [first, sub, pid] = String(arg || "").split("/");
+  const id = P.SETTINGS_ALIAS[first] || first;
   const sec = model.find(m => m.id === id) || model[0];
   // Sections under group headings.
   const nav = model.map((m, i) => `${m.group !== model[i - 1]?.group ? `<h4>${esc(m.group)}</h4>` : ""}<a href="#/settings/${m.id}" class="${m.id === sec.id ? "on" : ""}">${esc(m.title)}</a>`).join("");
@@ -15,6 +17,7 @@ export async function pSettings(main, arg) {
     <div class="sh-set"><h2>${esc(sec.title)}</h2>${sec.lead ? `<p class="sh-lead-in">${sec.lead}</p>` : ""}
       ${sec.rows.map((r, i) => r.type === "head" ? `<h3 class="sh-shead">${esc(r.label)}</h3>`
         : `<div class="sh-srow ${r.type === "custom" ? "c-" + r.id : ""}"><div class="sh-sl"><b>${esc(r.label)}</b>${r.sub ? `<span>${r.sub}</span>` : ""}</div><div class="sh-sc" data-row="${i}">${control(r)}</div></div>`).join("")}</div></div>`;
+  if (sec.id === "popups" && sub === "own") return drawDesigner($(".sh-set", main), pid);   // Your own popup.
   sec.rows.forEach((r, i) => r.type !== "head" && wire(r, $(`[data-row="${i}"]`, main)));
   checkGlobal();
 }
@@ -149,7 +152,7 @@ function drawPlace() {
 }
 const CUSTOM = {
   cpTabs(el) {
-    const names = { map: "Map", check: "Checklist", guides: "Guides", notes: "Notes" }, c = S.settings.companion, off = new Set(c.tabs_off);
+    const names = { map: "Map", check: "Checklist", guides: "Guides", notes: "Notes", counters: "Counters" }, c = S.settings.companion, off = new Set(c.tabs_off);
     el.innerHTML = `<div><div class="sh-lay-l sh-cptabs">${c.tabs.map(k => { const on = !off.has(k), last = on && off.size === 3;
       return `<div class="sh-lay-r ${on ? "" : "off"}" data-id="${k}"><button class="sh-lay-g" title="Drag, or use ↑ and ↓" aria-label="Move ${names[k]}">${I.grip}</button><span>${names[k]}</span>
         <button class="sh-ico" data-eye title="${last ? "At least one stays" : on ? "Hide" : "Show"}" aria-label="${on ? "Hide" : "Show"} ${names[k]}" ${last ? "disabled" : ""}>${on ? I.eye : I.eyeOff}</button></div>`; }).join("")}</div></div>`;
@@ -182,8 +185,17 @@ const CUSTOM = {
   },
   popupStyle(el) {
     const draw = () => {
-      el.innerHTML = `<div class="sh-styles">${P.POPUPS.map(([k, l, d]) => `<button class="${S.settings.notify.style === k ? "on" : ""}" data-st="${k}"><b>${l}</b><span>${d}</span></button>`).join("")}</div>`;
-      $$("[data-st]", el).forEach(b => b.onclick = () => { P.settingsApi.setPopupStyle(b.dataset.st); draw(); CUSTOM.sounds($(".c-sounds .sh-sc")); });
+      el.innerHTML = `<div class="sh-styles">${P.allPopups().map(([k, l, d]) => `<button class="${S.settings.notify.style === k ? "on" : ""}" data-st="${k}"><b>${esc(l)}</b><span>${esc(d)}</span>
+        ${k.startsWith("own-") ? `<span class="sh-st-edit" data-edit="${k.slice(4)}">Change</span>` : ""}</button>`).join("")}
+        <button class="sh-st-new" data-new><b>Make your own</b><span>From one of these, or from nothing</span></button>
+        <button class="sh-st-new" data-file><b>Add from a file…</b><span>A design someone sent you (.poppedpopup)</span></button></div>`;
+      $$("[data-st]", el).forEach(b => b.onclick = e => { const ed = e.target.closest("[data-edit]"); if (ed) { location.hash = "#/settings/popups/own/" + ed.dataset.edit; return; } P.settingsApi.setPopupStyle(b.dataset.st); draw(); CUSTOM.sounds($(".c-sounds .sh-sc")); });
+      $("[data-new]", el).onclick = () => newDesign();
+      $("[data-file]", el).onclick = () => {
+        const f = Object.assign(document.createElement("input"), { type: "file", accept: ".poppedpopup" });
+        f.onchange = async () => { const file = f.files[0]; if (file) P.addPopupFile(await file.text()); };
+        f.click();
+      };
     };
     draw();
   },
@@ -389,7 +401,9 @@ const CUSTOM = {
       ${ns.history.length ? `<div class="sh-hist">${ns.history.slice(0, 8).map(h => `<div class="sh-wk-row"><i style="${h.icon ? `background-image:url('${esc(P.cached(h.icon))}')` : ""}"></i><span>${esc(h.name)} <em class="sh-dim">${esc(h.game)}</em></span><em>${P.ago(h.t)}</em></div>`).join("")}</div>` : ""}`;
   },
   async sounds(el) {
-    const style = S.settings.notify.style, st = await P.settingsApi.soundStatus();
+    const style = S.settings.notify.style;
+    if (style.startsWith("own-")) { el.innerHTML = `<div class="sh-dim">Your own design has its sounds in the designer. <a href="#/settings/popups/own/${esc(style.slice(4))}">Change them</a></div>`; return; }
+    const st = await P.settingsApi.soundStatus();
     const name = (P.POPUPS.find(x => x[0] === style) || [style, style])[1];
     const steamStyle = style === "steam";
     const src = s => s.from === "steam" ? `<span class="sh-snd-src steam">Steam's own sound</span>` : s.from === "yours" ? `<span class="sh-snd-src yours">Your file · ${esc(s.file)}</span>` : `<span class="sh-snd-src">Built-in chime</span>`;

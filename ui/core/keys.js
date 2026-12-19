@@ -37,6 +37,8 @@ P.KEYS = [
   } },
   { id: "companion", group: "Anywhere, also in a game", label: "Open or close the in-game companion", def: "Ctrl+Shift+Tab", global: true, path: "companion.hotkey" },
   { id: "window", group: "Anywhere, also in a game", label: "Show or hide Popped", def: "", global: true },
+  { id: "count", group: "Anywhere, also in a game", label: "Add 1 to the top counter in the companion", def: "", global: true },
+  { id: "timer", group: "Anywhere, also in a game", label: "Start or pause the top timer in the companion (a run gets a split)", def: "", global: true },
 ];
 const byId = id => P.KEYS.find(a => a.id === id);
 const pathOf = a => a.path || "keys." + a.id;

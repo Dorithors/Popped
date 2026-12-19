@@ -38,6 +38,7 @@ Every game you own with achievements, or all of them, as a grid of covers. Hover
 A Steam-style page for each game:
 - **Play bar:** your progress, time to 100% and difficulty.
 - **Achievements:** easiest first, with progress bars like 44/50 and warnings for missable, online and grindy ones. Achievements that can't be unlocked any more are marked and don't count for the difficulty. Hidden achievements stay blurred until you reveal them.
+- **Your last session:** how long you played, what you unlocked and how far it got you.
 - **Hunt plan:** put your achievements in your own order, or let Popped do it, then pick a few as your goal for this session.
 - **On the side:** the time to 100% (Steam Hunters' median, or your own, with a HowLongToBeat link), a 100% forecast, notes, friends who own the game, your screenshots and play sessions.
 - **Guides:** Steam guides and threads in a built-in reader, plus video guides. Add your own free YouTube API key to watch them inside Popped. Video guides use YouTube API Services: by using them you agree to the [YouTube Terms of Service](https://www.youtube.com/t/terms), and the [Google Privacy Policy](https://policies.google.com/privacy) applies.
@@ -63,7 +64,7 @@ Buying and wishlisting open the Steam app.
 ![The Stats page: unlocks per month, an unlock calendar, completion by genre and a 100% forecast](docs/images/stats.jpg)
 
 ### Achievement popups
-When you unlock an achievement, Popped shows a popup in the style you picked, with a sound for each tier. Popups show on top of your game without taking focus.
+When you unlock an achievement, Popped shows a popup in the style you picked, with a sound for each tier. Popups show on top of your game without taking focus. Want your own? Make one in the **popup designer**: click a part to change it, and share it as a file.
 
 ![Popups in all seven styles: Steam, PS3, PS4, PS5, Xbox 360, Xbox One and Xbox Series](docs/images/popups.jpg)
 
@@ -79,7 +80,7 @@ When you unlock an achievement, Popped shows a popup in the style you picked, wi
 ![A game page in the light theme](docs/images/light.jpg)
 
 ### And also
-- **In-game companion:** a window on your second monitor, or an overlay, with your map, checklist, guides and notes. Make your own pin map or save a link to your favourite map (Map Genie maps show inside the companion). It can open by itself when you start a game, if you turn that on, and it closes with the game. Put the window where you like, it opens there next time. Choose which tabs it has and in what order, and the side, size and opacity of the overlay. The hotkey is Ctrl+Shift+Tab, and you can change it.
+- **In-game companion:** a window on your second monitor, or an overlay, with your map, checklist, guides and notes. Make your own pin map or save a link to your favourite map (Map Genie maps show inside the companion). It can open by itself when you start a game, if you turn that on, and it closes with the game. Put the window where you like, it opens there next time. Choose which tabs it has and in what order, and the side, size and opacity of the overlay. The hotkey is Ctrl+Shift+Tab, and you can change it. Its **Counters** tab has tap counters, stopwatches, countdowns and run timers, with keys that work in your game.
 - **Text size:** make everything bigger or smaller, from 90% to 150%, in **Settings › Style** or with Ctrl + and Ctrl −.
 - **Downloads:** a bar at the bottom shows what Steam is downloading. Click it for the queue and recently updated games.
 - **Recent games:** start them from Popped's tray icon or by right-clicking it on the taskbar.
@@ -204,7 +205,7 @@ Only deadline reminders and updates to tracked games are on when you start with 
 
 ## What's next
 
-![Popped's roadmap: 0.1 to 0.4 are out, 0.5 to 0.9 add stream tools, backlog tools, rewards, RetroAchievements and winget, 1.0 completes Shelf, then seven more looks](docs/images/roadmap.png)
+![Popped's roadmap: 0.1 to 0.5 are out, 0.6 to 0.9 add backlog tools, rewards, RetroAchievements and winget, 1.0 completes Shelf, then seven more looks](docs/images/roadmap.png)
 
 The full plan is in the [roadmap](ROADMAP.md).
 

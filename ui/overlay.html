@@ -125,6 +125,23 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;-webkit-fo
 .xone .l2{font-size:17px;color:#fff}
 
 @keyframes fadeIn{to{opacity:1}}
+/* ============================ Your own ============================= */
+.blank .box{margin:20px;display:flex;align-items:center;gap:14px;width:360px;padding:12px 16px 12px 12px;box-sizing:border-box;border-radius:6px;
+  background:#24282f;font-family:"Segoe UI",sans-serif;opacity:0;animation:fadeIn .35s ease-out forwards,fadeOut .4s ease-in calc(var(--d) - .4s) forwards}
+.blank .art{width:56px;height:56px;border-radius:3px}
+.blank .txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.blank .ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;color:#c5cbd2;display:flex;align-items:center;gap:5px}
+.blank .ln.head{color:var(--acc,#66c0f4)}
+.own .ln .ell,.own [class^=l] .ell{min-width:0}
+.obar{display:block;flex:1;height:5px;background:rgba(255,255,255,.15);border-radius:3px;overflow:hidden;margin-top:3px}
+.obar i{display:block;height:100%;background:var(--acc,#66c0f4)}
+.editing #stage{pointer-events:auto}
+.editing [data-part]{cursor:pointer}
+.own-sel{outline:2px solid #66c0f4!important;outline-offset:2px}
+@keyframes ownSlide{from{transform:translateX(var(--ox,40px));opacity:0}to{opacity:1}}
+@keyframes ownFade{from{opacity:0}to{opacity:1}}
+@keyframes ownPop{0%{transform:scale(.6);opacity:0}70%{transform:scale(1.05);opacity:1}100%{transform:none;opacity:1}}
+@keyframes ownOut{to{opacity:0}}
 @keyframes fadeOut{from{opacity:1}to{opacity:0}}
 @keyframes ps4In{from{transform:translateX(var(--from,-40px));opacity:0}to{transform:none;opacity:1}}
 @keyframes ps4Out{from{transform:none;opacity:1}to{transform:translateX(var(--from,-40px));opacity:0}}
@@ -219,9 +236,91 @@ function render(p){
         <div class="l1 ell">${head}${t === "rare" && p.pct != null ? ` · ${p.pct}% of players` : ""}</div>
         <div class="l2"><span class="ell">${p.completion ? esc(p.game) : esc(p.name)}</span>${!p.completion && gsTxt ? `<span style="opacity:.75;font-weight:400">${gsTxt}</span>` : ""}</div></div></div>`;
     }
+    case "blank": return `<div class="box">${art(p)}<div class="txt"></div></div>`;
   }
   return esc(p.name);
 }
+
+/* ------------------------------------------------------------------ *
+ *  Your own design, laid over its base style (or drawn from nothing)
+ * ------------------------------------------------------------------ */
+const OWN_ACC = {common: "#c9d1d9", uncommon: "#8fd18a", rare: "#e5c14a", done: "#66c0f4"};
+function flatCup(c, size = 15){
+  return `<svg class="cup" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path fill="${c}" d="M6.5 2.5h11v1.8h3.2v2.4a4.6 4.6 0 0 1-4.1 4.6 5.6 5.6 0 0 1-3.3 3.1v2.4h3.1v2.1H7.6v-2.1h3.1v-2.4a5.6 5.6 0 0 1-3.3-3.1 4.6 4.6 0 0 1-4.1-4.6V4.3h3.2V2.5Z"/><rect x="6.2" y="19.4" width="11.6" height="2.2" rx=".6" fill="${c}"/></svg>`;
+}
+/* A line's text: {name}, {game}, {desc}, {pct}, {rarity}, {progress}, {head}, {cup} and {bar}. */
+function fillLine(text, p, acc){
+  const pr = p.progress || {}, tot = pr.total || 0, now = pr.unlocked || 0;
+  const head = p.completion ? "Game completed" : p.acc === "rare" ? "Rare achievement unlocked" : "Achievement unlocked";
+  const val = {name: p.completion ? p.game : p.name, game: p.game, desc: p.completion ? "All achievements unlocked" : p.desc, pct: p.pct != null ? p.pct + "%" : "",
+    rarity: p.rarity ? p.rarity.name : "", progress: tot ? `${now}/${tot}` : "", head};
+  return esc(text).replace(/\{(\w+)\}/g, (m, k) => k === "cup" ? flatCup(acc)
+    : k === "bar" ? `<span class="obar"><i style="width:${tot ? Math.round(now / tot * 100) : 0}%"></i></span>`
+    : k in val ? `<span class="ell">${esc(val[k])}</span>` : m);
+}
+const PILLS = ["x360", "xseries", "xone"];
+function dress(el, p){
+  const D = p.design; if (!D) return;
+  const acc = (D.accent || {})[p.acc] || (p.style === "blank" ? OWN_ACC[p.acc] || OWN_ACC.common : ""), box = el.querySelector(".box");
+  if (!box) return;
+  el.classList.add("own"); if (acc) el.style.setProperty("--acc", acc);
+  const face = el.querySelector(".bg") || box;
+  let lines;
+  if (p.style === "blank"){
+    const txt = el.querySelector(".txt");
+    txt.innerHTML = (D.lines || []).map(l => `<div class="ln${/\{head\}/.test(l.text) ? " head" : ""}">${fillLine(l.text, p, acc || OWN_ACC.common)}</div>`).join("");
+    lines = [...txt.children];
+    if (!D.bg) face.style.background = "#24282f";
+  } else {
+    lines = [...el.querySelectorAll(".l0,.l1,.l2")];
+    (D.lines || []).forEach((l, i) => {
+      const e = lines[i]; if (!e || !l.text) return;
+      const keep = /\{cup\}/.test(l.text) ? "" : [...e.querySelectorAll(":scope > svg, :scope > .cup")].map(x => x.outerHTML).join("");
+      e.innerHTML = keep + fillLine(l.text, p, acc || "#e5c14a");
+    });
+  }
+  (D.lines || []).forEach((l, i) => {
+    const e = lines[i]; if (!e) return;
+    if (l.color) e.style.color = l.color;
+    if (l.size) e.style.fontSize = l.size + "px";
+    if (l.text || p.style === "blank") e.style.fontWeight = l.bold ? "700" : "400";
+  });
+  if (D.bg) face.style.background = D.bg2 ? `linear-gradient(90deg, ${D.bg2}, ${D.bg})` : D.bg;
+  if (D.radius >= 0) { face.style.borderRadius = D.radius + "px"; box.style.borderRadius = D.radius + "px"; }
+  if (D.width && !PILLS.includes(p.style)) box.style.width = D.width + "px";
+  if (D.border) face.style.boxShadow = `0 0 0 ${D.border}px ${D.border_color || "#8a8f96"}`;
+  if (D.font) box.style.fontFamily = `"${D.font}", "Segoe UI", sans-serif`;
+  const a = el.querySelector(".art");
+  if (a){
+    if (D.icon === "none") a.style.display = "none";
+    else if (D.icon) { a.style.borderRadius = {square: "2px", soft: "10px", round: "50%", framed: "2px"}[D.icon]; a.style.boxShadow = D.icon === "framed" ? "0 0 0 2px #fff" : "none"; }
+    if (D.icon_size) { a.style.width = a.style.height = D.icon_size + "px"; }
+  }
+  if (acc && p.style !== "blank"){
+    el.querySelectorAll(".cup path, .cup rect").forEach(x => x.setAttribute("fill", acc));
+    el.querySelectorAll(".bar i").forEach(x => x.style.background = acc);
+  }
+  if (D.anim){
+    const left = /left/.test(p.position);
+    el.style.setProperty("--ox", (left ? -40 : 40) + "px");
+    const into = {slide: "ownSlide .4s cubic-bezier(.2,.8,.2,1) both", fade: "ownFade .45s ease-out both", pop: "ownPop .45s ease-out both", none: "ownFade 0s both"}[D.anim];
+    box.style.animation = `${into}, ownOut .35s ease-in calc(var(--d) - .35s) forwards`;
+  }
+  return lines;
+}
+/* The designer: every part can be clicked. */
+function partsFor(el, lines){
+  const box = el.querySelector(".box"); if (!box) return;
+  box.dataset.part = "box";
+  const a = el.querySelector(".art"); if (a) a.dataset.part = "icon";
+  (lines || [...el.querySelectorAll(".l0,.l1,.l2,.ln")]).forEach((e, i) => e.dataset.part = "line" + i);
+}
+document.addEventListener("click", e => {
+  const part = e.target.closest("[data-part]");
+  if (!document.documentElement.classList.contains("editing") || !part) return;
+  e.stopPropagation();
+  window.parent.postMessage({type: "popped-part", part: part.dataset.part}, "*");
+}, true);
 
 /* Measures how wide the pill should open. */
 function fitWidth(el, p){
@@ -280,13 +379,21 @@ function synth(style, tier, volume){
     : fam === "steam" ? (tone(ac, out, N(m + sh), t0 + at, dur, {gain: .16}), tone(ac, out, N(m + sh + 12), t0 + at, dur * .4, {gain: .03}))
     : tone(ac, out, N(m + sh), t0 + at, dur, {type: type || "sine", gain: type === "square" ? .07 : .18}));
 }
+/* Your own design can use another style's chime: its tier in that style. */
+function chime(p){
+  const style = p.synth || (p.style === "blank" ? "steam" : p.style);
+  if (!p.acc) return [style, p.tier];
+  const ps = {common: "bronze", uncommon: "silver", rare: "gold", done: "platinum"}, other = {common: "normal", uncommon: "normal", rare: "rare", done: "complete"};
+  return [style, (style.startsWith("ps") ? ps : other)[p.acc]];
+}
 function playSound(p){
-  if (!p.volume) return;
+  if (!p.volume || p.silent) return;
+  const [cs, ct] = chime(p);
   if (p.sound){
     const a = new Audio(p.sound.startsWith("data:") ? p.sound : "../" + p.sound); a.volume = Math.max(0, Math.min(1, p.volume));
     // What played, for testing.
-    a.play().then(() => { window.lastSound = "file"; }).catch(e => { window.lastSound = "synth (file failed: " + (e && e.name) + ")"; synth(p.style, p.tier, p.volume); });
-  } else { window.lastSound = "synth"; try { synth(p.style, p.tier, p.volume); } catch (e) {} }
+    a.play().then(() => { window.lastSound = "file"; }).catch(e => { window.lastSound = "synth (file failed: " + (e && e.name) + ")"; synth(cs, ct, p.volume); });
+  } else { window.lastSound = "synth"; try { synth(cs, ct, p.volume); } catch (e) {} }
 }
 
 /* ------------------------------------------------------------------ *
@@ -323,8 +430,20 @@ window.showNotification = function(p){
   el.style.setProperty("--xc", xc); el.style.setProperty("--xc2", shade(xc, -.28));
   el.innerHTML = `<div class="scaler">${render(p)}</div>`;
   stage.appendChild(el);
+  const lines = dress(el, p);
+  if (p.edit){
+    document.documentElement.classList.add("editing");
+    el.style.setProperty("--d", "3600s");
+    partsFor(el, lines);
+    const sel = p.selected && el.querySelector(`[data-part="${p.selected}"]`); if (sel) sel.classList.add("own-sel");
+  }
   fitWidth(el, p);
+  if (p.still) el.getAnimations({subtree: true}).forEach(a => {   // A change in the designer: no slide-in again.
+    const t = a.effect.getTiming();
+    if (t.iterations !== Infinity && (t.delay || 0) < 5000) a.finish();
+  });
   // Xbox plays the sound when the bar opens, PlayStation right away.
+  if (p.edit) return;   // Stays, and makes no sound.
   setTimeout(() => playSound(p), {x360: 330, xseries: 420, xone: 380, steam: 120}[p.style] ?? 80);
   setTimeout(() => { el.remove(); finished(); }, d * 1000 + 150);
 };

@@ -20,6 +20,7 @@ from pathlib import Path
 
 import backend
 import ownart
+import ownpopup
 import ui_style
 
 # What each part holds: choices the page keeps (view.json) and settings.
@@ -34,6 +35,7 @@ PARTS = {
             *("notify.style", "notify.position", "notify.scale", "notify.volume"),
             *("notify.duration", "notify.gold_below", "notify.silver_below", "notify.rare_below"),
             *("notify.show_rarity", "notify.gamerscore", "notify.xbox_color", "rarity"),
+            "own_popups",
         ),
     },
     "layout": {
@@ -128,6 +130,16 @@ def _view_value(key: str, value) -> str | None:
 def _setting(path: str, value):
     """A setting that fits, or None."""
     normal = _get(_normal(), path)
+    if (
+        path == "notify.style"
+        and isinstance(value, str)
+        and re.fullmatch(r"own-[0-9a-f]{8}", value)
+    ):
+        return value
+    if path == "own_popups":
+        held = {"own_popups": value}
+        ownpopup.clean_all(held)
+        return held["own_popups"]
     if path in CHOICES:
         fits = isinstance(value, (str, int)) and not isinstance(value, bool)
         return value if fits and value in CHOICES[path] else None
@@ -284,6 +296,8 @@ def use(b, pid, preset: dict, view: dict) -> dict:
             continue
         changes.update(has["view"])
         for path, value in has["settings"].items():
+            if path == "own_popups" and pid != BEFORE:  # Added to yours, never in place of them.
+                value = {**(b.settings.get("own_popups") or {}), **value}
             *above, last = path.split(".")
             target = b.settings
             for key in above:
@@ -328,6 +342,10 @@ def for_others(preset: dict) -> dict:
     for part in PARTS:
         for path in NOT_SHARED:
             out.get(part, {}).get("settings", {}).pop(path, None)
+    for design in (out.get("popups", {}).get("settings", {}).get("own_popups") or {}).values():
+        design["sound"] = {
+            k: "" if v == "file" else v for k, v in design["sound"].items()
+        }  # Sound files stay here.
     sounds = out.get("style", {}).get("settings", {}).get("menu_sounds")
     if sounds:  # The sound files themselves stay here.
         sounds["from"] = {k: v for k, v in (sounds.get("from") or {}).items() if v != "file"}

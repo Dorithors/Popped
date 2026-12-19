@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import backend
+import ownpopup
 import pergame
 import sessions
 import steamlocal
@@ -56,6 +57,13 @@ STYLE_DEFAULT_POS = {
     "steam": "bottom-right",
 }
 OVERLAY_W, OVERLAY_H = 560, 200
+
+
+OWN_PCT = {
+    "common": 60.0,
+    "uncommon": 15.0,
+    "rare": 2.0,
+}  # Test popups for one tier of your own design.
 
 
 def tier_for(pct, completed: bool, settings: dict, style: str) -> str:
@@ -482,6 +490,25 @@ class Notifier:
             style = self.app.user["popup_styles"].get(str(appid))
             own_sound = self.game_sound(appid, is_completion)
         style = style or settings["style"]
+        if not ownpopup.is_style(self.app.settings, style):  # A design you deleted.
+            style = (
+                settings["style"]
+                if ownpopup.is_style(self.app.settings, settings["style"])
+                else "steam"
+            )
+        design = ownpopup.design_of(self.app.settings, style)
+        own_key = ""
+        if design:  # Your own design: its base style draws it.
+            asked = tier in ownpopup.KEYS
+            own_key = (
+                tier
+                if asked
+                else ownpopup.key_for(tier or tier_for(pct, is_completion, settings, "ps"))
+            )
+            is_completion = is_completion or own_key == "done"
+            pid, style = style[4:], design["base"]
+            base_pct = OWN_PCT.get(own_key, pct) if asked else pct
+            tier = tier_for(base_pct, is_completion, settings, "ps" if style == "blank" else style)
         tier = tier or tier_for(pct, is_completion, settings, style)
         position = settings.get("position", "default")
         if position == "default":
@@ -490,7 +517,7 @@ class Notifier:
         if not progress and owned:
             unlocked = sum(1 for a in owned["achievements"] if a["achieved"])
             progress = {"unlocked": unlocked, "total": owned["total_ach"]}
-        return {
+        payload = {
             "style": style,
             "tier": tier,
             "game": game,
@@ -512,6 +539,11 @@ class Notifier:
             "completion": is_completion,
             "xbox_color": settings.get("xbox_color", "#107c10"),
         }
+        if design:
+            ownpopup.dress(payload, pid, design, own_key)
+            if own_sound:
+                payload["sound"] = own_sound
+        return payload
 
     def custom_sound(self, style: str, tier: str) -> str:
         """Path to your own sound file, if there is one."""
@@ -581,7 +613,7 @@ class Notifier:
                 4.2,
             )
         tier = tier or tier_for(pct, False, self.settings, style)
-        completion = tier in ("platinum", "complete")
+        completion = tier in ("platinum", "complete", "done")
         payload = self.build_payload(
             game=game_name,
             name=game_name if completion else name,
