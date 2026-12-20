@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Popped run timer</title>
+<style>
+  /* A see-through page for OBS: the splits of the run you play, nothing else. */
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  body { font: 15px/1.35 "Segoe UI", system-ui, sans-serif; color: #dcdedf; }
+  #run { width: 340px; background: rgba(11, 14, 18, .86); display: none; }
+  #run.on { display: block; }
+  .h { padding: 8px 12px 6px; border-bottom: 1px solid #2c333d; }
+  .h b { display: block; color: #fff; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .h span { font-size: 12.5px; color: #8b929a; }
+  .ps-rows { max-height: 420px; overflow: hidden; }
+  .ps-r { display: grid; grid-template-columns: 22px 1fr auto 76px; align-items: center; gap: 8px; padding: 4px 12px; font-variant-numeric: tabular-nums; border-bottom: 1px solid rgba(44, 51, 61, .5); }
+  .ps-r.cur { background: rgba(26, 159, 255, .26); box-shadow: inset 3px 0 #1a9fff; }
+  .ps-i { width: 22px; height: 22px; background: center / contain no-repeat; } .ps-i.none { visibility: hidden; }
+  .ps-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #dcdedf; }
+  .ps-d { font-weight: 600; font-size: 13.5px; text-align: right; } .ps-t { text-align: right; color: #b8bcbf; }
+  .ps-r.cur .ps-n, .ps-r.cur .ps-t { color: #fff; }
+  .ahead { color: #5fd35b !important; } .behind { color: #ff5a4a !important; } .gold { color: #f2cd4c !important; }
+  .ps-big { display: flex; align-items: baseline; justify-content: flex-end; gap: 12px; padding: 4px 12px 0; }
+  .ps-timer { font-size: 46px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; color: #fff; letter-spacing: -.02em; }
+  .ps-seg { font-size: 16px; color: #8b929a; font-variant-numeric: tabular-nums; }
+  .ps-info { padding: 4px 12px 10px; font-size: 13px; }
+  .ps-info div { display: flex; justify-content: space-between; color: #8b929a; }
+  .ps-info b { font-weight: 600; color: #dcdedf; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div id="run"></div>
+<script src="splits.js"></script>
+<script>
+  const S = window.PoppedSplits, box = document.getElementById("run");
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  let run = null, skew = 0, version = "";
+  function draw() {
+    box.classList.toggle("on", !!run);
+    if (!run) return;
+    box.innerHTML = `<div class="h"><b>${esc(run.game)}</b><span>${esc(run.name)}</span></div>${S.html(S.view(run, Date.now() + skew))}`;
+    const cur = box.querySelector(".ps-r.cur");
+    if (cur) cur.scrollIntoView({ block: "center" });
+  }
+  setInterval(() => { if (run?.since) S.tick(box, run, Date.now() + skew); }, 100);
+  const feed = new EventSource("timer/state");   // Connects again by itself.
+  feed.addEventListener("hello", e => { if (version && version !== e.data) location.reload(); version = e.data; });
+  feed.addEventListener("run", e => { run = JSON.parse(e.data); if (run) skew = run.now - Date.now(); draw(); });
+</script>
+</body>
+</html>

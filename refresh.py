@@ -80,7 +80,7 @@ PERFECT_PER_REFRESH = 25  # Finished games asked for new achievements per refres
 FETCH_STALL = 90  # Seconds without any result before a refresh gives up on the rest.
 
 
-STORE_V = 4  # Bump to re-fetch store details.
+STORE_V = 5  # Bump to re-fetch store details.
 
 
 GENRE_TAGS = 8  # Top Steam tags per game, used as its genres.
@@ -267,6 +267,7 @@ def fetch_store_batch(appids: list[int], cc: str) -> dict[int, dict]:
                 "short": info.get("short_description") or "",
                 "release": time.strftime("%d %b, %Y", time.localtime(rel)) if rel else "",
                 "has_ach": 22 in (cats.get("feature_categoryids") or []),
+                "cards": 29 in (cats.get("feature_categoryids") or []),
                 "is_free": free,
                 "price": bp.get("formatted_final_price") or ("Free" if free else ""),
                 "price_initial": bp.get("formatted_original_price") or "",
@@ -592,8 +593,10 @@ class RefreshPart(backend.BackendPart):
             self._index()
             try:
                 import forecast
+                import goals
 
                 forecast.record(self)  # Daily playtime snapshot for the forecast.
+                goals.tick(self)  # Playtime at the start of a new week, month or year.
             except Exception:  # noqa: BLE001
                 pass
             self.repair_sessions()

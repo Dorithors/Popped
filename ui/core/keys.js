@@ -22,7 +22,7 @@ P.KEYS = [
   page("wishlist", "Wishlist", "4"), page("stats", "Stats", "5"), page("friends", "Friends", "6"),
   page("me", "Your profile", ""), page("next", "What should I hunt next?", ""), page("calendar", "Calendar", ""),
   page("downloads", "Downloads", ""), page("challenges", "Friend challenges", ""), page("settings", "Settings", ""),
-  onGame("play", "Play or install"), onGame("track", "Track or stop tracking"), onGame("store", "Store page"),
+  onGame("play", "Play or install"), onGame("track", "Playing or no status"), onGame("store", "Store page"),
   { id: "bigger", group: "Window", label: "Bigger text", def: "Ctrl+Plus", also: ["Ctrl+="], repeat: true, run: () => P.stepTextSize(1) },
   { id: "smaller", group: "Window", label: "Smaller text", def: "Ctrl+-", also: ["Ctrl+_"], repeat: true, run: () => P.stepTextSize(-1) },
   { id: "normal", group: "Window", label: "Normal text size", def: "Ctrl+0", run: () => P.stepTextSize(0) },

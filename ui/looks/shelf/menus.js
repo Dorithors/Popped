@@ -1,5 +1,7 @@
 /* Shelf: right-click menus for games and friends, and a game's Properties. */
 import { menu } from "./shared.js";
+import { statusItems } from "./backlog.js";
+import { openTagPicker, tagMenuItems, tagChips } from "./tags.js";
 import { sideChanged } from "./frame.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
@@ -23,14 +25,14 @@ export const fileItems = g => g.installed ? [
   { label: `Uninstall…${g.size ? ` (${P.bytes(g.size)})` : ""}`, hint: "Steam asks first", on: () => P.actions.uninstall(g.appid) },
 ] : [];
 
-function gameItems(g) {
+function gameItems(g, at) {
   const page = !(P.route.name === "game" && +P.route.arg === g.appid);
   return [
     playItem(g),
     { sep: true },
     ...(page ? [{ label: g.no_ach ? "Game page" : "Achievements", on: () => P.go(`game/${g.appid}`) }] : []),
     { label: "Store page", on: () => P.go(`app/${g.appid}`) },
-    ...(g.no_ach ? [] : [{ label: g.tracked ? "Stop tracking" : "Track", on: () => P.actions.track(g.appid, !g.tracked, g.name) }]),
+    { sep: true }, ...statusItems(g), { sep: true }, ...tagMenuItems(g, at),
     ...(g.installed ? [{ sep: true }, ...fileItems(g)] : []),
     { sep: true },
     ...(g.no_ach ? [] : [{ label: "Hide from library", on: () => P.actions.hide(g.appid, true) }]),
@@ -54,7 +56,7 @@ export function wireMenus() {
     e.preventDefault();
     const g = await ownedGame(id);
     const [dot, pos] = at(e);
-    menu(dot, g ? gameItems(g) : [{ label: "Store page", on: () => P.go(`app/${id}`) },
+    menu(dot, g ? gameItems(g, pos) : [{ label: "Store page", on: () => P.go(`app/${id}`) },
       { label: "Add to wishlist in Steam", on: () => P.actions.openUrl(`steam://store/${id}`) }], { at: pos });
   });
   document.addEventListener("dblclick", async e => {
@@ -100,7 +102,13 @@ export async function openProps(appid) {
     artView++;
     $$("[data-pt]", ov).forEach(b => b.classList.toggle("on", b.dataset.pt === tab));
     if (tab === "general") {
-      body.innerHTML = (g ? check("ppTrack", g.tracked, "Track this game", "Tracked games come first on Home and in the left list.") : "")
+      body.innerHTML = `<label class="sh-props-f"><b>Status</b><select class="sh-select" id="ppStatus"><option value="">No status</option>
+            ${Object.entries(P.STATUS).map(([k, l]) => `<option value="${k}" ${(g || x).status === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+            <em>Playing games come first on Home and in the left list. Put them in order on the Backlog page.</em></label>`
+        + `<div class="sh-props-f"><b>Your tags</b><span class="sh-props-tags" id="ppTags">${tagChips(g || x) || `<span class="sh-dim small">No tags</span>`}<button class="sh-link" id="ppTagBtn">${(g || x).tags?.length ? "Change" : "Add tags"}</button></span></div>`
+        + `<label class="sh-props-f"><b>Your score</b><select class="sh-select" id="ppScore"><option value="">No score</option>
+            ${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(n => `<option value="${n}" ${(g || x).score === n ? "selected" : ""}>${n} out of 10</option>`).join("")}</select>
+            <em>Only you see it. Sort and filter by it in Library.</em></label>`
         + `<label class="sh-props-f"><b>Name</b><input class="sh-input" type="text" id="ppNm" maxlength="120" spellcheck="false" value="${esc(x.steam_name ? x.name : "")}" placeholder="${esc(P.realName(x))}">
             <em>${x.steam_name ? `Steam calls it ${esc(x.steam_name)}. ` : ""}Your own name shows everywhere in Popped. Leave it empty for Steam's name.</em></label>`
         + (g ? `<label class="sh-props-f"><b>Your time to 100%</b><span><input class="sh-input" type="number" id="ppTime" min="0" max="10000" step="0.5" value="${g.time_src === "own" && g.c100_h ? g.c100_h : ""}" placeholder="hours"> hours</span>
@@ -109,7 +117,13 @@ export async function openProps(appid) {
             ${["easy", "moderate", "hard", "brutal"].map(d => `<option value="${d}" ${g.own_diff === d ? "selected" : ""}>${P.DIFF[d]}</option>`).join("")}</select>
             <em>${g.done ? "This game is already perfect, so you only see it if it gets new achievements." : "Popped uses it for filters, sorting and suggestions."}</em></label>` : "")
         + (g ? check("ppHide", false, "Hide from library", "You can unhide it in Settings › Library.") : "");
-      $("#ppTrack", ov)?.addEventListener("change", e => { changed = true; P.actions.track(appid, e.target.checked, x.name); });
+      $("#ppStatus", ov)?.addEventListener("change", e => { changed = true; P.actions.setStatus(appid, e.target.value, x.name); });
+      $("#ppScore", ov).addEventListener("change", e => { changed = true; (g || x).score = +e.target.value || null; P.actions.setScore(appid, +e.target.value || null); });
+      const tagBtn = () => $("#ppTagBtn", ov).onclick = e => { changed = true; openTagPicker(e.currentTarget, g || x, null, () => {
+        const box = $("#ppTags", ov); if (!box) return;
+        box.innerHTML = `${tagChips(g || x) || `<span class="sh-dim small">No tags</span>`}<button class="sh-link" id="ppTagBtn">${(g || x).tags?.length ? "Change" : "Add tags"}</button>`; tagBtn();
+      }); };
+      tagBtn();
       $("#ppNm", ov).addEventListener("change", async e => {
         const real = P.realName(x), r = await P.actions.setName(appid, e.target.value).catch(() => null);
         if (!r?.name) return;

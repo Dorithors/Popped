@@ -343,6 +343,7 @@ P.data = {
     S.lib = await api.library();
     // Steam collections for filters and shelves.
     P.collSets = Object.fromEntries((S.lib.collections || []).filter(c => !c.dynamic).map(c => [c.id, new Set(c.appids)]));
+    P.tagDefs = S.lib.tags || [];
     return S.lib;
   },
   screenshots: appid => remember(`shots:${appid || ""}`, MIN, () => api.screenshots(appid || null)),
@@ -423,8 +424,10 @@ P.finished = g => !!(g.done || g.maxed);
 /* Just a few achievements to go, fewest left first. */
 P.almostThere = games => games.filter(g => !P.finished(g) && !g.unobtainable_left && g.left <= 5 && g.pct >= 80)
   .sort((a, b) => a.left - b.left || (b.rarest_pct ?? 0) - (a.rarest_pct ?? 0));
-P.status = g => g.done ? "perfect" : g.tracked ? "tracking" : g.unlocked ? "progress" : "new";
-P.GROUPS = [["tracking", "Tracking"], ["progress", "In progress"], ["new", "Not started"], ["perfect", "Perfect"]];
+/* Your backlog: "tracking" is Playing (the old name stays, so saved choices keep working). */
+P.STATUS = { tracking: "Playing", next: "Next", hold: "On hold", dropped: "Dropped" };
+P.status = g => g.done ? "perfect" : g.status || (g.tracked ? "tracking" : g.unlocked ? "progress" : "new");
+P.GROUPS = [["tracking", "Playing"], ["next", "Next"], ["hold", "On hold"], ["progress", "In progress"], ["new", "Not started"], ["dropped", "Dropped"], ["perfect", "Perfect"]];
 
 /* =================================================================== *
  *  Library filtering and sorting
@@ -440,7 +443,13 @@ P.SORTS = {
   recent: ["Last played", (a, b) => (b.last_played || 0) - (a.last_played || 0)],
   name: ["Alphabetical", (a, b) => a.name.localeCompare(b.name)],
   size: ["Size on disk", (a, b) => (b.size || 0) - (a.size || 0)],
+  score: ["Your score", (a, b) => (b.score || 0) - (a.score || 0) || a.name.localeCompare(b.name)],
 };
+/* Your own tags. A colour is a name; looks give each one a shade. */
+P.TAG_COLORS = ["grey", "red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
+P.tagDefs = [];
+P.tagById = id => P.tagDefs.find(t => t.id === id);
+P.gameTags = g => (g.tags || []).map(P.tagById).filter(Boolean);
 P.TIME_BUCKETS = [["t2", "Under 2 hours", h => h != null && h < 2], ["t5", "2–5 hours", h => h != null && h >= 2 && h < 5],
   ["t10", "5–10 hours", h => h != null && h >= 5 && h < 10], ["t25", "10–25 hours", h => h != null && h >= 10 && h < 25],
   ["t25p", "25+ hours", h => h != null && h >= 25], ["tnone", "No estimate", h => h == null]];
@@ -448,7 +457,8 @@ P.PLAY_BUCKETS = [["unplayed", "Never played", g => g.playtime_h === 0], ["lt2",
   ["2to10", "2–10 hours", g => g.playtime_h >= 2 && g.playtime_h < 10], ["10to50", "10–50 hours", g => g.playtime_h >= 10 && g.playtime_h < 50],
   ["50p", "50+ hours", g => g.playtime_h >= 50]];
 P.freshFilters = () => ({ q: "", status: new Set(), diff: new Set(), time: new Set(), genres: new Set(), play: new Set(), ctrl: new Set(),
-  deck: new Set(), inst: new Set(), coll: new Set(), can: new Set(), noOnline: false, sort: S.settings.default_sort || "left" });
+  deck: new Set(), inst: new Set(), coll: new Set(), can: new Set(), cards: new Set(), tags: new Set(), score: new Set(), noOnline: false, sort: S.settings.default_sort || "left" });
+P.SCORE_BUCKETS = [["9", "9–10", s => s >= 9], ["7", "7–8", s => s >= 7 && s < 9], ["5", "5–6", s => s >= 5 && s < 7], ["1", "1–4", s => s >= 1 && s < 5], ["none", "No score", s => !s]];
 P.filterGames = (games, F) => {
   const q = (F.q || "").trim().toLowerCase();
   const tb = Object.fromEntries(P.TIME_BUCKETS.map(([k, , fn]) => [k, fn]));
@@ -464,11 +474,14 @@ P.filterGames = (games, F) => {
     (!F.inst?.size || F.inst.has(g.installed ? "yes" : "no")) &&
     (!F.coll?.size || [...F.coll].some(id => P.collSets?.[id]?.has(g.appid))) &&
     (!F.can?.size || F.can.has(g.unobtainable_left ? "no" : "yes")) &&
+    (!F.cards?.size || F.cards.has(g.cards ? "yes" : "no")) &&
+    (!F.tags?.size || [...F.tags].some(t => t === "_none" ? !(g.tags || []).length : (g.tags || []).includes(t))) &&
+    (!F.score?.size || P.SCORE_BUCKETS.some(([k, , fn]) => F.score.has(k) && fn(g.score))) &&
     (!F.noOnline || !(g.flags_left || {}).online) &&
     (!q || P.nameHas(g, q))
   ).sort((P.SORTS[F.sort] || P.SORTS.left)[1]);
 };
-P.filterCount = F => F.status.size + F.diff.size + F.time.size + F.genres.size + F.play.size + F.ctrl.size + F.deck.size + (F.inst?.size || 0) + (F.coll?.size || 0) + (F.can?.size || 0) + (F.noOnline ? 1 : 0);
+P.filterCount = F => F.status.size + F.diff.size + F.time.size + F.genres.size + F.play.size + F.ctrl.size + F.deck.size + (F.inst?.size || 0) + (F.coll?.size || 0) + (F.can?.size || 0) + (F.cards?.size || 0) + (F.tags?.size || 0) + (F.score?.size || 0) + (F.noOnline ? 1 : 0);
 P.mins = m => m == null ? "–" : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}`;
 /* "12.4 GB" */
 P.bytes = n => !n ? "" : n >= 1e12 ? (n / 1e12).toFixed(2) + " TB" : n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : n >= 1e6 ? Math.round(n / 1e6) + " MB" : Math.round(n / 1e3) + " KB";
@@ -482,13 +495,15 @@ P.SHELVES = {
   closest: { title: "Closest to 100%", games: L => L.games.filter(g => !P.finished(g) && g.unlocked).sort((a, b) => (b.tracked - a.tracked) || b.pct - a.pct || a.left - b.left) },
   quick: { title: "Quick wins", games: L => L.games.filter(g => !P.finished(g) && g.est_left_h != null && g.est_left_h <= quickH() && ["easy", "moderate"].includes(g.diff)).sort(P.SORTS.left[1]) },
   suggested: { title: "Suggested for you", games: (L, H) => H.suggestions || [] },
-  tracking: { title: "Tracking", games: L => L.games.filter(g => g.tracked) },
+  tracking: { title: "Playing", games: L => L.games.filter(g => g.tracked).sort((a, b) => a.rank - b.rank) },
   easiest: { title: "Easiest remaining", games: L => L.games.filter(g => !P.finished(g) && g.diff_pct != null).sort(P.SORTS.easiest[1]) },
   unplayed: { title: "Never played", games: L => L.games.filter(g => g.playtime_h === 0).sort(P.SORTS.c100[1]) },
   perfect: { title: "Perfect games", games: L => L.games.filter(g => g.done).sort((a, b) => b.completed_at - a.completed_at) },
   deck: { title: "Deck Verified", games: L => L.games.filter(g => g.deck === "verified" && !P.finished(g)).sort(P.SORTS.left[1]) },
   collection: { title: s => s.name, games: (L, H, s) => [...L.games, ...(L.noach || [])].filter(g => P.collSets?.[s.id]?.has(g.appid))
     .sort((a, b) => (b.last_played || 0) - (a.last_played || 0)) },
+  tag: { title: s => P.tagById(s.id)?.name || "Tag", games: (L, H, s) => [...L.games, ...(L.noach || [])].filter(g => (g.tags || []).includes(s.id))
+    .sort((a, b) => (b.score || 0) - (a.score || 0) || (b.last_played || 0) - (a.last_played || 0)) },
   genre: { title: s => s.genre, games: (L, H, s) => L.games.filter(g => g.genres.includes(s.genre) && !P.finished(g)).sort(P.SORTS.left[1]) },
 };
 P.shelfTitle = s => { const d = P.SHELVES[s.type]; return !d ? s.type : typeof d.title === "function" ? d.title(s) : d.title; };
@@ -527,7 +542,20 @@ P.actions = {
     P.ownArt = r.own_art; P.invalidate();
     return true;
   },
-  async track(appid, on, name) { await api.set_tracked(appid, on); P.invalidate(); P.toast(`${on ? "Now tracking" : "Stopped tracking"} ${name || "this game"}`); P.emit("changed"); },
+  async track(appid, on, name) { await P.actions.setStatus(appid, on ? "tracking" : "", name); },
+  async setStatus(appid, kind, name, index = null, quiet = false) {
+    await api.set_status(appid, kind, index); P.invalidate();
+    if (!quiet) P.toast(kind ? `${name || "This game"} is in ${P.STATUS[kind]} now` : `${name || "This game"} has no status now`);
+    P.emit("changed");
+  },
+  async setGameTags(appid, ids, quiet = false) { await api.set_game_tags(appid, ids); P.invalidate(); if (!quiet) P.emit("changed"); },
+  async setScore(appid, score) { await api.set_score(appid, score); P.invalidate(); P.emit("changed"); },
+  /* Tag lists: each returns the new list of tags, or null after a message. */
+  async newTag(name, color) { const r = await api.new_tag(name, color); if (!r?.ok) { P.toast(r?.message || "Something went wrong when adding the tag."); return null; } P.invalidate(); await P.data.lib(true); return r.id; },
+  async editTag(id, patch) { const r = await api.edit_tag(id, patch.name ?? null, patch.color ?? null); if (!r?.ok) { P.toast(r?.message || "Something went wrong when saving the tag."); return false; } P.invalidate(); P.emit("changed"); return true; },
+  async removeTag(id) { await api.remove_tag(id); P.invalidate(); P.emit("changed"); },
+  async tagOrder(ids) { await api.tag_order(ids); P.invalidate(); P.emit("changed"); },
+  async statusOrder(kind, ids) { await api.set_status_order(kind, ids); P.invalidate(); P.emit("changed"); },
   async hide(appid, on) { await api.set_hidden(appid, on); P.invalidate(); if (on) P.toast("Game hidden. You can unhide it in Settings › Library."); P.emit("changed"); },
   saveNote: P.debounce((appid, text, working) => api.save_note(appid, text, working), 400),
   saveAchNote: P.debounce((appid, ach, text) => api.save_ach_note(appid, ach, text), 400),
@@ -621,14 +649,49 @@ P.popupAdded = r => {
   P.toast(`${r.name} is in your popup styles now!`);
   if (P.route?.name === "settings") P.go("settings/popups");
 };
+/* Someone's guide (a .poppedguide file). It takes the place of yours for that game, so it asks first. */
+P.addGuideFile = async (text, size = 0) => {
+  if (size > 120 * 1024 * 1024) return P.toast("This file is too big.");
+  let r = await api.guide_import(text, false).catch(() => null);
+  if (r?.exists) {
+    if (!await P.confirmAsk(`Replace your guide for ${esc(r.game)}?`, `<p>You already have a guide for this game. The one in the file takes its place. Your restore points and backups still have yours.</p>`, "Replace it")) return;
+    r = await api.guide_import(text, true).catch(() => null);
+  }
+  P.guideAdded(r);
+};
+P.guideAdded = r => {
+  if (!r?.ok) return P.toast(r?.message || "Something went wrong when adding the guide.");
+  P.toast(`Your guide for ${r.game} is here!`);
+  P.emit("guides"); P.go(`guide/${r.appid}`);
+};
+/* Someone's hunt plan (.poppedplan): opens the game's Hunt plan with a preview. */
+P.openPlanFile = async (text, size = 0) => {
+  if (size > 8 * 1024 * 1024) return P.toast("This file is too big.");
+  const r = await api.plan_read(text).catch(() => null);
+  P.showPlan(r, text);
+};
+P.showPlan = (r, text) => {
+  if (!r?.ok) return P.toast(r?.message || "Something went wrong when opening the plan.");
+  P.keep("shelf.achView", "plan");
+  P.pendingPlan = { text, plan: r };
+  if (P.route?.name === "game" && +P.route.arg === r.appid) P.rerender(); else P.go(`game/${r.appid}`);
+};
+// A page kept for Back / Forward isn't drawn again, so it wouldn't show the preview.
+P.on("routed", () => { if (P.pendingPlan && P.route?.name === "game" && +P.route.arg === P.pendingPlan.plan.appid && !P.pendingPlan.again) { P.pendingPlan.again = true; P.rerender(); } });
 /* Drop a .poppedpopup file anywhere on the window. */
 document.addEventListener("dragover", e => { if ([...(e.dataTransfer?.items || [])].some(i => i.kind === "file")) e.preventDefault(); });
 document.addEventListener("drop", async e => {
   const files = [...(e.dataTransfer?.files || [])];
   if (!files.length) return;
   e.preventDefault();   // Never open a dropped file as a page.
+  const lss = files.find(f => /\.lss$/i.test(f.name));
+  if (lss) return P.onSplitsFile ? P.onSplitsFile(lss) : P.importSplits(lss);
+  const pl = files.find(f => /\.poppedplan$/i.test(f.name));
+  if (pl) return P.openPlanFile(await pl.text(), pl.size);
+  const gd = files.find(f => /\.poppedguide$/i.test(f.name));
+  if (gd) return P.addGuideFile(await gd.text(), gd.size);
   const f = files.find(f => /\.poppedpopup$/i.test(f.name));
-  if (!f) return P.toast("Drop a .poppedpopup file here to add a popup design.");
+  if (!f) return P.toast("Drop a .poppedpopup popup design, a .poppedguide guide, a .poppedplan hunt plan or a .lss file with splits here.");
   if (f.size > 48 * 1024 * 1024) return P.toast("This file is too big.");
   P.addPopupFile(await f.text());
 });
@@ -797,6 +860,7 @@ P.askClose = () => {
   ov.querySelector(".pc-ask-q").onclick = () => { closeOverlay(); S.settings.close_action = "quit"; api.close_choice("quit", true); };
 };
 P.overlay = overlay;
+window.addEventListener("hashchange", () => closeOverlay());   // A dialog belongs to the page it was opened on.
 
 /* ---------------- updates ----------------
    "ask": an "Update available" button opens the changelog with Update now / Later / Skip this version.
@@ -945,6 +1009,33 @@ P.confirmAsk = (title, html, yes, no = "Cancel") => new Promise(res => {
   ov.querySelector(".pc-ask-t").onclick = () => { closeOverlay(); res(true); };
   ov.querySelector(".pc-ask-q").onclick = () => { closeOverlay(); res(false); };
 });
+/* Pick one of your games. Resolves to its appid, or 0. */
+P.pickGame = async (title, html = "") => {
+  const L = await P.data.lib().catch(() => null);
+  const games = [...(L?.games || []), ...(L?.noach || [])].sort((a, b) => a.name.localeCompare(b.name));
+  return new Promise(res => {
+    const ov = overlay(`<div class="pc-ask"><h3>${esc(title)}</h3>${html}
+      <select class="pc-pickg">${games.map(g => `<option value="${g.appid}">${esc(g.name)}</option>`).join("")}</select>
+      <div class="pc-ask-b"><button class="pc-ask-q">Cancel</button><button class="pc-ask-t">Import</button></div></div>`, "pc-ask-ov");
+    ov.querySelector(".pc-ask-t").onclick = () => { const v = +ov.querySelector("select").value; closeOverlay(); res(v || 0); };
+    ov.querySelector(".pc-ask-q").onclick = () => { closeOverlay(); res(0); };
+  });
+};
+/* A LiveSplit splits file (.lss) dropped on the window or chosen in Settings: becomes a run in the companion. */
+P.importSplits = async (f, appid = 0) => {
+  if (f.size > 12 * 1024 * 1024) return P.toast("This file is too big for a splits file.");
+  const text = await f.text();
+  let r = await api.counter_import(appid, text, f.name.replace(/\.lss$/i, "")).catch(() => null);
+  if (r?.need_game) {
+    const pick = await P.pickGame("Which game are these splits for?", r.game ? `<p>The file says <b>${esc(r.game)}</b>, and i couldn't find it in your library.</p>` : "");
+    if (!pick) return;
+    r = await api.counter_import(pick, text, f.name.replace(/\.lss$/i, "")).catch(() => null);
+  }
+  if (!r || r.error) return P.toast(r?.error || "Something went wrong when importing the splits.");
+  P.toast(`Imported ${r.segs} splits! They're in the in-game companion's Counters tab.`);
+  P.emit("runs");
+  return r;
+};
 /* Backups (Settings › Backup, the Connect page, or a .popped file you double-clicked). */
 P.saveBackup = async () => {
   const r = await api.backup_save();
@@ -1026,6 +1117,12 @@ P.checkBackups = async () => {
   } else if (r) P.toast(r.backup ? "Your backup is restored!" : "Your restore point is back!");
   if (w.opened) P.askBackup(w.opened);
   const pop = w.popup;   // A .poppedpopup file you double-clicked.
+  if (w.plan?.error) P.toast(w.plan.error);   // A .poppedplan file you double-clicked.
+  else if (w.plan) P.showPlan(w.plan, w.plan.text);
+  const gd = w.guide;   // A .poppedguide file you double-clicked.
+  if (gd?.error) P.toast(gd.error);
+  else if (gd && await P.confirmAsk(gd.exists ? `Replace your guide for ${esc(gd.game || "this game")}?` : `Add this guide for ${esc(gd.game || "a game")}?`,
+    `<p>${gd.exists ? "You already have a guide for this game. The one in the file takes its place. Your restore points and backups still have yours." : `It goes with the game${gd.pictures ? `, with ${P.plural(gd.pictures, "picture")}` : ""}.`}</p>`, gd.exists ? "Replace it" : "Add it")) P.guideAdded(await api.guide_add_opened());
   if (pop?.error) P.toast(pop.error);
   else if (pop && await P.confirmAsk(`Add ${pop.name}?`, `<p>This popup design goes in your popup styles${pop.sounds ? `, with ${P.plural(pop.sounds, "sound")}` : ""}. Nothing changes until you pick it.</p>`, "Add it")) P.popupAdded(await api.own_popup_add_opened());
 };
@@ -1127,27 +1224,54 @@ P.progPct = p => p && p.max ? Math.max(0, Math.min(100, p.cur / p.max * 100)) : 
 /* Video guides: YouTube's own embedded player on a layer above everything.
    Esc or the backdrop closes it. */
 const YT_OK = /^[A-Za-z0-9_-]{11}$/;
-P.ytEmbed = id => YT_OK.test(id || "") ? `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1" title="YouTube video player"
+P.ytEmbed = (id, start = 0) => YT_OK.test(id || "") ? `<iframe src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1&enablejsapi=1${start > 0 ? `&start=${Math.floor(start)}` : ""}" title="YouTube video player"
   allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>` : "";
 P.ytWatch = id => `https://www.youtube.com/watch?v=${encodeURIComponent(id)}`;
 P.closeVideo = () => document.querySelector(".pc-vid")?.remove();
+/* Where the open video is, from YouTube's own player messages (enablejsapi). */
+let ytTime = null;
+window.addEventListener("message", e => {
+  if (!/^https:\/\/www\.youtube(-nocookie)?\.com$/.test(e.origin)) return;
+  try { const d = typeof e.data === "string" ? JSON.parse(e.data) : e.data; const t = d?.info?.currentTime; if (typeof t === "number") ytTime = t; } catch { /* Not ours. */ }
+});
+P.timeText = s => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = s % 60; return (h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + `:${String(r).padStart(2, "0")}`; };
 window.addEventListener("hashchange", () => P.closeVideo());   // Back / Forward while a video plays.
-P.playVideo = (v, list = []) => {
+/* opts.start: the second to start at. opts.mark {appid, api, name, pick}: a "Mark this moment" button that saves where
+   the video is for that achievement (pick() asks which one when there's no api). */
+P.playVideo = (v, list = [], opts = {}) => {
   if (!v || !YT_OK.test(v.id || "")) return;
   P.closeVideo();
+  ytTime = null;
+  const mark = opts.mark && !P.IS_WEB ? opts.mark : null;
   const others = list.filter(x => x.id !== v.id).slice(0, 8);
   const el = document.createElement("div");
   el.className = "pc-vid";
   el.innerHTML = `<div class="pc-vid-box" role="dialog">
-    <div class="pc-vid-main"><div class="pc-vid-frame">${P.ytEmbed(v.id)}</div>
+    <div class="pc-vid-main"><div class="pc-vid-frame">${P.ytEmbed(v.id, opts.start)}</div>
       <div class="pc-vid-bar"><div><b>${P.esc(v.title || "")}</b><span>${P.esc([v.channel, v.views && v.views + (/view/i.test(v.views) ? "" : " views"), v.age].filter(Boolean).join(" · "))}</span></div>
-        <a class="pc-vid-yt" href="${P.esc(P.ytWatch(v.id))}">Open on YouTube</a><button class="pc-vid-x" title="Close (Esc)">✕</button></div></div>
+        ${mark ? `<button class="pc-vid-mark" title="Save where the video is now${mark.name ? `, for ${P.esc(mark.name)}` : ""}">Mark this moment</button>` : ""}
+        <a class="pc-vid-yt" href="${P.esc(P.ytWatch(v.id) + (opts.start > 0 ? `&t=${Math.floor(opts.start)}s` : ""))}">Open on YouTube</a><button class="pc-vid-x" title="Close (Esc)">✕</button></div></div>
     ${others.length ? `<div class="pc-vid-list">${others.map(x => `<button data-v="${P.esc(x.id)}"><img src="${P.esc(x.thumb)}" alt="" loading="lazy"><em>${P.esc(x.length || "")}</em>
       <div><b>${P.esc(x.title)}</b><span>${P.esc(x.channel || "")}</span></div></button>`).join("")}</div>` : ""}</div>`;
   el.addEventListener("mousedown", e => { if (e.target === el) P.closeVideo(); });
   el.querySelector(".pc-vid-x").onclick = P.closeVideo;
-  el.querySelectorAll("[data-v]").forEach(b => b.onclick = () => P.playVideo(list.find(x => x.id === b.dataset.v), list));
+  el.querySelectorAll("[data-v]").forEach(b => b.onclick = () => P.playVideo(list.find(x => x.id === b.dataset.v), list, { mark: opts.mark }));
   document.body.appendChild(el);
+  // Ask YouTube's player to tell where it is.
+  const frame = el.querySelector("iframe");
+  const listen = () => { try { frame.contentWindow.postMessage(JSON.stringify({ event: "listening", id: 1, channel: "widget" }), "*"); } catch { /* Gone. */ } };
+  frame?.addEventListener("load", () => { listen(); setTimeout(listen, 1500); });
+  el.querySelector(".pc-vid-mark")?.addEventListener("click", async e => {
+    const btn = e.currentTarget;
+    if (ytTime == null) { listen(); return P.toast("Play the video for a moment first."); }
+    const t = ytTime, api = mark.api || await mark.pick?.();
+    if (!api) return;
+    const r = await P.api.moment_add(mark.appid, api, { id: v.id, title: v.title, channel: v.channel }, Math.floor(t)).catch(() => null);
+    if (!r?.ok) return P.toast(r?.message || "Something went wrong when saving the moment.");
+    btn.textContent = `Saved ${P.timeText(t)}`;
+    setTimeout(() => { if (btn.isConnected) btn.textContent = "Mark this moment"; }, 2500);
+    P.emit("moments", { appid: mark.appid, api });
+  });
 };
 /* A list of video rows. Clicking one plays it. */
 P.videoRows = (items, cls = "pc-vrow") => items.map(x => `<button class="${cls}" data-play="${P.esc(x.id)}"><span class="pc-vthumb"><img src="${P.esc(x.thumb)}" alt="" loading="lazy"><em>${P.esc(x.length || "")}</em></span>
@@ -1160,10 +1284,10 @@ P.videoEmpty = (r, cls = "pc-vempty", settingsLink = true) => {
     : r.error ? P.esc(typeof r.error === "string" ? r.error : "Something went wrong when reaching YouTube.") : "YouTube didn't find any videos for this.";
   return `<div class="${cls}">${yt}<span>${msg}</span></div>`;
 };
-P.wireVideoRows = (root, items) => root.querySelectorAll("[data-play]").forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); P.playVideo(items.find(x => x.id === b.dataset.play), items); });
+P.wireVideoRows = (root, items, opts = {}) => root.querySelectorAll("[data-play]").forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); P.playVideo(items.find(x => x.id === b.dataset.play), items, opts); });
 
 /* Search everything (Ctrl+K): your games, friends, pages, settings and the store. */
-const PAGE_LINKS = [["challenges", "Friend challenges"], ["calendar", "Calendar and deadlines"], ["settings/companion", "In-game companion"], ["next", "What should I hunt next?"], ["me", "Your profile"], ["me/sessions", "Play sessions"], ["me/screenshots", "Screenshots"], ["me/history", "Achievement history"], ["me/year", "Year in review"], ["me/badges", "Badges"], ["downloads", "Downloads"], ["home", "Home"], ["store", "Store"], ["library", "Library"], ["wishlist", "Wishlist"], ["stats", "Stats"], ["friends", "Friends"], ["settings", "Settings"]];
+const PAGE_LINKS = [["backlog", "Your backlog"], ["backlog/spin", "Backlog roulette"], ["recommended", "Recommended for you"], ["guides", "Your guides"], ["recommended/buy", "Games to buy next"], ["challenges", "Friend challenges"], ["calendar", "Calendar and deadlines"], ["settings/companion", "In-game companion"], ["next", "What should I hunt next?"], ["me", "Your profile"], ["me/sessions", "Play sessions"], ["me/screenshots", "Screenshots"], ["me/history", "Achievement history"], ["me/year", "Year in review"], ["me/badges", "Badges"], ["downloads", "Downloads"], ["home", "Home"], ["store", "Store"], ["library", "Library"], ["wishlist", "Wishlist"], ["stats", "Stats"], ["friends", "Friends"], ["settings", "Settings"]];
 const SEARCH_GLYPH = {
   find: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>`,
   set: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 4h12M2 8h12M2 12h12"/><circle cx="5" cy="4" r="1.4" fill="currentColor"/><circle cx="11" cy="8" r="1.4" fill="currentColor"/><circle cx="7" cy="12" r="1.4" fill="currentColor"/></svg>`,
@@ -1479,7 +1603,7 @@ P.settingsModel = () => {
       head("Starting and closing"),
       { type: "select", path: "start_page", label: "When Popped opens", value: s.start_page || "home",
         options: [["home", "Show Home"], ["last", "Show the page I was last on"], ["library", "Show Library"], ...(P.startViews?.() || []).map(([k, l]) => [k, `Show Library: ${l}`]), ["store", "Show Store"],
-          ["wishlist", "Show Wishlist"], ["stats", "Show Stats"], ["friends", "Show Friends"], ["me", "Show my profile"], ["next", "Show What next"], ["calendar", "Show Calendar"], ["challenges", "Show Challenges"], ["downloads", "Show Downloads"]] },
+          ["wishlist", "Show Wishlist"], ["stats", "Show Stats"], ["friends", "Show Friends"], ["me", "Show my profile"], ["backlog", "Show Backlog"], ["recommended", "Show Recommended"], ["next", "Show What next"], ["calendar", "Show Calendar"], ["challenges", "Show Challenges"], ["downloads", "Show Downloads"]] },
       { type: "select", path: "close_action", label: "When you close the window", sub: "In the tray, popups, alerts and play tracking keep working",
         value: s.close_action || "ask", options: [["ask", "Ask me"], ["tray", "Keep running in the tray"], ["quit", "Quit Popped"]] },
       { type: "custom", id: "startup", label: "Start with Windows", sub: "Starts in the tray, so popups and alerts work right away" },
@@ -1574,6 +1698,8 @@ P.settingsModel = () => {
       { type: "range", path: "companion.opacity", label: "Opacity", sub: "Lower lets your game shine through the overlay", value: cp.opacity ?? 100, min: 40, max: 100, step: 5, fmt: v => v + "%" },
       { type: "toggle", path: "companion.solid", label: "Solid under your mouse", sub: "Fully visible while you use it", value: cp.solid !== false },
       { type: "buttons", label: "Try it", buttons: [["Open the companion", () => P.settingsApi.openCompanion()]] },
+      { type: "head", label: "Runs" },
+      { type: "custom", id: "cpRuns", label: "Your runs", sub: "Run timers with splits, per game. They show in the Counters tab." },
     ] },
     { id: "discord", group: "While you play", title: "Discord", lead: "Show the game you're hunting and your progress on your Discord profile. Popped only talks to the Discord app on this PC.", rows: [
       { type: "toggle", path: "discord.enabled", label: "Discord status", sub: "While you play and Popped and Discord are open", value: !!dc.enabled },

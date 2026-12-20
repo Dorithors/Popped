@@ -420,6 +420,49 @@ def fake_sh_user(sid):
 
 _real_sh = None
 
+# Trading cards: the sets are Steam's public pages, your cards and prices are made up.
+DEMO_CARDS = {367520: 0.75, 1145360: 1.0, 504230: 0.4, 1092790: 0.2, 553420: 0.6}
+
+
+def fake_inventory(b, force=False):
+    import feeds
+
+    saved, cards, total = feeds.load(), {}, 0
+    for appid, share in DEMO_CARDS.items():
+        names = [c["name"] for c in (saved.get(f"cardset:{appid}") or {}).get("cards") or []]
+        keep = names[: round(len(names) * share)]
+        if keep:
+            cards[str(appid)] = {"normal": {n: 1 + (i % 3 == 0) for i, n in enumerate(keep)}, "foil": {names[0]: 1} if appid == 1145360 else {}}
+            total += sum(cards[str(appid)]["normal"].values())
+    return {"private": False, "cards": cards, "total": total, "at": time.time() - 3 * 3600}
+
+
+_real_cards_page = None
+
+
+def fake_cards_page(owner, appid):
+    """The demo profile isn't real, so the set comes from a public profile; made-up names when Steam doesn't answer."""
+    try:
+        got = _real_cards_page("76561197960287930", appid)
+        if got.get("cards"):
+            return got
+    except Exception:  # noqa: BLE001
+        pass
+    if appid not in DEMO_CARDS:
+        return {"cards": [], "none": True}
+    return {"cards": [{"name": f"Card {i}", "image": ""} for i in range(1, 9)], "none": False}
+
+
+def fake_prices(appid, cur):
+    import feeds
+
+    names = [c["name"] for c in (feeds.load().get(f"cardset:{appid}") or {}).get("cards") or []]
+    out = {}
+    for i, n in enumerate(names):
+        cents = 3 + (appid // 7 + i * 5) % 19
+        out[n] = {"text": f"{cents / 100:.2f}€".replace(".", ","), "cents": cents}
+    return {"prices": out, "currency": cur}
+
 
 def install():
     global _real_sh
@@ -433,6 +476,13 @@ def install():
     store.steamhunters = fake_steamhunters
     store.sh_unobtainable = fake_unobtainable
     userprofile.steamhunters_user = fake_sh_user
+    import cards
+
+    global _real_cards_page
+    _real_cards_page = cards._cards_page
+    cards._cards_page = fake_cards_page
+    cards.inventory = fake_inventory
+    cards._prices = fake_prices
 
     steamlocal.ach_progress = fake_progress
     steamlocal.installed = fake_installed
@@ -457,6 +507,7 @@ def prepare(b: "backend.Backend"):
         b._refresh_friends()
         b._refresh_wishlist()
         b.user["tracked"] = [367520, 1092790]
+        b.user["status"] = {"next": [1145360, 553420, 504230], "hold": [264710], "dropped": [550]}
         b.user["goals"] = [
             {"id": "g1", "type": "perfect", "target": 2, "period": "month"},
             {"id": "g2", "type": "achievements", "target": 60, "period": "month"},

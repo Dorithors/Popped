@@ -458,8 +458,13 @@ class BackupApi:
         if opened.exists():
             path = backend.load_json(opened, {}).get("path")
             opened.unlink(missing_ok=True)
-            if path and path.lower().endswith(".poppedpopup"):
+            kind = (path or "").lower().removesuffix("test")  # Test builds add "test".
+            if kind.endswith(".poppedpopup"):
                 out["popup"] = self.own_popup_peek(Path(path))
+            elif kind.endswith(".poppedplan"):
+                out["plan"] = self.plan_peek(Path(path))
+            elif kind.endswith(".poppedguide"):
+                out["guide"] = self.guide_peek(Path(path))
             elif path:
                 out["opened"] = self._look_at(Path(path))
         return out

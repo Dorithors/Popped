@@ -23,8 +23,9 @@ export function inOrder(items, order) {
 }
 export const isOn = (x, L) => L.on[x.id] ?? !x.off;   // off: hidden until you turn it on.
 
-/* Drag items by their grip, or use the arrow keys on it. `list` can match more than one list. */
-export function sortable(root, { item, grip, list, done, scroller }) {
+/* Drag items by their grip, or use the arrow keys on it. `list` can match more than one list:
+   side by side, or one under the other with `stack`. done(el) gets the item that moved. */
+export function sortable(root, { item, grip, list, done, scroller, stack = false }) {
   const listsOf = () => $$(list, root);
   const place = (el, to, y) => {
     const next = [...to.children].find(k => k !== el && k.matches(item) && y < k.getBoundingClientRect().top + k.offsetHeight / 2) || null;
@@ -44,14 +45,18 @@ export function sortable(root, { item, grip, list, done, scroller }) {
         if (up > 0) box.scrollTop -= Math.min(22, up / 3); else if (down > 0) box.scrollTop += Math.min(22, down / 3);
       }
       const lists = listsOf();
-      place(el, lists.find(l => { const r = l.getBoundingClientRect(); return x >= r.left && x <= r.right; }) || el.parentNode, y);
+      place(el, lists.find(l => { const r = l.getBoundingClientRect(); return stack ? y >= r.top - 6 && y <= r.bottom + 6 : x >= r.left && x <= r.right; }) || el.parentNode, y);
     };
     const move = ev => { x = ev.clientX; y = ev.clientY; if (!moved && Math.abs(y - e.clientY) + Math.abs(x - e.clientX) > 4) { moved = true; el.classList.add("dragging"); document.body.classList.add("sh-dragging"); } };
     const end = () => {
       cancelAnimationFrame(raf);
       removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
       el.classList.remove("dragging"); document.body.classList.remove("sh-dragging");
-      if (moved) done();
+      if (moved) {   // The click that ends a drag doesn't open the item.
+        const eat = ev => { ev.preventDefault(); ev.stopPropagation(); };
+        addEventListener("click", eat, { capture: true, once: true });
+        setTimeout(() => { removeEventListener("click", eat, { capture: true }); done(el); }, 0);
+      }
     };
     addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("pointercancel", end);
     step();
@@ -69,7 +74,7 @@ export function sortable(root, { item, grip, list, done, scroller }) {
       to.append(el);
     } else return;
     g.focus(); el.scrollIntoView({ block: "nearest" });
-    done();
+    done(el);
   });
 }
 

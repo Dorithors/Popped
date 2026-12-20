@@ -32,6 +32,13 @@
 ### Library
 Every game you own with achievements, or all of them, as a grid of covers. Hover a cover for its progress, time left and difficulty. Like in Steam, the list on the left can show one status, installed games only or your recent activity. Group the grid by status, recent activity, difficulty or your Steam collections, and filter by status, difficulty, time left, playtime, genre, controller support, Steam Deck status, collection or whether the 100% is still possible. Right-click a game to play it, open its folder or see its properties. **What next?** asks a few questions and picks a game for you.
 
+### Your backlog
+- **Statuses:** mark games Playing, Next, On hold or Dropped, and put each list in your order. The **Backlog** page shows all four, and you drag games between them.
+- **Your own tags and scores:** tag games with your own words and colours, and give them a score out of 10. Filter, sort and group by them, or make a Home shelf of a tag.
+- **Backlog roulette:** can't choose? Spin for a game, with rolling covers or a wheel, from the lists and difficulty you pick.
+- **Recommended for you:** games you own to play next and games to buy next, based on what you played lately and what you liked, with an "easy 100% first" switch.
+- **Goals:** unlocks, perfect games, rare unlocks, hours played or clearing your backlog, per week, month or year. Home shows how you're doing, and Stats keeps how earlier periods went.
+
 ![The Library: a grid of game covers with a status-grouped game list on the left and one cover showing its progress, time left and difficulty](docs/images/library.jpg)
 
 ### Game pages
@@ -39,7 +46,10 @@ A Steam-style page for each game:
 - **Play bar:** your progress, time to 100% and difficulty.
 - **Achievements:** easiest first, with progress bars like 44/50 and warnings for missable, online and grindy ones. Achievements that can't be unlocked any more are marked and don't count for the difficulty. Hidden achievements stay blurred until you reveal them.
 - **Your last session:** how long you played, what you unlocked and how far it got you.
-- **Hunt plan:** put your achievements in your own order, or let Popped do it, then pick a few as your goal for this session.
+- **Hunt plan:** put your achievements in your own order, or let Popped do it, then pick a few as your goal for this session. Share a plan as a file, with your notes and goal if you like. Opening someone's plan shows it next to yours first, and you can always go back to your own.
+- **Your guide:** write your own guide for a game, with steps to tick off, your screenshots, pictures and achievement links. A section about an achievement also shows in that achievement's panel. Read it in the companion while you play, or share it as a file.
+- **Video moments:** while a guide video plays, mark the moment that shows your achievement. It plays from that second next time.
+- **Trading cards:** the game's card set, the cards you have and their market prices.
 - **On the side:** the time to 100% (Steam Hunters' median, or your own, with a HowLongToBeat link), a 100% forecast, notes, friends who own the game, your screenshots and play sessions.
 - **Guides:** Steam guides and threads in a built-in reader, plus video guides. Add your own free YouTube API key to watch them inside Popped. Video guides use YouTube API Services: by using them you agree to the [YouTube Terms of Service](https://www.youtube.com/t/terms), and the [Google Privacy Policy](https://policies.google.com/privacy) applies.
 - **Achievement sets:** Steam's DLC and mode groups. You can count or skip each one.
@@ -58,7 +68,7 @@ Buying and wishlisting open the Steam app.
 
 ### Stats, profile and friends
 - **Stats:** unlocks per month, an unlock calendar, completion by genre, goals and streaks, and a 100% forecast for your backlog.
-- **Profile:** a Steam-style profile with badges, showcases, recent activity, your full achievement history, a Year in review and your play sessions.
+- **Profile:** a Steam-style profile with badges (and how close you are to the next one), showcases, recent activity, your full achievement history, a Year in review and your play sessions.
 - **Friends:** head-to-head comparisons, friend profiles, weekly challenges (most unlocks, rarest unlock) and races to 100%.
 
 ![The Stats page: unlocks per month, an unlock calendar, completion by genre and a 100% forecast](docs/images/stats.jpg)
@@ -80,7 +90,7 @@ When you unlock an achievement, Popped shows a popup in the style you picked, wi
 ![A game page in the light theme](docs/images/light.jpg)
 
 ### And also
-- **In-game companion:** a window on your second monitor, or an overlay, with your map, checklist, guides and notes. Make your own pin map or save a link to your favourite map (Map Genie maps show inside the companion). It can open by itself when you start a game, if you turn that on, and it closes with the game. Put the window where you like, it opens there next time. Choose which tabs it has and in what order, and the side, size and opacity of the overlay. The hotkey is Ctrl+Shift+Tab, and you can change it. Its **Counters** tab has tap counters, stopwatches, countdowns and run timers, with keys that work in your game.
+- **In-game companion:** a window on your second monitor, or an overlay, with your map, checklist, guides and notes. Make your own pin map or save a link to your favourite map (Map Genie maps show inside the companion). It can open by itself when you start a game, if you turn that on, and it closes with the game. Put the window where you like, it opens there next time. Choose which tabs it has and in what order, and the side, size and opacity of the overlay. The hotkey is Ctrl+Shift+Tab, and you can change it. Its **Counters** tab has tap counters, stopwatches, countdowns and speedrun timers with splits, comparisons and your best segments, with keys that work in your game. Import your splits from LiveSplit (.lss), and add the timer to OBS like the popups.
 - **Text size:** make everything bigger or smaller, from 90% to 150%, in **Settings › Style** or with Ctrl + and Ctrl −.
 - **Downloads:** a bar at the bottom shows what Steam is downloading. Click it for the queue and recently updated games.
 - **Recent games:** start them from Popped's tray icon or by right-clicking it on the taskbar.
@@ -205,7 +215,7 @@ Only deadline reminders and updates to tracked games are on when you start with 
 
 ## What's next
 
-![Popped's roadmap: 0.1 to 0.5 are out, 0.6 to 0.9 add backlog tools, rewards, RetroAchievements and winget, 1.0 completes Shelf, then seven more looks](docs/images/roadmap.png)
+![Popped's roadmap: 0.1 to 0.6 are out, 0.7 to 0.9 add rewards, RetroAchievements and winget, 1.0 completes Shelf, then seven more looks](docs/images/roadmap.png)
 
 The full plan is in the [roadmap](ROADMAP.md).
 

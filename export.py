@@ -17,6 +17,7 @@ from datetime import datetime
 from pathlib import Path
 
 import backend
+import backlog
 import backup
 import sessions
 import userprofile
@@ -44,6 +45,9 @@ TABLES = {
             ("Steam Deck", "steam_deck"),
             ("Controller", "controller"),
             ("Tracked", "tracked"),
+            ("Status", "status"),
+            ("My tags", "my_tags"),
+            ("My score", "my_score"),
             ("Hidden", "hidden"),
             ("Installed", "installed"),
         ],
@@ -142,6 +146,7 @@ CHOICES = {
     "achievements": ["achievements"],
     "extras": ["notes", "plans", "deadlines", "wishlist", "sessions"],
 }
+STATUS = {"tracking": "Playing", "next": "Next", "hold": "On hold", "dropped": "Dropped"}
 DIFFICULTY = {"easy": "Easy", "moderate": "Moderate", "hard": "Hard", "brutal": "Brutal"}
 
 
@@ -202,6 +207,9 @@ class Rows:
                 self.known(s["deck"]),
                 self.known(s["controller"]),
                 s["tracked"],
+                STATUS.get(s.get("status"), ""),
+                self.tag_names(s.get("tags")),
+                s.get("score"),
                 s["hidden"],
                 bool(s.get("installed")),
             ]
@@ -230,12 +238,19 @@ class Rows:
                 self.known(store.get("deck")),
                 self.known(store.get("controller")),
                 appid in b.user["tracked"],
+                STATUS.get(backlog.status_of(b.user, appid)[0], ""),
+                self.tag_names(b.user["tags"].get(str(appid))),
+                b.user["scores"].get(str(appid)),
                 appid in b.user["hidden"],
                 bool(b.local_state(appid).get("installed")),
             ]
         if self.ids is not None:  # The Library page: only what you see, in that order.
             return [rows[appid] for appid in self.ids if appid in rows]
         return sorted(rows.values(), key=lambda row: str(row[1]).lower())
+
+    def tag_names(self, ids) -> list[str]:
+        by = {d["id"]: d["name"] for d in self.b.user["tag_defs"]}
+        return [by[t] for t in ids or [] if t in by]
 
     @staticmethod
     def known(value) -> str:

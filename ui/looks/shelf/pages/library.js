@@ -3,6 +3,7 @@ import { recentLabel, SHOW, shownGames, side, sideChange, STATUS_GROUPS, statusO
 import { pConnect } from "./connect.js";
 import { editView, pack, unpack, viewById, views } from "../views.js";
 import { cover, I, tilt } from "../shared.js";
+import { manageTags } from "../tags.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 export let libDraw = null;   // Redraws Library when the left list changes.
@@ -23,8 +24,12 @@ function savedFilters(L) {
 }
 const saveFilters = F => P.keep("shelf.libFilters", JSON.stringify({ def: S.settings.default_sort, sort: F.sort, noOnline: F.noOnline,
   ...Object.fromEntries(Object.entries(F).filter(([, v]) => v instanceof Set && v.size).map(([k, v]) => [k, [...v]])) }));
+const allGames = L => [...L.games, ...(L.noach || [])];
 const LIB_GROUPS = L => [
   ["status", "Status", P.GROUPS.map(([k, l]) => [k, l])],
+  // Your own tags and scores, once you have some.
+  ...((L.tags || []).length ? [["tags", "Your tags", [...L.tags.map(t => [t.id, t.name, allGames(L).filter(g => (g.tags || []).includes(t.id)).length]), ["_none", "No tags"]]]] : []),
+  ...(allGames(L).some(g => g.score) || (LF && LF.score?.size) ? [["score", "Your score", P.SCORE_BUCKETS.map(([k, l]) => [k, l])]] : []),
   ["diff", "Difficulty", ["easy", "moderate", "hard", "brutal", "maxed", "unknown"].map(d => [d, P.DIFF[d]])],
   // Steam Hunters: achievements that can't be unlocked any more.
   ...(L.games.some(g => g.unobtainable_left) || (LF && LF.can?.size) ? [["can", "Can it be 100%'d?", [["yes", "Yes"], ["no", "No, some can't be unlocked"]]]] : []),
@@ -33,6 +38,7 @@ const LIB_GROUPS = L => [
   ["play", "Play time", P.PLAY_BUCKETS.map(([k, l]) => [k, l])],
   ["ctrl", "Controller", [["full", "Full support"], ["partial", "Partial"], ["none", "None"], ["unknown", "Unknown"]]],
   ["deck", "Steam Deck", [["verified", "Verified"], ["playable", "Playable"], ["unsupported", "Unsupported"], ["unknown", "Unknown"]]],
+  ...(allGames(L).some(g => g.cards) || (LF && LF.cards?.size) ? [["cards", "Trading cards", [["yes", "Has trading cards"], ["no", "No trading cards"]]]] : []),
   ...(L.local ? [["inst", "Installed", [["yes", "Installed"], ["no", "Not installed"]]]] : []),
   ...((L.collections || []).some(c => !c.dynamic) ? [["coll", "Steam collections", L.collections.filter(c => !c.dynamic).map(c => [c.id, c.name, c.appids.length])]] : []),
   ["genres", "Genre", L.genres.slice(0, 40).map(([g, n]) => [g, g, n])],   // the 40 most common tags
@@ -40,7 +46,7 @@ const LIB_GROUPS = L => [
 const LIB_STEP = 20;
 let gridObs = null;
 /* Library's Group by. */
-const LIB_GROUPBY = [["none", "Nothing"], ["status", "Status"], ["recent", "Recent activity"], ["diff", "Difficulty"], ["coll", "Steam collections"]];
+const LIB_GROUPBY = [["none", "Nothing"], ["status", "Status"], ["tags", "Your tags"], ["score", "Your score"], ["recent", "Recent activity"], ["diff", "Difficulty"], ["coll", "Steam collections"]];
 let libGroup = localStorage.getItem("shelf.libGroup") || "none";
 const libShut = new Set(JSON.parse(localStorage.getItem("shelf.libShut") || "[]"));
 const COV_MIN = 110, COV_MAX = 240;
@@ -58,6 +64,12 @@ function libSections(list, L, by) {
     [...list].sort((a, b) => (b.last_played || 0) - (a.last_played || 0)).forEach(g => { const l = recentLabel(g.last_played); if (!seen.has(l)) { seen.add(l); order.push(l); } });
     return order.map(l => [l, l, list.filter(g => recentLabel(g.last_played) === l)]);
   }
+  if (by === "tags") {   // A game can have several tags.
+    return [...(L.tags || []).map(t => [t.id, t.name, list.filter(g => (g.tags || []).includes(t.id))]),
+      ["_none", "No tags", list.filter(g => !(g.tags || []).length)]].filter(x => x[2].length);
+  }
+  if (by === "score") return [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(n => [String(n), `${n} out of 10`, list.filter(g => g.score === n)])
+    .concat([["_none", "No score", list.filter(g => !g.score)]]).filter(x => x[2].length);
   if (by === "coll") {
     const colls = (L.collections || []).filter(c => !c.dynamic).sort((a, b) => a.name.localeCompare(b.name));
     const inAny = new Set(colls.flatMap(c => c.appids));
@@ -86,10 +98,11 @@ export async function pLibrary(main, arg) {
   const F = LF, groups = LIB_GROUPS(L);
   // Time sorts only when a game has a time to 100%.
   const timed = L.games.some(g => g.est_left_h != null || g.c100_h != null);
-  const sorts = Object.entries(P.SORTS).filter(([k]) => timed || !["left", "c100"].includes(k));
+  const scored = allGames(L).some(g => g.score);
+  const sorts = Object.entries(P.SORTS).filter(([k]) => (timed || !["left", "c100"].includes(k)) && (scored || k !== "score"));
   if (!sorts.some(([k]) => k === F.sort)) F.sort = "recent";
   const hasColl = (L.collections || []).some(c => !c.dynamic);
-  const groupBys = LIB_GROUPBY.filter(([k]) => k !== "coll" || hasColl);
+  const groupBys = LIB_GROUPBY.filter(([k]) => (k !== "coll" || hasColl) && (k !== "tags" || (L.tags || []).length) && (k !== "score" || scored));
   if (!groupBys.some(([k]) => k === libGroup)) libGroup = "none";
   main.innerHTML = `<div class="sh-page sh-libpage">
     <div class="sh-lib-head"><h2><span id="shLibT"></span> <span class="sh-count" id="shCnt"></span></h2>
@@ -103,7 +116,7 @@ export async function pLibrary(main, arg) {
       <button class="sh-ico" id="shExp" title="Export this list">${I.download}</button></div>
     <div class="sh-views" id="shViews" hidden></div>
     <div class="sh-fpanel" id="shFPanel" ${filtersOpen ? "" : "hidden"}>
-      ${groups.map(([k, l, opts]) => `<div class="sh-fgrp ${k === "genres" ? "wide" : ""}"><h4>${l}</h4><div class="sh-fopts">${opts.map(([v, lab, n]) =>
+      ${groups.map(([k, l, opts]) => `<div class="sh-fgrp ${k === "genres" ? "wide" : ""}"><h4>${l}${k === "tags" ? ` <button class="sh-link" id="shTagMgr">Edit</button>` : ""}</h4><div class="sh-fopts">${opts.map(([v, lab, n]) =>
         `<label><input type="checkbox" data-k="${k}" value="${esc(v)}" ${F[k].has(v) ? "checked" : ""}><span>${esc(lab)}</span>${n != null ? `<em>${n}</em>` : ""}</label>`).join("")}</div></div>`).join("")}
       <div class="sh-fgrp"><h4>Achievements</h4><div class="sh-fopts"><label><input type="checkbox" id="shNoOnline" ${F.noOnline ? "checked" : ""}><span>Hide games with online achievements left</span></label></div>
         <p class="sh-dim small">Games without achievements: pick <b>All games</b> in the list's dropdown at the top left.</p></div>
@@ -190,6 +203,7 @@ export async function pLibrary(main, arg) {
   $$("#shFPanel input[data-k]").forEach(i => i.onchange = () => { const s = F[i.dataset.k]; i.checked ? s.add(i.value) : s.delete(i.value); draw(); });
   $("#shExp").onclick = () => shown.length ? P.exportAsk({ what: "library", ids: shown.map(g => g.appid), label: `Export ${P.nf.format(shown.length)} game${shown.length === 1 ? "" : "s"}` }) : P.toast("There are no games to export.");
   $("#shNoOnline").onchange = e => { F.noOnline = e.target.checked; draw(); };
+  $("#shTagMgr")?.addEventListener("click", e => { e.preventDefault(); manageTags(); });
   $("#shSort").onchange = e => { F.sort = e.target.value; draw(); };
   $("#shGroup").onchange = e => { libGroup = e.target.value; P.keep("shelf.libGroup", libGroup); draw(); };
   $("#shCovW").oninput = e => { covW = +e.target.value; $("#shGrid").style.setProperty("--cov-w", covW + "px"); P.keep("shelf.coverW", covW); };

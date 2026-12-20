@@ -34,7 +34,7 @@ function shell() {
   };
 }
 /* Your tabs, in your order. True: the open tab changed. */
-const TABS = { map: "Map", check: "Checklist", guides: "Guides", notes: "Notes", counters: "Counters" };
+const TABS = { map: "Map", check: "Checklist", guides: "Guides", mine: "Your guide", notes: "Notes", counters: "Counters" };
 function tabs() {
   const s = st.settings || {}, list = (s.tabs || Object.keys(TABS)).filter(k => TABS[k] && !(s.tabs_off || []).includes(k));
   const nav = $(".cp-tabs"), now = list.join();
@@ -113,7 +113,7 @@ function draw() {
   $$("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === st.tab));
   const body = $("#cpBody");
   if (!st.appid) { body.innerHTML = `<div class="cp-empty">No game is running. Start one in Steam or pick a game above.</div>`; return; }
-  ({ map: drawMap, check: drawCheck, guides: drawGuides, notes: drawNotes, counters: drawCounters })[st.tab](body);
+  ({ map: drawMap, check: drawCheck, guides: drawGuides, mine: drawMine, notes: drawNotes, counters: drawCounters })[st.tab](body);
 }
 
 /* Map Genie maps are shown with their own embed. Every other map site opens in your browser. */
@@ -316,6 +316,26 @@ async function drawReader(body, rd) {
 }
 
 /* Notes: the game note and notes for your next achievements. */
+/* Your own guide, with its steps to tick off while you play. Written on the game's page in Popped. */
+async function drawMine(body) {
+  const appid = st.appid;
+  const mine = await P.api.guide(appid).catch(() => null);
+  if (!body.isConnected || st.tab !== "mine" || st.appid !== appid) return;
+  if (!mine?.text) { body.innerHTML = `<div class="cp-empty">You have no guide for this game yet. Write one in Popped, on the game's page under Your guide.</div>`; return; }
+  let text = mine.text;
+  const ctx = { appid, by: Object.fromEntries((st.g?.achievements || []).map(a => [a.api, a])) };
+  const s = P.guide.steps(text);
+  body.innerHTML = `${s.n ? `<div class="cp-dim cp-gd-n">${s.done} of ${P.plural(s.n, "step")} done</div>` : ""}<div class="pg cp-gd">${P.guide.html(text, ctx)}</div>`;
+  $$("input[data-line]", body).forEach(c => c.onchange = () => {
+    text = P.guide.toggle(text, +c.dataset.line);
+    c.closest(".pg-chk").classList.toggle("done", c.checked);
+    const n = P.guide.steps(text), el = $(".cp-gd-n", body);
+    if (el) el.textContent = `${n.done} of ${P.plural(n.n, "step")} done`;
+    P.api.guide_save(appid, text).catch(() => P.toast("Something went wrong when saving your guide."));
+  });
+  $$("[data-ach]", body).forEach(b => b.onclick = () => { const a = ctx.by[b.dataset.ach]; if (a) P.toast(`${a.name}: ${a.desc || ""}`); });
+}
+
 function drawNotes(body) {
   const g = st.g;
   if (!g) { body.innerHTML = `<div class="cp-empty">This game has no achievements.</div>`; return; }
@@ -333,12 +353,12 @@ function drawNotes(body) {
 /* Counters: tap counters, stopwatches, countdowns and runs with splits. Popped keeps them, so they
  * keep going while the companion is closed, and the in-game keys work on the top ones. */
 const KINDS = [["count", "Tap counter", "+1 and −1, with a goal if you like"], ["watch", "Stopwatch", "Start, pause and reset"],
-  ["down", "Countdown", "A sound when it reaches zero"], ["run", "Run timer", "Splits, and your best run kept"]];
+  ["down", "Countdown", "A sound when it reaches zero"], ["run", "Run timer", "Splits with your personal best, best segments and averages"]];
+const SPL = window.PoppedSplits;
 const cn = { items: [], skew: 0, rang: new Set() };
 const tnow = () => Date.now() + cn.skew;
 const span = ms => { ms = Math.max(0, ms); const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, r = s % 60;
   return (h ? `${h}:${String(m).padStart(2, "0")}` : `${m}`) + `:${String(r).padStart(2, "0")}`; };
-const tenth = ms => span(ms) + "." + Math.floor(Math.max(0, ms) % 1000 / 100);
 const elapsedOf = x => x.kind === "watch" ? x.ms + (x.since ? tnow() - x.since : 0) : x.since ? tnow() - x.since : (x.splits.at(-1) || 0);
 const leftOf = x => Math.max(0, x.left - (x.since ? tnow() - x.since : 0));
 function took(r) {
@@ -353,47 +373,80 @@ async function drawCounters(body) {
 }
 const achOf = x => x.api && st.g?.achievements.find(a => a.api === x.api);
 function paintCounters(body) {
-  const items = cn.items, topCount = items.find(x => x.kind === "count"), topTimer = items.find(x => x.kind !== "count");
+  const items = cn.items, runs = items.filter(x => x.kind === "run"), rest = items.filter(x => x.kind !== "run");
+  const topCount = items.find(x => x.kind === "count"), topTimer = items.find(x => x.kind !== "count");
   const keyMark = x => { const k = x === topCount ? cn.keys.count : x === topTimer ? cn.keys.timer : ""; return k ? `<span class="cp-key" title="Your key for this one">${esc(k)}</span>` : ""; };
+  const iconOf = a => a ? `<i class="cp-ico2" style="background-image:url('${esc(P.cached(a.achieved ? a.icon : a.icongray || a.icon))}')${a.achieved ? "" : P.greyIcon(a)}"></i>` : "";
   const row = x => {
     const a = achOf(x), done = a?.achieved;
     const name = esc(x.name || a?.name || KINDS.find(k => k[0] === x.kind)[1]);
-    const icon = a ? `<i class="cp-ico2" style="background-image:url('${esc(P.cached(done ? a.icon : a.icongray || a.icon))}')${done ? "" : P.greyIcon(a)}"></i>` : "";
-    let value = "", btns = "", sub = a && x.name ? esc(a.name) : "";
+    let value = "", btns = "", sub = a && x.name ? esc(a.name) : "", bar = "";
     if (x.kind === "count") {
       const full = x.goal && x.n >= x.goal;
       value = `<b class="cp-cv ${full ? "full" : ""}">${x.n}${x.goal ? `<small>/${x.goal}</small>` : ""}</b>`;
       btns = `<button class="cp-cb" data-do="minus" title="Take 1 off">−</button><button class="cp-cb big" data-do="plus" title="Add 1">+</button>`;
-      if (x.goal) sub = `<span class="cp-prog"><i><b style="width:${Math.min(100, x.n / x.goal * 100).toFixed(1)}%"></b></i></span>` + (sub ? ` ${sub}` : "");
+      if (x.goal) bar = `<i class="cp-cbar"><b style="width:${Math.min(100, x.n / x.goal * 100).toFixed(1)}%"></b></i>`;
     } else if (x.kind === "watch") {
-      value = `<b class="cp-cv" data-t="${x.id}">${span(elapsedOf(x))}</b>`;
-      btns = `<button class="cp-cb wide" data-do="toggle">${x.since ? "Pause" : x.ms ? "Go on" : "Start"}</button>`;
-    } else if (x.kind === "down") {
-      const left = leftOf(x);
-      value = `<b class="cp-cv ${left ? "" : "full"}" data-t="${x.id}">${left ? span(left) : "Done!"}</b>`;
-      btns = `<button class="cp-cb wide" data-do="toggle">${x.since && left ? "Pause" : left && left < x.len ? "Go on" : left ? "Start" : "Again"}</button>`;
-      sub = sub || `of ${span(x.len)}`;
+      value = `<b class="cp-cv ${x.since ? "on" : ""}" data-t="${x.id}">${span(elapsedOf(x))}</b>`;
+      btns = `<button class="cp-cb wide ${x.since ? "" : "big"}" data-do="toggle">${x.since ? "Pause" : x.ms ? "Go on" : "Start"}</button>`;
     } else {
-      value = `<b class="cp-cv" data-t="${x.id}">${tenth(elapsedOf(x))}</b>`;
-      btns = x.since ? `<button class="cp-cb wide" data-do="split">Split</button><button class="cp-cb wide" data-do="finish">Finish</button>` : `<button class="cp-cb wide" data-do="start">${x.splits.length ? "New run" : "Start"}</button>`;
-      const best = x.best.at(-1);
-      sub = [best ? `Best ${tenth(best)}` : "", sub].filter(Boolean).join(" · ");
-      if (x.splits.length) sub += `<span class="cp-splits">${x.splits.map((s, i) => { const b = x.best[i], d = b != null ? s - b : null;
-        return `<span>${i + 1}. ${tenth(s - (x.splits[i - 1] || 0))}${d != null ? `<em class="${d <= 0 ? "ahead" : "behind"}">${d <= 0 ? "−" : "+"}${tenth(Math.abs(d))}</em>` : ""}</span>`; }).join("")}</span>`;
+      const left = leftOf(x);
+      value = `<b class="cp-cv ${left ? (x.since ? "on" : "") : "full"}" data-t="${x.id}">${left ? span(left) : "Done!"}</b>`;
+      btns = `<button class="cp-cb wide ${x.since && left ? "" : "big"}" data-do="toggle">${x.since && left ? "Pause" : left && left < x.len ? "Go on" : left ? "Start" : "Again"}</button>`;
+      sub = sub || `of ${span(x.len)}`;
+      bar = `<i class="cp-cbar down"><b data-bar="${x.id}" style="width:${(left / x.len * 100).toFixed(1)}%"></b></i>`;
     }
-    return `<div class="cp-ctr ${done ? "done" : ""}" data-id="${x.id}">${icon}<div class="cp-cn"><b>${name}${done ? ` ${I.check}` : ""}${keyMark(x)}</b>${sub ? `<span>${sub}</span>` : ""}</div>
-      ${value}<div class="cp-cbs">${btns}<button class="cp-ico cp-cedit" data-edit title="Change">${I.dots}</button></div></div>`;
+    return `<div class="cp-ctr k-${x.kind} ${done ? "done" : ""}" data-id="${x.id}">${iconOf(a)}<div class="cp-cn"><b>${name}${done ? ` ${I.check}` : ""}${keyMark(x)}</b>${sub ? `<span>${sub}</span>` : ""}</div>
+      ${value}<div class="cp-cbs">${btns}<button class="cp-ico cp-cedit" data-edit title="Change">${I.dots}</button></div>${bar}</div>`;
   };
-  body.innerHTML = `<section class="cp-sec">${items.map(row).join("") || `<div class="cp-empty">Count collectibles and grinds, or time runs and respawns. Popped keeps them per game.</div>`}
-    ${items.length < 20 ? `<button class="cp-btn cp-cadd" id="cpCAdd">+ Add</button>` : `<div class="cp-dim">20 counters and timers is the most for one game.</div>`}
-    ${items.length && !(cn.keys.count || cn.keys.timer) ? `<div class="cp-dim">Tip: set keys for the top counter and timer in Popped's Settings › Keyboard shortcuts, then you can count without leaving the game.</div>` : ""}</section>`;
-  $$(".cp-ctr", body).forEach(r => {
+  const run = x => {
+    const v = SPL.view(x, tnow()), a = achOf(x), last = x.segs.length && x.splits.length === x.segs.length - 1;
+    const btns = v.running
+      ? `<button class="cp-cb wide big" data-do="split">${last ? "Finish" : "Split"}</button>${x.segs.length ? "" : `<button class="cp-cb wide" data-do="finish">Finish</button>`}`
+        + `<button class="cp-cb wide" data-do="undo" ${x.splits.length ? "" : "disabled"}>Undo</button><button class="cp-cb wide" data-do="reset">Reset</button>`
+      : `<button class="cp-cb wide big" data-do="start">${v.done ? "New attempt" : "Start"}</button>${v.done && x.was?.length ? `<button class="cp-cb wide" data-do="undo" title="Take back the last split">Undo</button>` : ""}`;
+    const info = [x.game && x.game !== st.g?.name ? esc(x.game) : "", a ? esc(a.name) : "", x.segs.length ? `${x.segs.length} splits` : "Splits as you go"].filter(Boolean).join(" · ");
+    return `<div class="cp-run ${v.running ? "on" : ""}" data-id="${x.id}">
+      <div class="cp-runh">${iconOf(a)}<div class="cp-cn"><b>${esc(x.name || "Run")}${keyMark(x)}</b><span>${info}</span></div>
+        <div class="cp-cmp" role="group" aria-label="Compare with">${SPL.CMPS.map(([k, l]) => `<button data-do="cmp-${k}" class="${x.cmp === k ? "on" : ""}" title="Compare with ${l.toLowerCase()}">${k === "pb" ? "PB" : k === "best" ? "Best" : "Avg"}</button>`).join("")}</div>
+        <button class="cp-ico cp-cedit" data-edit title="Change">${I.dots}</button></div>
+      ${v.rows.length ? "" : `<div class="cp-dim">Press Start, then Split at each point of your run. Your first finished run gives the splits their times.</div>`}
+      <div class="cp-splitt" data-run="${x.id}">${SPL.html(v)}</div>
+      <div class="cp-cbs cp-runb">${btns}</div></div>`;
+  };
+  const q = st.g ? encodeURIComponent(P.realName?.(st.g) || st.g.name) : "";
+  const leaderboard = q ? `<a class="cp-src" href="https://www.speedrun.com/search?q=${q}" title="Opens in your browser">Leaderboards on speedrun.com</a>` : "";
+  body.innerHTML = `${runs.length ? `<section class="cp-sec"><h3>Runs<span>${leaderboard}</span></h3>${runs.map(run).join("")}</section>` : ""}
+    <section class="cp-sec">${runs.length && rest.length ? "<h3>Counters and timers</h3>" : ""}
+    ${rest.map(row).join("") || (runs.length ? "" : `<div class="cp-empty">Count collectibles and grinds, or time runs and respawns. Popped keeps them per game.<br>Got LiveSplit splits? Import them, or drop the .lss file here.</div>`)}
+    <div class="cp-cadds">${items.length < 20 ? `<button class="cp-btn" id="cpCAdd">+ Add</button><button class="cp-btn sec" id="cpCImp" title="A LiveSplit splits file (.lss)">Import splits</button>${runs.length ? "" : leaderboard}` : `<div class="cp-dim">20 counters and timers is the most for one game. Delete one to add another.</div>`}</div>
+    ${items.length && !(cn.keys.count || cn.keys.timer) ? `<div class="cp-dim">Tip: set keys for the top counter and timer in Popped's Settings › Keyboard shortcuts, then you can count and split without leaving the game.</div>` : ""}</section>`;
+  $$(".cp-ctr, .cp-run", body).forEach(r => {
     const id = r.dataset.id;
     $$("[data-do]", r).forEach(b => b.onclick = async () => { if (took(await api.counter_act(st.appid, id, b.dataset.do))) paintCounters(body); });
     $("[data-edit]", r).onclick = () => editCounter(cn.items.find(x => x.id === id));
   });
+  $$(".cp-splitt .ps-r.cur", body).forEach(cur => cur.scrollIntoView({ block: "nearest" }));
   const add = $("#cpCAdd", body); if (add) add.onclick = () => addCounter();
+  const imp = $("#cpCImp", body); if (imp) imp.onclick = pickSplits;
 }
+/* A LiveSplit splits file, from the button or dropped on the companion. */
+function pickSplits() {
+  const input = document.createElement("input");
+  input.type = "file"; input.accept = ".lss";
+  input.onchange = () => input.files[0] && importSplits(input.files[0]);
+  input.click();
+}
+async function importSplits(f) {
+  if (!st.appid) return P.toast("Pick a game first.");
+  if (f.size > 12 * 1024 * 1024) return P.toast("This file is too big for a splits file.");
+  const r = await api.counter_import(st.appid, await f.text(), f.name.replace(/\.lss$/i, "")).catch(() => null);
+  if (!r) return P.toast("Something went wrong when importing the splits.");
+  if (!took(r)) return;
+  P.toast(`Imported ${r.segs} splits!`);
+  if (st.tab !== "counters") { st.tab = "counters"; P.keep("cp.tab", st.tab); draw(); } else paintCounters($("#cpBody"));
+}
+P.onSplitsFile = importSplits;
 function addCounter() {
   const ov = P.overlay(`<div class="cp-pinedit"><h3>Add</h3><div class="cp-kinds">${KINDS.map(([k, l, d]) => `<button class="cp-row" data-k="${k}"><b>${l}</b><span>${d}</span></button>`).join("")}</div>
     <div class="cp-acts"><span></span><button class="cp-link" id="ckX">Cancel</button></div></div>`, "cp-ov");
@@ -407,6 +460,8 @@ function editCounter(x) {
       <label>Name<input class="cp-input" id="ceN" maxlength="40" value="${esc(x.name || "")}" placeholder="${x.kind === "count" ? "Feathers, kills, runs…" : "Respawn, boss, speedrun…"}"></label>
       ${ach.length ? `<label>Achievement<select class="cp-input" id="ceA"><option value="">None</option>${ach.map(a => `<option value="${esc(a.api)}" ${a.api === x.api ? "selected" : ""}>${esc(a.name)}${a.achieved ? " (unlocked)" : ""}</option>`).join("")}</select></label>` : ""}
       ${x.kind === "count" ? `<label>Goal<input class="cp-input" id="ceG" type="number" min="0" max="999999" value="${x.goal || ""}" placeholder="No goal"></label>` : ""}
+      ${x.kind === "run" ? `<label>Splits, one a line<textarea class="cp-input cp-segs" id="ceSeg" rows="6" placeholder="Leave empty to make splits as you go">${esc((x.segs || []).map(s => s.name).join("\n"))}</textarea></label>
+        ${x.segs?.length ? `<div class="cp-dim">Renaming keeps your times. Adding or taking away splits keeps the best and average of splits that stay in place, and starts your personal best over.</div>` : ""}` : ""}
       ${x.kind === "down" ? `<label>Time<span class="cp-time"><input class="cp-input" id="ceM" type="number" min="0" max="1440" value="${Math.floor(mins / 60)}"> min <input class="cp-input" id="ceS" type="number" min="0" max="59" value="${mins % 60}"> s</span></label>` : ""}
       <div class="cp-acts">${isNew ? "<span></span>" : `<span class="cp-ceacts"><button class="cp-link" id="ceUp">Move up</button><button class="cp-link" id="ceR">Reset</button><button class="cp-link" id="ceD">Delete</button></span>`}<button class="cp-btn" id="ceOk">${isNew ? "Add" : "Save"}</button></div></div>`, "cp-ov");
   const sel = $("#ceA", ov), goal = $("#ceG", ov);
@@ -417,6 +472,11 @@ function editCounter(x) {
     const item = { ...x, name: $("#ceN", ov).value.trim(), api: sel?.value || "" };
     if (goal) item.goal = Math.max(0, Math.min(999999, Math.floor(+goal.value || 0)));
     if (x.kind === "down") item.len = Math.max(1, (+$("#ceM", ov).value || 0) * 60 + (+$("#ceS", ov).value || 0)) * 1000;
+    if (x.kind === "run") {
+      const names = $("#ceSeg", ov).value.split("\n").map(n => n.trim()).filter(Boolean);
+      if (isNew || names.join("\n") !== (x.segs || []).map(s => s.name).join("\n")) item.segnames = names;
+      delete item.segs;
+    }
     done(await api.counter_set(st.appid, item));
   };
   if (isNew) return;
@@ -428,13 +488,16 @@ function editCounter(x) {
 setInterval(() => {
   if (st.tab !== "counters") return;
   for (const x of cn.items) {
+    if (x.kind === "run" && x.since) { const t = $(`[data-run="${x.id}"]`); if (t) SPL.tick(t, x, tnow()); continue; }
     const el = x.since && $(`[data-t="${x.id}"]`);
     if (!el) continue;
+    if (x.kind === "run") continue;
     if (x.kind === "down") {
       const left = leftOf(x);
       if (!left) { paintCounters($("#cpBody")); return; }
       el.textContent = span(left);
-    } else el.textContent = x.kind === "run" ? tenth(elapsedOf(x)) : span(elapsedOf(x));
+      const bar = $(`[data-bar="${x.id}"]`); if (bar) bar.style.width = `${(left / x.len * 100).toFixed(1)}%`;
+    } else el.textContent = span(elapsedOf(x));
   }
 }, 100);
 /* Popped calls this when an in-game key changed a counter. */

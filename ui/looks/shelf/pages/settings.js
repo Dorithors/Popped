@@ -151,8 +151,30 @@ function drawPlace() {
   b.style.cssText = `width:${c.width}%;height:${c.height}%;top:${top}%;${c.side}:0;opacity:${c.opacity / 100}`;
 }
 const CUSTOM = {
+  /* Runs with splits, every game's, with LiveSplit import. */
+  async cpRuns(el) {
+    const runs = await P.api.counter_runs().catch(() => null);
+    if (!el.isConnected) return;
+    const T = window.PoppedSplits?.time || (ms => `${Math.round(ms / 1000)} s`);
+    const byGame = {};
+    for (const r of runs || []) (byGame[r.appid] ||= []).push(r);
+    el.innerHTML = `<div class="sh-runs">${Object.values(byGame).map(list => `<div class="sh-runs-g"><b>${esc(list[0].game || `App ${list[0].appid}`)}</b>
+        ${list.map(r => `<div class="sh-runs-r" data-app="${r.appid}" data-id="${esc(r.id)}"><span>${esc(r.name || "Run")}</span>
+          <em>${[r.segs ? `${r.segs} splits` : "", r.pb ? `PB ${T(r.pb)}` : "", r.attempts ? `${r.attempts.toLocaleString()} attempts` : ""].filter(Boolean).join(" · ")}</em>
+          <button class="sh-btn ghost small" data-rm ${r.running ? "disabled title=\"It's running in the companion\"" : ""}>Remove</button></div>`).join("")}</div>`).join("")
+        || `<p class="sh-dim">No runs yet. Add one in the companion's Counters tab, or import LiveSplit splits.</p>`}
+      <div class="sh-runs-b"><label class="sh-btn">Import splits…<input type="file" accept=".lss" hidden></label><span class="sh-dim small">A LiveSplit .lss file. You can also drop it on the window.</span></div></div>`;
+    $("input", el).onchange = async e => { const f = e.target.files[0]; if (f && await P.importSplits(f)) CUSTOM.cpRuns(el); };
+    $$("[data-rm]", el).forEach(b => b.onclick = async () => {
+      const r = b.closest("[data-id]");
+      if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Sure?"; return; }
+      await P.api.counter_act(+r.dataset.app, r.dataset.id, "remove").catch(() => null);
+      CUSTOM.cpRuns(el);
+    });
+    if (!el.dataset.wired) { el.dataset.wired = "1"; P.on("runs", () => el.isConnected && CUSTOM.cpRuns(el)); }
+  },
   cpTabs(el) {
-    const names = { map: "Map", check: "Checklist", guides: "Guides", notes: "Notes", counters: "Counters" }, c = S.settings.companion, off = new Set(c.tabs_off);
+    const names = { map: "Map", check: "Checklist", guides: "Guides", mine: "Your guide", notes: "Notes", counters: "Counters" }, c = S.settings.companion, off = new Set(c.tabs_off);
     el.innerHTML = `<div><div class="sh-lay-l sh-cptabs">${c.tabs.map(k => { const on = !off.has(k), last = on && off.size === 3;
       return `<div class="sh-lay-r ${on ? "" : "off"}" data-id="${k}"><button class="sh-lay-g" title="Drag, or use ↑ and ↓" aria-label="Move ${names[k]}">${I.grip}</button><span>${names[k]}</span>
         <button class="sh-ico" data-eye title="${last ? "At least one stays" : on ? "Hide" : "Show"}" aria-label="${on ? "Hide" : "Show"} ${names[k]}" ${last ? "disabled" : ""}>${on ? I.eye : I.eyeOff}</button></div>`; }).join("")}</div></div>`;
@@ -378,16 +400,21 @@ const CUSTOM = {
     el.innerHTML = `<div class="sh-strm"><input class="sh-input" readonly aria-label="Address for OBS"><button class="sh-btn" data-a="copy">Copy address</button><button class="sh-btn ghost" data-a="test">Show a test popup</button></div>
       <p class="sh-dim" data-st></p>
       <ol><li>In OBS, add a <b>Browser</b> source and paste the address as its URL.</li><li>Make it as big as your canvas, like 1920 × 1080. Popped takes care of the rest!</li></ol>
-      <p class="sh-dim small">Was OBS open before Popped? Click the source and choose <b>Refresh</b>. With Display Capture the popups on your screen are already in the picture, so you don't need this.</p>`;
-    const [copy, test] = $$("button", el), inp = $("input", el);
+      <p class="sh-dim small">Was OBS open before Popped? Click the source and choose <b>Refresh</b>. With Display Capture the popups on your screen are already in the picture, so you don't need this.</p>
+      <h4 class="sh-strm-h">Run timer</h4>
+      <div class="sh-strm"><input class="sh-input" readonly aria-label="Address of the run timer for OBS" data-timer><button class="sh-btn" data-a="copyt">Copy address</button></div>
+      <p class="sh-dim small">Another Browser source, about 360 × 700: the splits of the top run of the game you play, from the companion's Counters tab.</p>`;
+    const [copy, test] = $$("button", el), inp = $("input", el), tinp = $("[data-timer]", el), tcopy = $('[data-a="copyt"]', el);
     const show = async () => {
       const r = await P.api.stream_status().catch(() => null), on = S.settings.stream?.enabled;
       if (!el.isConnected) return;
       inp.value = r?.url || ""; copy.disabled = !r?.on; test.disabled = !r?.pages;
+      tinp.value = r?.timer_url || ""; tcopy.disabled = !r?.on;
       $("[data-st]", el).textContent = !on ? "Off" : r?.taken ? "Another program, or another copy of Popped, uses this address. Popped keeps trying."
         : r?.pages ? "OBS is connected" : r?.on ? "Waiting for OBS" : "Starting…";
     };
-    inp.onfocus = () => inp.select();
+    inp.onfocus = () => inp.select(); tinp.onfocus = () => tinp.select();
+    tcopy.onclick = async () => { try { await navigator.clipboard.writeText(tinp.value); P.toast("Address copied"); } catch { tinp.focus(); } };
     copy.onclick = async () => { try { await navigator.clipboard.writeText(inp.value); P.toast("Address copied"); } catch { inp.focus(); } };
     test.onclick = async () => { if (!await P.api.stream_test()) P.toast("OBS isn't connected"); };
     el.closest(".sh-set").addEventListener("change", () => setTimeout(show, 700));

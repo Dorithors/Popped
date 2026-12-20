@@ -2,6 +2,9 @@
 import { openAch } from "./dialogs.js";
 import { customizeSide, customizeTabs, drawMe, drawSide, drawStreak, markSide, markTabs, mount, sideChanged, sideDirty } from "./frame.js";
 import { pCalendar } from "./pages/calendar.js";
+import { pBacklog } from "./pages/backlog.js";
+import { pRecommend } from "./pages/recommend.js";
+import { pGuide } from "./pages/guide.js";
 import { pChallenges } from "./pages/challenges.js";
 import { pConnect } from "./pages/connect.js";
 import { pDownloads } from "./pages/downloads.js";
@@ -20,7 +23,7 @@ import { closeMenu } from "./shared.js";
 import { TOUR } from "./tour.js";
 const P = window.Popped, $ = P.$, $$ = P.$$;
 
-const PAGES = { challenges: pChallenges, calendar: pCalendar, player: pPlayer, next: pNext, me: pMe, friend: pFriend, read: pRead, store: pStore, app: pApp, home: pHome, library: pLibrary, wishlist: pWishlist, stats: pStats, friends: pFriends, settings: pSettings, game: pGame, connect: pConnect, downloads: pDownloads };
+const PAGES = { guide: pGuide, guides: pGuide, recommended: pRecommend, backlog: pBacklog, challenges: pChallenges, calendar: pCalendar, player: pPlayer, next: pNext, me: pMe, friend: pFriend, read: pRead, store: pStore, app: pApp, home: pHome, library: pLibrary, wishlist: pWishlist, stats: pStats, friends: pFriends, settings: pSettings, game: pGame, connect: pConnect, downloads: pDownloads };
 async function render(route, kept) {
   closeMenu();
   stopMedia();
@@ -83,7 +86,9 @@ const gameKey = what => {
   const { name, arg } = P.route;
   if (name !== "game" && name !== "app") return;
   if (what === "play") ($("#shPlay") || $('.sh-buy-b .sh-play[href^="steam://rungameid"], .sh-buy-b .sh-play[href^="steam://install"]'))?.click();
-  else if (what === "track") $("#shTrack")?.click();
+  else if (what === "track") {   // Playing, or no status.
+    const b = $("#shTrack"); if (b) P.actions.track(+b.dataset.appid, !b.classList.contains("st-tracking"), b.dataset.name);
+  }
   else if (what === "store") P.go("app/" + parseInt(arg));
 };
 P.registerLook({ id: "shelf", mount, render, sounds, save: savePage, restore: restorePage, snapshot, showSnapshot, pageSearch, gameKey, tour: TOUR,

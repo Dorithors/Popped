@@ -4,6 +4,8 @@ Its own small server on this PC, only while the setting is on:
 
   GET /                the page: ui/overlay.html plus ui/stream.js, see-through.
   GET /popups          new popups as server-sent events.
+  GET /timer           the run you play as a splits table (ui/timer.html), see-through.
+  GET /timer/state     that run as server-sent events, when it changes.
 
 The port never changes, because the address is saved in OBS.
 """
@@ -25,6 +27,7 @@ PORT = 47850
 RETRY = 10  # Seconds until the next try when the port is taken.
 BEAT = 15  # Seconds between signs of life, so a closed OBS is noticed.
 MOST = 8  # Open pages. The oldest one goes first.
+TICK = 0.4  # Seconds between looks at the run for the timer page.
 UI = backend.HERE / "ui"
 
 
@@ -59,6 +62,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, (UI / "sample-icon.svg").read_bytes(), "image/svg+xml")
         if path == "/popups":
             return self.popups(server.stream)
+        if path == "/timer":
+            return self.send(200, (UI / "timer.html").read_bytes(), "text/html")
+        if path == "/splits.js":
+            return self.send(200, (UI / "core" / "splits.js").read_bytes(), "text/javascript")
+        if path == "/timer/state":
+            return self.timer(server.stream)
         self.send(404)
 
     def popups(self, stream: Stream):
@@ -81,6 +90,37 @@ class Handler(BaseHTTPRequestHandler):
                 self.event("popup", popup)
         except OSError:
             pass  # OBS closed the page.
+        finally:
+            stream.leave(line)
+
+    def timer(self, stream: Stream):
+        """Sends the run on your stream whenever it changes. The page ticks the clock itself."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        line = stream.join()
+        last, quiet = "", 0.0
+        try:
+            self.event("hello", backend.VERSION)
+            while True:
+                try:
+                    if line.get(timeout=TICK) is None:
+                        return
+                except queue.Empty:
+                    pass
+                run = stream.b.stream_run()
+                same = json.dumps({k: v for k, v in run.items() if k != "now"} if run else None)
+                if same != last:
+                    last, quiet = same, 0.0
+                    self.event("run", run)
+                else:
+                    quiet += TICK
+                    if quiet >= BEAT:
+                        quiet = 0.0
+                        self.wfile.write(b": still here\n\n")
+        except OSError:
+            pass
         finally:
             stream.leave(line)
 
@@ -165,11 +205,12 @@ class Stream:
             popup.update(volume=0, sound="")
         with self.lock:
             for line in self.lines:
-                line.put(popup)
+                line.put(popup)  # A timer page ignores these: it only looks for None.
 
     def status(self) -> dict:
         return {
             "url": f"http://127.0.0.1:{PORT}/",
+            "timer_url": f"http://127.0.0.1:{PORT}/timer",
             "on": bool(self.server),
             "taken": self.taken,
             "pages": len(self.lines),

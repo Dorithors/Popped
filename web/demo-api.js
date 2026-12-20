@@ -17,6 +17,9 @@
     videos: () => ({ items: [], need_key: false }), ach_search: () => ({ guides: [], threads: [] }), community_profile: () => null,
     player_profile: () => ({ error: APP_ONLY }), resolve_profile: () => ({ error: APP_ONLY }), find_maps: () => ({ links: [], name: "" }),
     companion_state: () => ({}), presets: () => ({ items: [], before: false }), perfect_sound: () => null,
+    recommend_buy: () => ({ rows: [], sh: {} }), game_cards: () => ({ cards: [] }), card_prices: () => ({ prices: {} }),
+    guide: () => ({ text: "", at: 0 }), guide_list: () => [],
+    cards_overview: () => ({ close: [], nobadge: [], inv: "ok", total: 0 }),
   };
   // Background calls that do nothing.
   const QUIET = new Set(["log_client_error", "_notifications", "update_check", "update_notes_seen"]);

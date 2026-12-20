@@ -20,6 +20,7 @@ export const I = {
   ext: sv('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
   x: sv('<path d="M6 6l12 12M18 6 6 18"/>'),
   plus: sv('<path d="M12 5v14M5 12h14"/>'),
+  dice: sv('<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1" fill="currentColor"/><circle cx="15" cy="15" r="1" fill="currentColor"/><circle cx="15" cy="9" r="1" fill="currentColor"/><circle cx="9" cy="15" r="1" fill="currentColor"/>'),
   more: `<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>`,
   trophy: sv('<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>'),
   stack: sv('<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>'),
@@ -71,14 +72,16 @@ export function cover(g) {
     <div class="sh-cov-art">${P.img(g, "cover", { fallback: "built", alt: g.name })}
       ${g.tracked ? `<span class="sh-cov-pin" title="Tracking">${I.star}</span>` : ""}
       ${g.done ? `<span class="sh-cov-done" title="Perfect">${I.trophy}</span>` : ""}
+      ${g.score ? `<span class="sh-cov-score" title="Your score: ${g.score}/10">${g.score}</span>` : ""}
       <i class="sh-cov-sheen"></i>
       <div class="sh-cov-hover"><b>${esc(g.name)}</b>${g.total_ach ? `${pctBar(g.pct, g.done ? "gold" : "")}
         <span>${g.unlocked}/${g.total_ach} · ${Math.floor(g.pct)}%</span>${g.done || g.est_left_h != null ? `<span>${timeLeft(g)}</span>` : ""}${g.done ? "" : diffTag(g)}` : `<span>No achievements · ${P.hrs(g.playtime_h)} played</span>`}
-        ${g.installed ? `<span class="sh-cov-inst">${I.download}Installed${g.size ? " · " + P.bytes(g.size) : ""}</span>` : ""}</div></div></a>`;
+        ${g.installed ? `<span class="sh-cov-inst">${I.download}Installed${g.size ? " · " + P.bytes(g.size) : ""}</span>` : ""}
+        ${(g.tags || []).length ? `<span class="sh-cov-tags">${P.gameTags(g).slice(0, 3).map(t => `<span class="sh-utag c-${esc(t.color)}">${esc(t.name)}</span>`).join("")}</span>` : ""}</div></div></a>`;
 }
 /* Popover menu under a button. */
 export let openMenu = null;
-export function menu(btn, items, { cls = "", align = "left", at = null } = {}) {
+export function menu(btn, items, { cls = "", align = "left", at = null, onClose = null } = {}) {
   closeMenu();
   const m = document.createElement("div");
   m.className = "sh-menu " + cls;
@@ -93,12 +96,18 @@ export function menu(btn, items, { cls = "", align = "left", at = null } = {}) {
     if (it.checked != null && it.keepOpen) { it.checked = !it.checked; b.classList.toggle("on", it.checked); b.firstChild.innerHTML = it.checked ? I.check : ""; }
     else closeMenu();
   });
-  openMenu = { m, btn };
+  openMenu = { m, btn, onClose };
   setTimeout(() => document.addEventListener("mousedown", outside), 0);
   return m;
 }
 function outside(e) { if (openMenu && !openMenu.m.contains(e.target) && !openMenu.btn.contains(e.target)) closeMenu(); }
-export function closeMenu() { if (openMenu) { if (openMenu.btn.closest?.(".sh-tmenu")) openMenu.btn.classList.remove("on"); openMenu.m.remove(); openMenu = null; document.removeEventListener("mousedown", outside); } }
+export function closeMenu() {
+  if (!openMenu) return;
+  const was = openMenu;
+  if (was.btn.closest?.(".sh-tmenu")) was.btn.classList.remove("on");
+  was.m.remove(); openMenu = null; document.removeEventListener("mousedown", outside);
+  was.onClose?.();
+}
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenu(); });
 export const DECK_PLAY = `<svg class="sh-deck" viewBox="0 0 24 24" aria-label="Steam Deck Playable"><circle cx="12" cy="12" r="10" fill="#d8b14a"/><path d="M12 10.5v6M12 7.2v.1" fill="none" stroke="#1b2129" stroke-width="2.6" stroke-linecap="round"/></svg>`;
 export const DECK_ICON = `<svg class="sh-deck" viewBox="0 0 24 24" aria-label="Steam Deck Verified"><circle cx="12" cy="12" r="10" fill="#59bf40"/><path d="m7.5 12.3 3 3 6-6.3" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;

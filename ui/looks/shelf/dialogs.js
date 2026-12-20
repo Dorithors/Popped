@@ -1,12 +1,14 @@
 /* Shelf: the achievement panel and the deadline editor. */
 import { drawAchs, progBar, setOf } from "./pages/game.js";
 import { av, I, pctBar, rarBar, spoiler } from "./shared.js";
+import { drawAchGuide } from "./guide.js";
 const P = window.Popped, $ = P.$, esc = P.esc;
 
 /* Achievement panel. */
 export async function openAch(g, api) {
   const a = g.achievements.find(x => x.api === api);
   if (!a) return;
+  openG = g; openApi = api;
   const pinned = () => (g.pins || []).includes(api);
   const working = () => (g.note.working || []).includes(api);
   const ico = a.achieved ? a.icon : (a.icongray || a.icon);
@@ -32,7 +34,9 @@ export async function openAch(g, api) {
       ${a.achieved ? "" : `<button class="sh-btn ghost" id="achWork">${working() ? I.star : I.starO}${working() ? "Working on it" : "Mark as working on it"}</button>
         <button class="sh-btn ghost" id="achDl">${I.cal}${(g.deadlines || []).some(d => d.api === api && !d.done) ? "Deadline set" : "Set a deadline"}</button>`}</div>
     <section><h4>Your note</h4><textarea class="sh-input sh-achp-note" id="achNote" maxlength="100000" placeholder="Write a note…">${esc(g.ach_notes?.[api] || "")}</textarea></section>
+    <section id="achMine"></section>
     <section id="achFr"></section>
+    <section id="achMoments" hidden></section>
     <section><h4>Video guides from YouTube</h4><div id="achVids" class="sh-dim small">Searching YouTube…</div></section>
     <section><h4>Steam guides and threads for “${esc(a.name)}”</h4><div class="sh-dim small sh-achp-hint">Search results from Steam.</div><div id="achGuides" class="sh-dim small">Searching Steam…</div>
       <div class="sh-tiplinks"><a href="https://www.youtube.com/results?search_query=${q}+achievement">More on YouTube ${I.ext}</a>
@@ -56,6 +60,8 @@ export async function openAch(g, api) {
   $("#achDl", ov)?.addEventListener("click", () => editDeadline((g.deadlines || []).find(d => d.api === api && !d.done) || { appid: g.appid, api }, g));
   $("#achNote", ov).oninput = e => { g.ach_notes = { ...(g.ach_notes || {}), [api]: e.target.value }; P.actions.saveAchNote(g.appid, api, e.target.value); };
   $("#achNote", ov).onblur = () => drawAchs(g);
+  if (!P.IS_WEB) drawAchGuide($("#achMine", ov), g, a, x => openAch(g, x));
+  if (!P.IS_WEB) drawMoments($("#achMoments", ov), g, a);
   if (g.has_friends) P.data.friendsFor(g.appid).then(fr => {
     const el = $("#achFr", ov); if (!el) return;
     const have = fr.filter(f => (f.got || []).includes(api));
@@ -69,7 +75,7 @@ export async function openAch(g, api) {
     const items = (r.items || []).slice(0, 4);
     el.className = "sh-vlist";
     el.innerHTML = items.length ? P.videoRows(items, "pc-vrow sh-vrow") : P.videoEmpty(r, "pc-vempty sh-dim small");
-    P.wireVideoRows(el, r.items || []);
+    P.wireVideoRows(el, r.items || [], { mark: { appid: g.appid, api, name: a.name } });
   }).catch(() => { const el = $("#achVids", ov); if (el) el.textContent = "Something went wrong when searching YouTube."; });
   if (!P.IS_WEB) P.data.achSearch(g.appid, a.name).then(r => {
     const el = $("#achGuides", ov); if (!el) return;
@@ -79,6 +85,23 @@ export async function openAch(g, api) {
       : `<div class="sh-dim small">No guides or threads found.</div>`;
   }).catch(() => { const el = $("#achGuides", ov); if (el) el.textContent = "Something went wrong when searching Steam."; });
 }
+
+/* Your moments in guide videos for this achievement: each plays from that second. */
+async function drawMoments(el, g, a) {
+  const all = await P.api.moments(g.appid).catch(() => []);
+  if (!el.isConnected) return;
+  const mine = all.filter(m => m.api === a.api).sort((x, y) => x.t - y.t);
+  el.hidden = !mine.length;
+  el.innerHTML = `<h4>Your moments</h4><div class="sh-mom">${mine.map(m => `<div class="sh-mom-r"><button class="sh-mom-p" data-m="${m.id}" title="Play from ${P.timeText(m.t)}">
+      <img src="https://i.ytimg.com/vi/${esc(m.vid)}/mqdefault.jpg" alt="" loading="lazy"><em>${P.timeText(m.t)}</em></button>
+    <div><b>${esc(m.title || "YouTube video")}</b><span>${esc(m.channel || "")}</span></div>
+    <button class="sh-ico" data-rm="${m.id}" title="Remove this moment">${I.x}</button></div>`).join("")}</div>`;
+  const video = m => ({ id: m.vid, title: m.title, channel: m.channel });
+  el.querySelectorAll("[data-m]").forEach(b => b.onclick = () => { const m = mine.find(x => x.id === b.dataset.m); P.playVideo(video(m), [], { start: m.t, mark: { appid: g.appid, api: a.api, name: a.name } }); });
+  el.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => { await P.api.moment_remove(g.appid, b.dataset.rm); drawMoments(el, g, a); });
+}
+P.on("moments", x => { const el = document.getElementById("achMoments"), g = openG; if (el && g && x?.appid === g.appid) drawMoments(el, g, g.achievements.find(a => a.api === openApi) || {}); });
+let openG = null, openApi = "";
 
 export const dlWhat = d => d.title || (d.ach ? `${d.ach}` : d.game || "Deadline");
 export const dlWhen = k => { const n = P.daysUntil(k); return n === 0 ? "Today" : n === 1 ? "Tomorrow" : n === -1 ? "Yesterday" : n < 0 ? `${-n} days ago` : n < 14 ? `In ${n} days` : P.keyDate(k).toLocaleDateString(undefined, { day: "numeric", month: "short", year: P.keyDate(k).getFullYear() === new Date().getFullYear() ? undefined : "numeric" }); };

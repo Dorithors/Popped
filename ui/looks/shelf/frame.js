@@ -3,14 +3,15 @@ import { updateDownloadsPage } from "./pages/downloads.js";
 import { wireEggs } from "./eggs.js";
 import { wireMenus } from "./menus.js";
 import { libDraw } from "./pages/library.js";
-import { inOrder, isOn, openPanel, readLayout, saveLayout } from "./layout.js";
+import { inOrder, isOn, openPanel, readLayout, saveLayout, sortable } from "./layout.js";
+import { dropAt, KINDS } from "./backlog.js";
 import { views, viewGames } from "./views.js";
 import { closeMenu, I, menu, openMenu, pctBar } from "./shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 /* Top tabs. off: hidden until you turn it on. */
 const TABS = [{ id: "home", label: "Home" }, { id: "store", label: "Store" }, { id: "library", label: "Library" }, { id: "wishlist", label: "Wishlist" },
-  { id: "stats", label: "Stats" }, { id: "friends", label: "Friends" }, { id: "calendar", label: "Calendar", off: true }, { id: "challenges", label: "Challenges", off: true },
+  { id: "stats", label: "Stats" }, { id: "friends", label: "Friends" }, { id: "backlog", label: "Backlog", off: true }, { id: "recommended", label: "Recommended", off: true }, { id: "calendar", label: "Calendar", off: true }, { id: "challenges", label: "Challenges", off: true },
   { id: "next", label: "What next", off: true }, { id: "downloads", label: "Downloads", off: true }];
 const TABS_KEY = "shelf.tabs", SIDE_KEY = "shelf.side";
 let shownTabs = [];
@@ -48,7 +49,7 @@ function wireTabs() {
 export const side = { q: "", installed: localStorage.getItem("shelf.installedOnly") === "1", collapsed: new Set(JSON.parse(localStorage.getItem("shelf.collapsed") || "[]")),
   show: localStorage.getItem("shelf.show") || "ach", recent: localStorage.getItem("shelf.recent") === "1" };
 /* Which games the left list and Library show. */
-export const SHOW = [["ach", "Games with achievements"], ["all", "All games"], ["tracking", "Tracking"], ["progress", "In progress"], ["new", "Not started"], ["perfect", "Perfect"]];
+export const SHOW = [["ach", "Games with achievements"], ["all", "All games"], ["tracking", "Playing"], ["next", "Next"], ["hold", "On hold"], ["progress", "In progress"], ["new", "Not started"], ["dropped", "Dropped"], ["perfect", "Perfect"]];
 if (!SHOW.some(([k]) => k === side.show)) side.show = "ach";
 export const statusOf = g => g.no_ach ? "noach" : P.status(g);
 export const STATUS_GROUPS = () => [...P.GROUPS, ["noach", "No achievements"]];
@@ -83,7 +84,11 @@ const TITLE_MENUS = () => ({
     { label: "Friends settings", on: () => P.go("settings/friends") },
   ],
   Games: [
+    { label: "Your backlog", on: () => P.go("backlog") },
+    { label: "Backlog roulette", on: () => P.go("backlog/spin") },
+    { label: "Recommended for you", on: () => P.go("recommended") },
     { label: "What should I hunt next?", on: () => P.go("next") },
+    { label: "Your guides", on: () => P.go("guides") },
     { label: "Calendar & deadlines", on: () => P.go("calendar") },
     { label: "In-game companion", on: async () => { const r = await P.api.companion("toggle"); if (r && !r.ok) P.toast(r.message); } },
     { sep: true },
@@ -283,6 +288,12 @@ function ring(g) {
     <circle cx="8" cy="8" r="${r}" class="tr"/>${g.unlocked ? `<circle cx="8" cy="8" r="${r}" class="fg" stroke-dasharray="${(c * p / 100).toFixed(2)} ${c.toFixed(2)}" transform="rotate(-90 8 8)"/>` : ""}</svg>`;
 }
 
+/* Your tags as dots and your score, only when there are any. */
+const rowMine = g => {
+  const ts = P.gameTags(g);
+  return (ts.length ? `<i class="sh-row-tags" title="${esc(ts.map(t => t.name).join(", "))}">${ts.slice(0, 4).map(t => `<b class="c-${esc(t.color)}"></b>`).join("")}</i>` : "")
+    + (g.score ? `<span class="sh-row-sc" title="Your score: ${g.score}/10">${g.score}</span>` : "");
+};
 /* The right side of a row in the game list. */
 const ROW_INFO = { ring, pct: g => g.done ? ring(g) : `${Math.floor(g.pct)}%`, count: g => `${g.unlocked}/${g.total_ach}`, left: g => g.done ? ring(g) : String(g.left ?? ""),
   diff: g => g.done ? ring(g) : `<i class="sh-row-d d-${g.diff}" title="${esc(P.DIFF[g.diff] || "")}"></i>`, none: () => "" };
@@ -295,6 +306,7 @@ const SIDE_SORT = { name: (a, b) => a.name.localeCompare(b.name), recent: (a, b)
 /* Every group the list can have: status, your saved views and your Steam collections. */
 const sideItems = L => [...STATUS_GROUPS().map(([id, label]) => ({ id, label })),
   ...views().map(v => ({ id: "v:" + v.id, label: v.name, hint: "View", off: true })),
+  ...(L?.tags || []).map(t => ({ id: "t:" + t.id, label: t.name, hint: "Tag", off: true })),
   ...(L?.collections || []).filter(c => !c.dynamic).map(c => ({ id: "c:" + c.id, label: c.name, hint: "Collection", off: true }))];
 export async function customizeSide() {
   const L = S.has_data ? await P.data.lib() : null;
@@ -322,26 +334,35 @@ export async function drawSide() {
   } else {
     const by = Object.fromEntries(STATUS_GROUPS().map(([k]) => [k, []]));
     games.forEach(g => by[statusOf(g)].push(g));
-    by.progress.sort((a, b) => b.pct - a.pct); by.tracking.sort((a, b) => b.pct - a.pct);
+    by.progress.sort((a, b) => b.pct - a.pct); KINDS.forEach(k => by[k].sort((a, b) => a.rank - b.rank));
     ["new", "perfect", "noach"].forEach(k => by[k].sort((a, b) => a.name.localeCompare(b.name)));
     const ids = {};
     (L.collections || []).forEach(c => { ids["c:" + c.id] = new Set(c.appids); });
+    (L.tags || []).forEach(t => { ids["t:" + t.id] = new Set(games.filter(g => (g.tags || []).includes(t.id)).map(g => g.appid)); });
     views().forEach(v => { if (lay.on["v:" + v.id]) by["v:" + v.id] = viewGames(v, L).filter(found); });
     groups = inOrder(sideItems(L), lay.order).filter(x => isOn(x, lay) || x.id === side.show)   // Picked in the dropdown: never hidden.
       .map(x => [x.id, x.label, by[x.id] || games.filter(g => ids[x.id]?.has(g.appid)).sort(SIDE_SORT.name)]);
     if (SIDE_SORT[lay.sort]) groups.forEach(x => x[2].sort(SIDE_SORT[lay.sort]));
   }
   const cur = P.route.name === "game" || P.route.name === "app" ? +P.route.arg : 0, top = el.scrollTop;
+  const drag = !side.recent && !side.q && !SIDE_SORT[lay.sort];   // Your order only shows when nothing else sorts the list.
   el.innerHTML = groups.map(([k, label, list]) => {
     if (!list.length) return "";
-    const shut = side.collapsed.has(k) && !side.q;
+    const shut = side.collapsed.has(k) && !side.q, mine = drag && KINDS.includes(k);
     return `<div class="sh-grp ${shut ? "shut" : ""}"><button class="sh-grp-h" data-grp="${esc(k)}">${I.down}<span>${esc(label)}</span><em>(${list.length})</em></button>
-      ${shut ? "" : `<div class="sh-grp-b">${list.map(g => `<a class="sh-row ${g.appid === cur ? "on" : ""} ${g.no_ach ? "noach" : ""}" href="#/game/${g.appid}" data-appid="${g.appid}">
+      ${shut ? "" : `<div class="sh-grp-b ${mine ? "mine" : ""}" data-st="${esc(k)}">${list.map(g => `<a class="sh-row ${g.appid === cur ? "on" : ""} ${g.no_ach ? "noach" : ""}" href="#/game/${g.appid}" data-appid="${g.appid}" ${mine ? `draggable="false" title="Drag to change the order"` : ""}>
         ${lay.icons === false ? "" : P.img(g, "icon", { cls: "sh-row-ico", fallback: "letter" })}
-        <span class="sh-row-n">${esc(g.name)}</span>${g.inst_state === "downloading" ? `<i class="sh-row-dl" title="Downloading">${I.download}</i>` : ""}
+        <span class="sh-row-n">${esc(g.name)}</span>${rowMine(g)}${g.inst_state === "downloading" ? `<i class="sh-row-dl" title="Downloading">${I.download}</i>` : ""}
         ${rowInfo(g, lay.info)}</a>`).join("")}</div>`}</div>`;
   }).join("") || `<div class="sh-side-empty">${games.length && !side.q ? "Every group is hidden. Use the pencil above to show them again." : side.installed || side.show !== "ach" ? "No games found. Try changing the filters above." : "No games match."}</div>`;
   el.scrollTop = top;
+  if (drag && !el.dataset.sortable) {   // Once: the list element stays, only its contents change.
+    el.dataset.sortable = "1";
+    sortable(el, { item: ".sh-grp-b.mine > .sh-row", grip: ".sh-grp-b.mine > .sh-row", list: ".sh-grp-b.mine", stack: true, scroller: () => el, done: async row => {
+      const kind = row.parentNode.dataset.st, prev = row.previousElementSibling, next = row.nextElementSibling;
+      await dropAt(await P.data.lib(), +row.dataset.appid, kind, prev ? +prev.dataset.appid : null, next ? +next.dataset.appid : null);
+    } });
+  }
   $$(".sh-grp-h", el).forEach(b => b.onclick = () => {
     const k = b.dataset.grp; side.collapsed.has(k) ? side.collapsed.delete(k) : side.collapsed.add(k);
     P.keep("shelf.collapsed", JSON.stringify([...side.collapsed])); drawSide();

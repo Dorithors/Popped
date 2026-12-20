@@ -3,6 +3,8 @@ import { dlWhat, dlWhen, editDeadline, evWhen } from "../dialogs.js";
 import { inOrder, readLayout, saveLayout, sortable } from "../layout.js";
 import { views } from "../views.js";
 import { pConnect } from "./connect.js";
+import { openRoulette } from "../roulette.js";
+import { goalRows } from "../goals.js";
 import { av, DECK_ICON, DECK_PLAY, diffTag, I, inSteam, menu, pctBar, revClass, timeLeft } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
@@ -11,7 +13,8 @@ function tile(g) {
   return `<a class="sh-tile ${g.done ? "is-done" : ""}" href="#/game/${g.appid}" data-appid="${g.appid}" title="${esc(g.name)}">
     <div class="sh-tile-art">${P.img(g, "header", { fallback: "built", alt: g.name })}
       ${g.tracked ? `<span class="sh-cov-pin" title="Tracking">${I.star}</span>` : ""}
-      ${g.deck === "verified" ? `<span class="sh-tile-deck" title="Steam Deck Verified">${DECK_ICON}</span>` : ""}</div>
+      ${g.deck === "verified" ? `<span class="sh-tile-deck" title="Steam Deck Verified">${DECK_ICON}</span>` : ""}
+      ${g.score ? `<span class="sh-cov-score" title="Your score: ${g.score}/10">${g.score}</span>` : ""}</div>
     ${g.total_ach ? pctBar(g.pct, g.done ? "gold" : "") : ""}
     <div class="sh-tile-t"><b>${esc(g.name)}</b>${g.total_ach ? `<span>${g.unlocked}/${g.total_ach}${g.done || g.est_left_h != null ? ` · ${timeLeft(g)}` : ` · ${Math.floor(g.pct)}%`}</span>` : ""}</div></a>`;
 }
@@ -185,11 +188,11 @@ async function drawReleases(el, force) {
 /* Home is a list of sections. "cols" holds the panels, in a left and a right column. */
 const HOME_KEY = "shelf.home";
 const SECTS = [["cont", "Continue hunting"], ["recent", "Recent games"], ["cols", "Panels"]];
-const PANELS = [["feed", "News", "left"], ["upc", "Coming up", "right"], ["pins", "To-do", "right"], ["almost", "Almost there", "right"], ["rels", "New on PC", "right"], ["fact", "Friends", "right"]];
+const PANELS = [["feed", "News", "left"], ["upc", "Coming up", "right"], ["goals", "Goals", "right"], ["pins", "To-do", "right"], ["almost", "Almost there", "right"], ["spin", "Backlog roulette", "right"], ["rels", "New on PC", "right"], ["fact", "Friends", "right"]];
 const PANEL_HTML = { feed: `<section class="sh-panel sh-feed" id="shFeed"></section>`, upc: `<section class="sh-panel sh-upc" id="shUpc" hidden></section>`,
-  pins: `<section class="sh-panel sh-pins" id="shPins" hidden></section>`, almost: `<section class="sh-panel" id="shAlmost" hidden></section>`,
+  pins: `<section class="sh-panel sh-pins" id="shPins" hidden></section>`, almost: `<section class="sh-panel" id="shAlmost" hidden></section>`, goals: `<section class="sh-panel sh-goalsp" id="shGoalsP" hidden></section>`, spin: `<section class="sh-panel sh-spinp" id="shSpinP"></section>`,
   rels: `<section class="sh-panel sh-rels" id="shRels"></section>`, fact: `<section class="sh-panel sh-fact" id="shFAct" hidden></section>` };
-const PANEL_WHEN = { upc: "Shows when you have a deadline or an event coming up.", pins: "Shows when you pinned an achievement.", almost: "Shows when a game has 5 or fewer achievements left.", fact: "Shows when you have friends on Steam." };
+const PANEL_WHEN = { goals: "Shows when you have a goal. Add one on Stats.", upc: "Shows when you have a deadline or an event coming up.", pins: "Shows when you pinned an achievement.", almost: "Shows when a game has 5 or fewer achievements left.", fact: "Shows when you have friends on Steam." };
 const shelfId = s => "shelf:" + s.type + (s.type === "genre" ? ":" + s.genre : s.id ? ":" + s.id : "");
 
 /* The layout that's drawn: yours, or the draft while you customize. */
@@ -199,7 +202,8 @@ function homeLayout() {
   const left = [...new Set(list(L.left))], right = [...new Set(list(L.right))].filter(k => !left.includes(k));
   PANELS.forEach(([k, , side]) => { if (!left.includes(k) && !right.includes(k)) (side === "left" ? left : right).push(k); });
   const shelves = [...(S.settings.shelves || [])];
-  const on = { ...L.on }; if (S.settings.home_almost === false) on.almost = false; else delete on.almost;   // Also a switch in Settings.
+  const on = { ...L.on }; if (on.spin == null) on.spin = false;   // Off until you turn it on.
+  if (S.settings.home_almost === false) on.almost = false; else delete on.almost;   // Also a switch in Settings.
   return { order: L.order, left, right, on, shelves };
 }
 const sectionsOf = D => inOrder([...SECTS.map(([id, label]) => ({ id, label })), ...D.shelves.map(s => ({ id: shelfId(s), label: P.shelfTitle(s), shelf: s }))], D.order);
@@ -217,6 +221,8 @@ function shelfMenu(btn, L, shelves, add) {
   const have = new Set(shelves.map(shelfId)), can = s => !have.has(shelfId(s));
   const items = [{ header: "Add a shelf" }, ...ADDABLE.filter(t => can({ type: t })).map(t => ({ label: P.SHELVES[t].title, on: () => add({ type: t }) }))];
   const group = (title, list) => { if (list.length) items.push({ sep: true }, { header: title }, ...list); };
+  group("Your tags", (L.tags || []).filter(t => can({ type: "tag", id: t.id }))
+    .map(t => ({ label: t.name, hint: P.plural([...L.games, ...(L.noach || [])].filter(g => (g.tags || []).includes(t.id)).length, "game"), on: () => add({ type: "tag", id: t.id }) })));
   group("Your Library views", views().filter(v => can({ type: "view", id: v.id })).map(v => ({ label: v.name, on: () => add({ type: "view", id: v.id }) })));
   group("Genre", L.genres.map(([g]) => g).filter(g => can({ type: "genre", genre: g })).slice(0, 14).map(g => ({ label: g, on: () => add({ type: "genre", genre: g }) })));
   group("Your Steam collections", (L.collections || []).filter(c => !c.dynamic && can({ type: "collection", id: c.id }))
@@ -253,7 +259,7 @@ export async function pHome(main, arg) {
       <button class="sh-btn ghost" id="shAdd">${I.plus}Add shelf</button><button class="sh-btn ghost" id="heReset">Back to normal</button><button class="sh-btn ghost" id="heNo">Cancel</button><button class="sh-btn primary" id="heOk">Done</button></div>` : ""}
     <div class="sh-hsecs">${sectionsOf(D).filter(x => edit || x.shelf || shown(x.id)).map(x => strip("sh-hsec", x.id, x.label, x.shelf ? shelf(x.shelf) : body[x.id](), { rm: !!x.shelf, bare: x.id === "cols" })).join("")}</div>
     ${edit ? "" : `<div class="sh-addshelf"><button class="sh-btn ghost" id="shAdd">${I.plus}Add shelf</button><button class="sh-btn ghost" id="shEdit">${I.edit}Customize Home</button></div>`}</div>`;
-  const el = { cont: $("#shCont"), feed: $("#shFeed"), rels: $("#shRels"), fact: $("#shFAct"), pins: $("#shPins"), upc: $("#shUpc"), almost: $("#shAlmost") };
+  const el = { cont: $("#shCont"), feed: $("#shFeed"), rels: $("#shRels"), fact: $("#shFAct"), pins: $("#shPins"), upc: $("#shUpc"), almost: $("#shAlmost"), spin: $("#shSpinP"), goals: $("#shGoalsP") };
   if (el.cont) drawCont(el.cont, contCandidates(L, H));
   if (el.feed) drawFeed(el.feed);
   if (el.rels) drawReleases(el.rels);
@@ -261,6 +267,8 @@ export async function pHome(main, arg) {
   drawPins(el.pins, H.pins || []);
   drawUpcoming(el.upc);
   if (el.almost) drawAlmost(el.almost, P.almostThere(L.games));
+  if (el.goals) drawGoalsPanel(el.goals, H.goals || []);
+  if (el.spin) drawSpin(el.spin, L);
   $$("[data-scroll]", main).forEach(b => b.onclick = () => {
     const row = b.closest(".sh-shelf").querySelector(".sh-shelf-row"); row.scrollBy({ left: +b.dataset.scroll * row.clientWidth * .8, behavior: "smooth" });
   });
@@ -279,7 +287,7 @@ export async function pHome(main, arg) {
   sortable(page, { item: ".sh-hsec", grip: ".sh-hsec > .sh-hed .sh-hed-g", list: ".sh-hsecs", scroller: () => main, done: read });
   const redraw = () => pHome(main);
   $$("[data-eye]", main).forEach(b => b.onclick = async () => {
-    const k = b.dataset.eye; if (shown(k)) D.on[k] = false; else delete D.on[k];
+    const k = b.dataset.eye; if (shown(k)) D.on[k] = false; else if (k === "spin") D.on[k] = true; else delete D.on[k];
     await redraw(); $(`[data-eye="${k}"]`, main)?.focus({ preventScroll: true });
   });
   $$("[data-rm]", main).forEach(b => b.onclick = () => { D.shelves = D.shelves.filter(s => shelfId(s) !== b.dataset.rm); redraw(); });
@@ -289,6 +297,13 @@ export async function pHome(main, arg) {
   $("#heOk").onclick = async () => { await saveHome(D); await redraw(); main.scrollTop = 0; };
 }
 
+/* Home: your goals. Hidden until you have one. */
+function drawGoalsPanel(el, goals) {
+  el.hidden = !goals.length;
+  if (el.hidden) return;
+  el.innerHTML = `<header><h3>Goals</h3><a class="sh-link" href="#/stats">All goals</a></header>${goalRows(goals, { small: true })}`;
+}
+
 /* Home: games with only a few achievements left. */
 function drawAlmost(el, games) {
   el.hidden = !games.length || S.settings.home_almost === false;
@@ -296,6 +311,16 @@ function drawAlmost(el, games) {
   el.innerHTML = `<header><h3>Almost there</h3></header>
     ${games.slice(0, 5).map(g => `<a class="sh-upc-r sh-alm" href="#/game/${g.appid}">${P.img(g, "icon", { cls: "sh-alm-i", fallback: "letter" })}
       <div><b>${esc(g.name)}</b><span>${g.left} of ${g.total_ach} left${g.rarest_pct != null ? ` · rarest ${g.rarest_pct}%` : ""}</span></div>${diffTag(g)}</a>`).join("")}`;
+}
+
+/* Home: backlog roulette. */
+function drawSpin(el, L) {
+  const next = L.games.concat(L.noach || []).filter(g => g.status === "next" && !g.hidden).sort((a, b) => a.rank - b.rank);
+  el.innerHTML = `<header><h3>Backlog roulette</h3></header>
+    <div class="sh-spinp-b">${next.length ? `<div class="sh-spinp-c">${next.slice(0, 4).map(g => P.img(g, "cover", { fallback: "built" })).join("")}</div>` : ""}
+      <p class="sh-dim small">Can't choose? Popped picks a game for you${next.length ? `, from your ${P.plural(next.length, "game")} in Next or the games you choose` : ""}.</p>
+      <button class="sh-btn">${I.dice}Spin</button></div>`;
+  $("button", el).onclick = () => openRoulette({ spin: true });
 }
 
 /* Home: pinned achievements. */

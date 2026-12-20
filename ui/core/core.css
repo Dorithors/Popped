@@ -237,6 +237,7 @@ html .pc-overlay.pc-cel-ov .pc-ov-box { width: 100%; height: 100%; max-width: no
 .pc-exp-k { display: flex; gap: 20px; }
 .pc-exp-b { display: flex; justify-content: flex-end; margin-top: 4px; }
 .pc-ask-b button:disabled { opacity: .5; cursor: default; }
+.pc-pickg { width: 100%; margin: 4px 0 14px; padding: 7px 8px; font: inherit; background: var(--kb13161c, #13161c); color: var(--kte5e9ee, #e5e9ee); border: 1px solid var(--kb3a3f48, #3a3f48); }
 /* Report a problem (core.js P.reportProblem) */
 .pc-report { max-width: 600px; }
 .pc-rep-l { display: block; margin: 12px 0 6px; color: var(--ktffffff, #fff); font-size: 13.5px; }
@@ -319,3 +320,36 @@ html .pc-overlay.pc-cel-ov .pc-ov-box { width: 100%; height: 100%; max-width: no
   --ktc7d5e0: #2d3841; --ktdfe3e6: #252b2f; --kte5c14a: #95760e; --kte5e9ee: #1e232b;
   --ktffffff: #121212;
 }
+
+/* Your own guides (guide.js): the same in every look and the companion. */
+.pg { line-height: 1.55; font-size: 14px; overflow-wrap: anywhere; }
+.pg.small { font-size: 13px; }
+.pg > :first-child { margin-top: 0; }
+.pg p { margin: 0 0 10px; }
+.pg h3, .pg h4, .pg h5 { margin: 18px 0 8px; line-height: 1.3; color: var(--ktffffff, #fff); scroll-margin-top: 12px; }
+.pg h3 { font-size: 20px; } .pg h4 { font-size: 16.5px; } .pg h5 { font-size: 14.5px; }
+.pg ul, .pg ol { margin: 0 0 10px; padding-left: 22px; }
+.pg li { margin: 3px 0; }
+.pg li.pg-chk { list-style: none; margin-left: -22px; }
+.pg-chk label { display: flex; gap: 9px; align-items: flex-start; cursor: pointer; }
+.pg-chk input { margin: 4px 0 0; width: 15px; height: 15px; flex: none; accent-color: var(--acc, #1a9fff); cursor: pointer; }
+.pg-chk.done span { opacity: .55; text-decoration: line-through; text-decoration-color: rgba(var(--ink, 255, 255, 255), .35); }
+.pg a { color: var(--kt66c0f4, #66c0f4); }
+.pg code { font-family: Consolas, monospace; font-size: .92em; padding: 1px 4px; border-radius: 3px; background: rgba(var(--ink, 255, 255, 255), .08); }
+.pg-tip { margin: 0 0 10px; padding: 8px 12px; border-left: 3px solid var(--acc, #1a9fff); background: rgba(var(--ink, 255, 255, 255), .05); border-radius: 0 3px 3px 0; }
+.pg-pic { margin: 6px 0 12px; }
+.pg-pic img { display: block; max-width: 100%; max-height: 480px; border-radius: 3px; }
+.pg-pic figcaption { font-size: 12.5px; opacity: .7; margin-top: 4px; }
+.pg-nopic { font-size: 12.5px; opacity: .6; font-style: italic; }
+.pg-ach { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; vertical-align: middle; margin: 1px 0; padding: 2px 8px 2px 2px; border: 0; border-radius: 3px;
+  background: rgba(var(--ink, 255, 255, 255), .08); color: inherit; font: inherit; font-size: .93em; cursor: pointer; text-align: left; }
+.pg-ach:hover { background: rgba(var(--ink, 255, 255, 255), .14); }
+.pg-ach i { width: 22px; height: 22px; flex: none; border-radius: 2px; background: rgba(var(--ink, 255, 255, 255), .1) center / cover; }
+.pg-ach b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pg-ach em { font-style: normal; font-size: .85em; opacity: .7; }
+.pg-ach.got em { opacity: 1; font-weight: 700; }
+.pg-ach.gone { padding: 2px 8px; opacity: .6; cursor: default; text-decoration: line-through; }
+.pg h3 .pg-ach, .pg h4 .pg-ach, .pg h5 .pg-ach { font-size: .8em; }
+
+.pc-vid-mark { flex: none; border: 0; border-radius: 3px; padding: 6px 11px; font: inherit; font-size: 13px; background: var(--acc, #1a9fff); color: var(--acc-t, #fff); cursor: pointer; white-space: nowrap; }
+.pc-vid-mark:hover { filter: brightness(1.1); }

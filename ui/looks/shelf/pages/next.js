@@ -1,6 +1,7 @@
 /* Shelf: What should I hunt next? */
 import { pConnect } from "./connect.js";
-import { diffTag, pctBar } from "../shared.js";
+import { diffTag, I, pctBar } from "../shared.js";
+import { openRoulette } from "../roulette.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 const NX = { time: "", genre: "", ctrl: false, inst: false, diff: "", prog: "" };
@@ -20,7 +21,8 @@ export async function pNext(main) {
     <div class="sh-nx-q"><label>Difficulty</label>${chips("diff", [["", "Any"], ["chill", "Easy or moderate"], ["hard", "A challenge"]])}</div>
     <div class="sh-nx-q"><label>Progress</label>${chips("prog", [["", "Any"], ["started", "Something I started"], ["new", "Something new"]])}</div>
     <div class="sh-nx-q"><label>Also</label><div class="sh-nx-chips"><button data-nx="ctrl" data-v="1" class="${NX.ctrl ? "on" : ""}">Playable with a controller</button>${L.local ? `<button data-nx="inst" data-v="1" class="${NX.inst ? "on" : ""}">Installed only</button>` : ""}</div></div>
-    <h2 class="sh-nx-rh">Your best picks</h2><div id="shNxList"></div></div>`;
+    <div class="sh-nx-rhb"><h2 class="sh-nx-rh">Your best picks</h2><button class="sh-btn ghost small" id="shNxSpin">${I.dice}Surprise me</button></div><div id="shNxList"></div></div>`;
+  let fits = [];
   const draw = () => {
     const left = g => g.est_left_h;
     const scored = [];
@@ -48,6 +50,8 @@ export async function pNext(main) {
       scored.push({ g, sc, why: why.filter(Boolean) });
     }
     scored.sort((a, b) => b.sc - a.sc);
+    fits = scored.map(x => x.g);
+    $("#shNxSpin").disabled = !fits.length;
     $("#shNxList").innerHTML = scored.slice(0, 8).map(({ g, why }, i) => `<a class="sh-nx-r" href="#/game/${g.appid}">
         <em class="sh-nx-n">${i + 1}</em><div class="sh-nx-img">${P.img(g, "header", { alt: g.name, fallback: "built" })}</div>
         <div class="sh-nx-t"><b>${esc(g.name)}</b><span>${why.map(esc).join(" · ")}</span>${pctBar(g.pct)}</div>${diffTag(g)}</a>`).join("")
@@ -59,5 +63,6 @@ export async function pNext(main) {
     $$(`[data-nx="${k}"]`, main).forEach(x => x.classList.toggle("on", typeof NX[k] === "boolean" ? NX[k] : x.dataset.v === NX[k]));
     draw();
   });
+  $("#shNxSpin").onclick = () => openRoulette({ games: fits });
   draw();
 }

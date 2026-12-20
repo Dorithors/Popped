@@ -71,6 +71,8 @@ def window_rect(hwnd) -> RECT:
 
 
 hooks: dict[int, tuple] = {}  # hwnd -> (new proc, old proc). Kept alive.
+WM_QUERYENDSESSION, WM_ENDSESSION = 0x0011, 0x0016
+on_end_session = None  # fn("query" | "end" | "cancelled"): Windows shuts down or signs out.
 drag_windows: set[str] = set()  # Windows that get WebView2's drag regions.
 zoom_windows: dict[str, float] = {}  # Window uid -> text size (WebView2 zoom) to use.
 ZOOM = 1.0  # The main window's text size: its minimum size grows with it.
@@ -99,6 +101,12 @@ def install(hwnd: int, caption: bool = False) -> bool:
     state = {"last": 0, "size": None, "fixing": False}
 
     def proc(h, msg, wp, lp):
+        if msg in (WM_QUERYENDSESSION, WM_ENDSESSION) and on_end_session:
+            try:  # Before WinForms asks the window to close, so Popped lets it.
+                on_end_session("query" if msg == WM_QUERYENDSESSION else "end" if wp else "cancelled")
+            except Exception:  # noqa: BLE001
+                pass
+            return user32.CallWindowProcW(old_proc, h, msg, wp, lp)
         if msg == WM_SIZE:
             result = user32.CallWindowProcW(old_proc, h, msg, wp, lp)
             if wp in (SIZE_RESTORED, SIZE_MAXIMIZED):

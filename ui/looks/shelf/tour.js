@@ -23,7 +23,7 @@ export const TOUR = [
   { part: "Basics", route: "home", el: "#shCont", title: "Continue hunting",
     text: `<p>The game Popped thinks you should play next, with the easiest achievements you still need. Switch between a few picks with the covers on the right.</p>` },
   { part: "Basics", route: "library", el: ".sh-side", side: "right", title: "Your games",
-    text: `<p>Grouped by Tracking, In progress, Not started and Perfect. The ring shows how far you are.</p><p>The menu at the top picks which games show, like all games or only the ones you track.</p>` },
+    text: `<p>Grouped by your statuses, like Playing and Next, then In progress, Not started and Perfect. The ring shows how far you are.</p><p>The menu at the top picks which games show, like all games or only the ones you track.</p>` },
   { part: "Basics", route: "library", el: ["#shFOpen", ".sh-lib-head"], title: "Filters and sorting",
     text: `<p>Filter by difficulty, time left, Steam Deck, genre and more, and sort by what's closest to 100%. Group by status, recent activity or your Steam collections.</p>` },
 
@@ -31,8 +31,8 @@ export const TOUR = [
   { part: "Game page", route: tourGame, el: ".sh-bar", title: "A game's page",
     text: `<p><b>Difficulty</b> looks at how many players who started the game unlocked what you still need: Easy, Moderate, Hard or Brutal.</p>
       <p><b>Time to 100%</b> is your own time if you set one, else the median from Steam Hunters, tuned to your pace.</p>` },
-  { part: "Game page", route: tourGame, el: "#shTrack", side: "left", title: "Track a game",
-    text: `<p>The star tracks a game. Tracked games come first on Home, in the list and in suggestions.</p>` },
+  { part: "Game page", route: tourGame, el: "#shTrack", side: "left", title: "Your backlog",
+    text: `<p>Mark a game Playing, Next, On hold or Dropped. Playing games come first on Home, in the list and in suggestions.</p><p>Put them in order on the Backlog page, or by dragging them in the list.</p>` },
   { part: "Game page", route: tourGame, el: [".sh-achs .sh-ach", ".sh-achs"], title: "Achievements",
     text: `<p>Easiest first. Click one for its global %, guides and videos, a note, or to pin it to Home.</p>
       <p>Hidden ones stay blurred until you hover over them.</p>` },

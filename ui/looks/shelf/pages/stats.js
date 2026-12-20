@@ -1,6 +1,7 @@
 /* Shelf: Stats. */
 import { pConnect } from "./connect.js";
 import { cover, I, pctBar, tilt } from "../shared.js";
+import { goalRows, openGoalForm, wireGoals } from "../goals.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 export async function pStats(main) {
@@ -54,31 +55,19 @@ export async function pStats(main) {
   tilt($("#shPerfect"));
   drawGoals(H.goals);
   drawStatsForecast($("#shFc"));
-  $("#shAddGoal").onclick = () => goalForm();
+  $("#shAddGoal").onclick = () => openGoalForm(async () => drawGoals((await P.data.home(true)).goals));
 }
-function drawGoals(goals) {
-  $("#shGoals").innerHTML = (goals.length ? goals.map(g => `<div class="sh-goal"><div><span>${esc(g.label)}</span><b>${g.current}/${g.target}</b>
-      <button class="sh-ico" data-gid="${g.id}" title="Remove goal">${I.x}</button></div>${pctBar(g.pct, g.pct >= 100 ? "gold" : "")}</div>`).join("")
-    : `<div class="sh-dim small">No goals yet.</div>`) + `<div id="shGoalForm"></div>`;
-  $$("[data-gid]").forEach(b => b.onclick = async () => { await P.actions.removeGoal(b.dataset.gid); drawGoals((await P.data.home(true)).goals); });
-}
-async function goalForm() {
-  const L = await P.data.lib();
-  const games = L.games.filter(g => !g.done).sort((a, b) => a.name.localeCompare(b.name));
-  const f = $("#shGoalForm");
-  f.innerHTML = `<div class="sh-gform">
-    <select class="sh-select" id="gType"><option value="perfect">Finish games to 100%</option><option value="achievements">Unlock achievements</option><option value="game">100% a specific game</option></select>
-    <div id="gA" class="sh-gr"><input class="sh-input" id="gTarget" type="number" min="1" value="2"><select class="sh-select" id="gPeriod"><option value="week">this week</option><option value="month" selected>this month</option><option value="year">this year</option></select></div>
-    <div id="gB" class="sh-gr" hidden><select class="sh-select" id="gGame">${games.map(g => `<option value="${g.appid}">${esc(g.name)}</option>`).join("")}</select><input class="sh-input" id="gDeadline" type="date"></div>
-    <div class="sh-gr"><button class="sh-btn" id="gSave">Add goal</button><button class="sh-btn ghost" id="gCancel">Cancel</button></div></div>`;
-  $("#gType").onchange = e => { $("#gA").hidden = e.target.value === "game"; $("#gB").hidden = e.target.value !== "game"; };
-  $("#gCancel").onclick = () => f.innerHTML = "";
-  $("#gSave").onclick = async () => {
-    const type = $("#gType").value;
-    await P.actions.addGoal(type === "game" ? { type, appid: +$("#gGame").value, deadline: $("#gDeadline").value || "" }
-      : { type, target: Math.max(1, +$("#gTarget").value || 1), period: $("#gPeriod").value });
-    drawGoals((await P.data.home(true)).goals);
-  };
+async function drawGoals(goals) {
+  const el = $("#shGoals");
+  if (!el) return;
+  el.innerHTML = goals.length ? goalRows(goals) : `<div class="sh-dim small">No goals yet. Add one to see it here and on Home.</div>`;
+  wireGoals(el, async () => drawGoals((await P.data.home(true)).goals));
+  const past = await P.api.goal_history().catch(() => []);
+  if (!past.length || !el.isConnected) return;
+  const met = past.filter(r => r.met).length;
+  el.insertAdjacentHTML("beforeend", `<div class="sh-ghist"><h4>Earlier · met ${met} of ${past.length}</h4>
+    ${past.slice(0, 12).map(r => `<div class="sh-ghist-r ${r.met ? "met" : ""} ${r.gone ? "gone" : ""}"><i>${r.met ? I.trophy : "–"}</i>
+      <span title="${esc(r.label)}">${esc(r.label.replace(/ this (week|month|year)$/, ""))}</span><em>${esc(r.period)} · ${(+r.current).toLocaleString()}/${(+r.target).toLocaleString()}</em></div>`).join("")}</div>`);
 }
 
 /* Stats: the backlog forecast. */

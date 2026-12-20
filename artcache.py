@@ -26,6 +26,7 @@ from requests.adapters import HTTPAdapter
 
 import appicon
 import backend
+import guides
 import maps
 import ownart
 import steamlocal
@@ -328,6 +329,8 @@ def serve(b) -> int:
                     return self.send_file(ui_style.background())
                 if parts == ["appicon.png"]:
                     return self.send_file(appicon.current(backend.DATA)[1])
+                if len(parts) == 3 and parts[0] == "guidepic" and numbered:
+                    return self.send_file(guides.pic_path(int(parts[1]), parts[2]))
                 if len(parts) == 2 and parts[0] == "mapimg" and numbered:
                     return self.send_file(maps.image_path(int(parts[1])))
                 if parts == ["img"]:

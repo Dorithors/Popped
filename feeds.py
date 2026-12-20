@@ -39,6 +39,7 @@ TTL = {
     "changelogs": 60 * 60,
     "game": 6 * 3600,
     "week": 7 * DAY,
+    "day": DAY,
     "events": 12 * 3600,
 }
 

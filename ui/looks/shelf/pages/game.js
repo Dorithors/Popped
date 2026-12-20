@@ -2,12 +2,16 @@
 import { dlWhen, editDeadline, openAch } from "../dialogs.js";
 import { fileItems, openProps } from "../menus.js";
 import { openPanel, readLayout } from "../layout.js";
+import { ICON as ST_ICON, statusItems } from "../backlog.js";
+import { openTagPicker, scoreItems, tagChips } from "../tags.js";
+import { drawGameCards } from "../cards.js";
+import { drawGuide, editGuide, pickAchievement } from "../guide.js";
 import { diffTag, flagTags, I, inSteam, menu, pctBar, rarBar, spoiler } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 let achSort = P.kept("shelf.achSort", "easy"), achSet = { appid: 0, id: null };   // The set the list is filtered to.
 export async function pGame(main, arg) {
-  const g = await P.data.game(+arg);
+  const [g] = await Promise.all([P.data.game(+arg), P.data.lib().catch(() => null)]);   // The library has your tag names.
   // Games you don't own show their store page.
   if (!g) { history.replaceState(null, "", `#/app/${+arg}`); return P.rerender(); }
   if (g.no_ach) return pPlainGame(main, g);
@@ -25,7 +29,7 @@ export async function pGame(main, arg) {
       <div class="sh-bstat lp"><i>${I.refresh}</i><div><label>Last played</label><b>${g.last_played ? P.fmtDate(g.last_played) : "Never"}</b></div></div>
       ${g.installed && g.size ? `<div class="sh-bstat sz"><i>${I.download}</i><div><label>Size on disk</label><b>${P.bytes(g.size)}</b></div></div>` : ""}
       <div class="sh-bar-r">
-        <button class="sh-ico big ${g.tracked ? "on" : ""}" id="shTrack" title="${g.tracked ? "Stop tracking" : "Track this game"}">${g.tracked ? I.star : I.starO}</button>
+        ${statusBtn(g)}
         <a class="sh-ico big" href="#/app/${g.appid}" title="Store page">${I.ext}</a>
         <button class="sh-ico big" id="shMore" title="More">${I.gear}</button></div>
     </div>
@@ -33,10 +37,10 @@ export async function pGame(main, arg) {
         <span>Your ${P.nth(won.nth)} perfect game${won.last ? ` · finished ${P.fmtDate(won.last)} ${P.daysText(won.days)}` : ""}</span></div>
       ${won.rarest ? `<button class="sh-won-r" id="shWonR" title="Your rarest achievement in this game">${won.rarest.icon ? `<img src="${esc(P.cached(won.rarest.icon))}" alt="">` : ""}<span><b>${esc(won.rarest.name)}</b><small>Your rarest: ${won.rarest.pct}%</small></span></button>` : ""}
       <button class="sh-btn" id="shWonGo">${I.play}Play the celebration</button></div>` : ""}
-    <div class="sh-sub">${flagTags(g)}<div class="sh-goalchip" id="shGoalChip"></div><span class="sh-sub-sp"></span><div class="sh-friends-mini" id="shFrMini"></div></div>
+    <div class="sh-sub">${flagTags(g)}${myTags(g)}<div class="sh-goalchip" id="shGoalChip"></div><span class="sh-sub-sp"></span><div class="sh-friends-mini" id="shFrMini"></div></div>
     <div class="sh-cols"><div class="sh-colmain">
       <section class="sh-panel sh-last" id="shLastS" hidden></section>
-      <section class="sh-panel sh-achs"><header><div class="sh-tabs2 sh-achview"><button data-av="list">Achievements</button><button data-av="plan">Hunt plan</button></div>
+      <section class="sh-panel sh-achs"><header><div class="sh-tabs2 sh-achview"><button data-av="list">Achievements</button><button data-av="plan">Hunt plan</button><button data-av="guide">Your guide</button></div>
         <span class="sh-dim">You've unlocked ${g.unlocked}/${g.total_ach} (${g.pct.toFixed(0)}%)</span>
         <select class="sh-select small" id="shAchSort"><option value="easy">Easiest first</option><option value="rare">Rarest first</option><option value="name">Name</option><option value="recent">Newest unlock</option><option value="steam">Steam's order</option></select>
         <button class="sh-ico" id="shAchEd" title="Customize this list">${I.edit}</button></header>
@@ -52,6 +56,7 @@ export async function pGame(main, arg) {
         <section class="sh-panel sh-fc-p" id="shFcP"></section>
         <section class="sh-panel sh-sess-p" id="shSessP" hidden></section>
         <section class="sh-panel sh-shots-p" id="shShotsP" hidden></section>
+        <section class="sh-panel sh-crd-p" id="shCardsP" hidden></section>
         <section class="sh-panel" id="shFrPanel" ${g.has_friends ? "" : "hidden"}><header><h3>Friends</h3></header><div id="shFrList" class="sh-dim">Loading…</div></section>
         <section class="sh-panel"><header><h3>Info</h3></header><dl class="sh-info">
           ${g.genres.length ? `<dt>Genre</dt><dd>${g.genres.map(esc).join(", ")}</dd>` : ""}
@@ -66,7 +71,7 @@ export async function pGame(main, arg) {
   }
   wirePlay(g);
   drawGameForecast(g);
-  $("#shTrack").onclick = () => P.actions.track(g.appid, !g.tracked, g.name);
+  wireMine(g);
   $("#shMore").onclick = e => menu(e.currentTarget, [
     { label: "Set a deadline…", on: () => editDeadline({ appid: g.appid }, g) },
     { label: "Share card…", hint: g.done ? "Perfect game" : `${g.unlocked}/${g.total_ach}`, on: () => P.shareCard("game", g, `${g.name} ${g.done ? "100%" : "progress"}`) },
@@ -90,8 +95,18 @@ export async function pGame(main, arg) {
   drawGx(g);
   drawGameTime(g);
   drawGameShots(g);
+  drawGameCards($("#shCardsP"), g);
   drawGameSessions(g);
   drawGoalChip(g);
+}
+/* Your status, tags and score. The score shows only once you gave one. */
+const statusBtn = g => `<button class="sh-stbtn ${g.status ? "on st-" + g.status : ""}" id="shTrack" data-appid="${g.appid}" data-name="${esc(g.name)}" title="Status">${g.status ? ST_ICON[g.status] : I.starO}<span>${g.status ? P.STATUS[g.status] : "No status"}</span>${I.down}</button>`;
+const myTags = g => `<div class="sh-mytags">${tagChips(g)}<button class="sh-mytag-add" id="shTagAdd" title="Your tags">${I.plus}${(g.tags || []).length ? "" : "Tag"}</button>
+  <button class="sh-score sh-score-b ${g.score ? "" : "none"}" id="shScore" title="${g.score ? `Your score: ${g.score}/10` : "Give it a score"}">${g.score || "Score"}${g.score ? "<small>/10</small>" : ""}</button></div>`;
+function wireMine(g) {
+  $("#shTrack").onclick = e => menu(e.currentTarget, [...statusItems(g), { sep: true }, { label: "Open your backlog", on: () => P.go("backlog") }], { align: "right" });
+  $("#shTagAdd").onclick = e => openTagPicker(e.currentTarget, g);
+  $("#shScore").onclick = e => menu(e.currentTarget, scoreItems(g));
 }
 /* A game you own without Steam achievements: like Steam's library page. */
 function pPlainGame(main, g) {
@@ -105,10 +120,11 @@ function pPlainGame(main, g) {
       <div class="sh-bstat"><i>${I.refresh}</i><div><label>Last played</label><b>${g.last_played ? P.fmtDate(g.last_played) : "Never"}</b></div></div>
       ${g.installed && g.size ? `<div class="sh-bstat"><i>${I.download}</i><div><label>Size on disk</label><b>${P.bytes(g.size)}</b></div></div>` : ""}
       <div class="sh-bar-r">
+        ${statusBtn(g)}
         <a class="sh-ico big" href="#/app/${g.appid}" title="Store page">${I.ext}</a>
         <button class="sh-ico big" id="shMore" title="More">${I.gear}</button></div>
     </div>
-    <div class="sh-sub"><span class="sh-dim small">This game has no Steam achievements.</span></div>
+    <div class="sh-sub"><span class="sh-dim small">This game has no Steam achievements.</span>${myTags(g)}</div>
     <div class="sh-cols"><div class="sh-colmain">
       <section class="sh-panel sh-gx"><header><div class="sh-tabs2"><button data-gx="news">News</button><button data-gx="tips">Guides</button></div>
         <button class="sh-ico" id="shGxRef" title="Reload">${I.refresh}</button></header><div id="shGx" class="sh-dim small">Loading…</div></section>
@@ -118,6 +134,7 @@ function pPlainGame(main, g) {
           <textarea class="sh-input sh-notes" id="shNote" rows="5" maxlength="100000" placeholder="Write a note…">${esc(g.note.text || "")}</textarea></section>
         <section class="sh-panel sh-sess-p" id="shSessP" hidden></section>
         <section class="sh-panel sh-shots-p" id="shShotsP" hidden></section>
+        <section class="sh-panel sh-crd-p" id="shCardsP" hidden></section>
         <section class="sh-panel"><header><h3>Info</h3></header><dl class="sh-info">
           ${g.genres.length ? `<dt>Genre</dt><dd>${g.genres.map(esc).join(", ")}</dd>` : ""}
           ${(g.developers || []).length ? `<dt>Developer</dt><dd>${g.developers.map(esc).join(", ")}</dd>` : ""}
@@ -126,6 +143,7 @@ function pPlainGame(main, g) {
           <a href="${esc(inSteam(`https://steamcommunity.com/app/${g.appid}/discussions/`))}">Discussions ${I.ext}</a></div></section>
       </div></div></div>`;
   wirePlay(g);
+  wireMine(g);
   $("#shMore").onclick = e => menu(e.currentTarget, [
     { label: "Properties…", on: () => openProps(g.appid) },
     { sep: true },
@@ -134,6 +152,7 @@ function pPlainGame(main, g) {
   $("#shNote").oninput = e => { g.note.text = e.target.value; P.actions.saveNote(g.appid, g.note.text, g.note.working || []); };
   drawGx(g);
   drawGameShots(g);
+  drawGameCards($("#shCardsP"), g);
   drawGameSessions(g);
 }
 /* Your screenshots of this game. */
@@ -225,7 +244,9 @@ function drawPlan(g) {
   const next = order.filter(a => !by[a].achieved);
   el.innerHTML = `<div class="sh-plan-h"><span><b>${doneN}</b> of ${order.length} done${g.est_left_h ? ` · ≈ ${P.hrs(g.est_left_h)} left` : ""}${(g.plan || []).length ? "" : " · auto order"}</span>
       <button class="sh-btn ghost small" id="shPlanAuto" title="Missables first, grind last, otherwise easiest first">Auto order</button>
-      ${next.length ? `<button class="sh-btn small" id="shPlanGoal">${I.flag}Next 3 as session goal</button>` : ""}</div>
+      ${next.length ? `<button class="sh-btn small" id="shPlanGoal">${I.flag}Next 3 as session goal</button>` : ""}
+      ${P.IS_WEB ? "" : `<button class="sh-btn ghost small" id="shPlanMore" title="Share or open a hunt plan">${I.more}</button>`}</div>
+    <div id="shPlanUndo" hidden></div>
     <div class="sh-plan">${order.map((api, i) => { const a = by[api]; return `<div class="sh-plan-r ${a.achieved ? "done" : ""} ${spoiler(a) ? "spoiler" : ""}" draggable="true" data-api="${esc(api)}">
       <i class="sh-plan-grip" title="Drag to reorder">${I.grip}</i><em class="sh-plan-n">${i + 1}</em>
       <span class="sh-plan-c">${a.achieved ? I.check : ""}</span>
@@ -243,7 +264,67 @@ function drawPlan(g) {
     r.onclick = e => { if (!e.target.closest(".sh-plan-grip")) openAch(g, r.dataset.api); };
   });
   $("#shPlanAuto", el).onclick = () => { g.plan = []; P.actions.savePlan(g.appid, []); drawPlan(g); };
+  const more = $("#shPlanMore", el);
+  if (more) more.onclick = () => menu(more, [
+    { label: "Share this plan…", on: () => sharePlan(g, order) },
+    { label: "Open a hunt plan file…", on: () => pickPlanFile() },
+  ]);
+  if (!P.IS_WEB) drawPlanUndo(g);
+  const pend = P.pendingPlan;
+  if (pend?.plan.appid === g.appid) { P.pendingPlan = null; previewPlan(g, pend); }
   $("#shPlanGoal", el)?.addEventListener("click", async () => { g.session_goal = next.slice(0, 3); await P.actions.setGoal(g.appid, g.session_goal); drawGoalChip(g); });
+}
+
+/* Sharing hunt plans (.poppedplan). */
+function sharePlan(g, order) {
+  const notes = Object.keys(g.ach_notes || {}).length, goal = (g.session_goal || []).length;
+  const ov = P.overlay(`<div class="pc-ask sh-planshare"><h3>Share this hunt plan</h3>
+    <p class="pc-ask-dim">Popped saves it as a file in Downloads\\Popped. Send it to someone, they open it in Popped.</p>
+    <label><input type="checkbox" checked disabled> Your order (${P.plural(order.length, "achievement")})</label>
+    <label><input type="checkbox" value="notes" ${notes ? "checked" : "disabled"}> Your achievement notes${notes ? ` (${notes})` : " (none)"}</label>
+    <label><input type="checkbox" value="moments" id="psMom"> Your video moments</label>
+    <label><input type="checkbox" value="goal" ${goal ? "checked" : "disabled"}> Your session goal${goal ? ` (${P.plural(goal, "achievement")})` : " (none)"}</label>
+    <div class="pc-ask-b"><button class="pc-ask-no">Cancel</button><button class="pc-ask-yes">Save the file</button></div></div>`);
+  P.api.moments(g.appid).then(m => { const b = $("#psMom", ov); if (!b) return; b.checked = !!m.length; b.disabled = !m.length; b.parentNode.lastChild.textContent = ` Your video moments (${m.length || "none"})`; }).catch(() => {});
+  $(".pc-ask-no", ov).onclick = () => P.closeOverlay();
+  $(".pc-ask-yes", ov).onclick = async () => {
+    const parts = $$("input[value]:checked", ov).map(b => b.value);
+    P.closeOverlay();
+    const r = await P.api.plan_share(g.appid, order, parts).catch(() => null);
+    P.toast(r?.ok ? `Saved to ${r.path}` : r?.message || "Something went wrong when saving the plan.");
+  };
+}
+function pickPlanFile() {
+  const inp = document.createElement("input");
+  inp.type = "file"; inp.accept = ".poppedplan";
+  inp.onchange = async () => { const f = inp.files[0]; if (f) P.openPlanFile(await f.text(), f.size); };
+  inp.click();
+}
+/* Someone's plan next to yours. Use it replaces your order; your old one can be put back. */
+function previewPlan(g, { text, plan: p }) {
+  const by = Object.fromEntries(g.achievements.map(a => [a.api, a]));
+  const mine = P.planOrder(g);
+  const col = (list, title) => `<div class="sh-pp-col"><h4>${title}</h4><ol>${list.map(a => by[a] ? `<li class="${by[a].achieved ? "done" : ""}">${esc(by[a].name)}</li>` : "").join("")}</ol></div>`;
+  const extra = [p.new_notes && P.plural(p.new_notes, "note"), p.new_moments && P.plural(p.new_moments, "video moment"), p.goal.length && `a session goal of ${P.plural(p.goal.length, "achievement")}`].filter(Boolean);
+  const ov = P.overlay(`<div class="pc-ask sh-pp"><h3>${p.by ? `${esc(p.by)}'s hunt plan` : "A hunt plan"} for ${esc(p.game)}</h3>
+    <div class="sh-pp-cols">${col(p.order, "Theirs")}${col(mine, (g.plan || []).length ? "Yours" : "Yours (auto order)")}</div>
+    <p class="pc-ask-dim">Use it and their order takes the place of yours.${extra.length ? ` It also brings ${extra.length > 1 ? `${extra.slice(0, -1).join(", ")} and ${extra.at(-1)}` : extra[0]}. Notes only go where you don't have one.` : ""} You can put your old plan back.</p>
+    <div class="pc-ask-b"><button class="pc-ask-no">Cancel</button><button class="pc-ask-yes">Use it</button></div></div>`);
+  $(".pc-ask-no", ov).onclick = () => P.closeOverlay();
+  $(".pc-ask-yes", ov).onclick = async () => {
+    const r = await P.api.plan_use(text, true).catch(() => null);
+    P.closeOverlay();
+    if (!r?.ok) return P.toast(r?.message || "Something went wrong when using the plan.");
+    P.toast(`Using ${p.by ? `${p.by}'s` : "their"} plan`);
+    P.invalidate(); P.rerender();
+  };
+}
+async function drawPlanUndo(g) {
+  const x = await P.api.plan_undo_info(g.appid).catch(() => null), el = $("#shPlanUndo");
+  if (!el || !x) return;
+  el.hidden = false; el.className = "sh-plan-undo";
+  el.innerHTML = `<span>You're using ${x.from ? `${esc(x.from)}'s plan` : "a shared plan"}.</span><button class="sh-link">Put my old plan back</button>`;
+  $("button", el).onclick = async () => { await P.api.plan_undo(g.appid); P.toast("Your old plan is back"); P.invalidate(); P.rerender(); };
 }
 
 /* Session goal: achievements to go for this session. */
@@ -289,7 +370,7 @@ async function drawGx(g, force) {
       <div class="sh-vfoot"><span class="sh-dim small">YouTube results for “${esc(r.query)}”, played in YouTube's own player.</span>
       <a class="sh-link" href="${esc(r.url || "")}">More on YouTube ${I.ext}</a></div>`
       : P.videoEmpty(r, "pc-vempty sh-dim small");
-    P.wireVideoRows(el, items);
+    P.wireVideoRows(el, items, { mark: { appid: g.appid, pick: () => pickAchievement(g, "Which achievement is this moment for?", "It shows in that achievement's panel under Your moments.") } });
     return;
   }
   const x = await P.data.gameExtras(g.appid, !!force);
@@ -360,11 +441,17 @@ function drawSets(g) {
   const all = $("#shSetsAll", el); if (all) all.onclick = () => { el.dataset.all = el.dataset.all ? "" : "1"; drawSets(g); };
 }
 export function drawAchs(g) {
+  if (P.pendingPlan?.plan.appid === g.appid) achView = "plan";
   $$("[data-av]").forEach(b => { b.classList.toggle("on", b.dataset.av === achView); b.onclick = () => { achView = b.dataset.av; P.keep("shelf.achView", achView); drawAchs(g); }; });
-  const sortSel = $("#shAchSort"); if (sortSel) sortSel.hidden = achView === "plan";
-  $("#shAchEd").hidden = achView === "plan";
+  const sortSel = $("#shAchSort"); if (sortSel) sortSel.hidden = achView !== "list";
+  $("#shAchEd").hidden = achView !== "list";
   $("#shAchList").className = "";
   if (achView === "plan") return drawPlan(g);
+  if (achView === "guide") {
+    const sets = $("#shSets"); if (sets) sets.innerHTML = "";
+    if (+P.kept("shelf.guideEdit", 0) === g.appid) { P.keep("shelf.guideEdit", 0); return editGuide($("#shAchList"), g, { onAch: api => openAch(g, api) }); }
+    return drawGuide($("#shAchList"), g, { onAch: api => openAch(g, api) });
+  }
   const lay = readLayout(ACH_KEY);
   $("#shAchList").className = achCls(lay);
   const working = new Set(g.note.working || []);

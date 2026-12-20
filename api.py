@@ -9,6 +9,8 @@ from __future__ import annotations
 import threading
 
 import alerts
+import backlog
+import owntags
 import backend
 import celebrate
 import challenges
@@ -25,6 +27,11 @@ import ownart
 import ownpopup
 import pergame
 import presets
+import recommend
+import cards
+import guides
+import moments
+import plans
 import refresh
 import report
 import steamlocal
@@ -51,6 +58,13 @@ class Api(
     ownart.OwnArtApi,
     ownpopup.OwnPopupApi,
     counters.CountersApi,
+    recommend.RecommendApi,
+    cards.CardsApi,
+    guides.GuidesApi,
+    moments.MomentsApi,
+    plans.PlansApi,
+    backlog.BacklogApi,
+    owntags.OwnTagsApi,
     pergame.PerGameApi,
     ui_style.StyleApi,
     presets.PresetsApi,

@@ -12,10 +12,13 @@ import re
 import sys
 import time
 from collections import Counter, defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import backend
+import backlog
+import goals
+import owntags
 import refresh
 import steamlocal
 
@@ -304,6 +307,7 @@ class LibraryPart(backend.BackendPart):
             "genres": st.get("genres", []),
             "controller": st.get("controller", "unknown") if st.get("ok") else "unknown",
             "deck": st.get("deck", "unknown"),
+            "cards": bool(st.get("cards")),
             "developers": st.get("developers", []),
             "publishers": st.get("publishers", []),
             "short": st.get("short", ""),
@@ -322,6 +326,7 @@ class LibraryPart(backend.BackendPart):
             if hi["sets"]
             else None,
             "tracked": g["appid"] in self.user["tracked"],
+            **self.status_fields(g["appid"]),
             "hidden": g["appid"] in self.user["hidden"],
             **self.local_state(g["appid"]),
         }
@@ -338,6 +343,10 @@ class LibraryPart(backend.BackendPart):
         return [
             {"appid": o["appid"], "name": o.get("name") or f"App {o['appid']}"} for o in owned[:n]
         ]
+
+    def status_fields(self, appid: int) -> dict:
+        kind, rank = backlog.status_of(self.user, appid)
+        return {"status": kind, "rank": rank, **owntags.fields(self.user, appid)}
 
     def visible(self, s: dict) -> bool:
         if s["hidden"]:
@@ -486,48 +495,7 @@ class LibraryPart(backend.BackendPart):
         return {"current": current, "best": best, "last": days[-1].isoformat()}
 
     def goals_progress(self, summaries) -> list[dict]:
-        now = datetime.now()
-        times = self.unlock_days()
-        by_id = {s["appid"]: s for s in summaries}
-        out = []
-        for gl in self.user["goals"]:
-            try:
-                out.append(self._goal_item(gl, now, times, summaries, by_id))
-            except (KeyError, TypeError, ValueError, AttributeError):  # A damaged goal: skip it.
-                continue
-        return out
-
-    @staticmethod
-    def _goal_item(gl, now, times, summaries, by_id) -> dict:
-        per = gl.get("period", "month")
-        if per == "week":
-            start = (now - timedelta(days=now.weekday())).replace(
-                hour=0, minute=0, second=0, microsecond=0
-            )
-        elif per == "year":
-            start = now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
-        else:
-            start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-        ts = start.timestamp()
-        item = {**gl}
-        if gl["type"] == "achievements":
-            item["current"] = sum(1 for t in times if t >= ts)
-            item["label"] = f"Unlock {gl['target']} achievements this {per}"
-        elif gl["type"] == "perfect":
-            item["current"] = sum(1 for s in summaries if s["done"] and s["completed_at"] >= ts)
-            item["label"] = (
-                f"Finish {gl['target']} game{'s' if int(gl['target']) != 1 else ''} to 100% this {per}"
-            )
-        elif gl["type"] == "game":
-            s = by_id.get(int(gl["appid"]))
-            item["current"] = s["unlocked"] if s else 0
-            item["target"] = s["total_ach"] if s else 1
-            item["label"] = f"100% {s['name'] if s else 'game'}" + (
-                f" by {gl['deadline']}" if gl.get("deadline") else ""
-            )
-            item["appid"] = int(gl["appid"])
-        item["pct"] = min(100, round(100 * item["current"] / max(1, int(item["target"]))))
-        return item
+        return goals.progress(self, summaries)
 
 
 class LibraryApi:
@@ -628,8 +596,10 @@ class LibraryApi:
             "genres": st.get("genres", []),
             "controller": st.get("controller", "unknown") if st.get("ok") else "unknown",
             "deck": st.get("deck", "unknown"),
+            "cards": bool(st.get("cards")),
             "flags_left": {},
-            "tracked": False,
+            "tracked": o["appid"] in b.user["tracked"],
+            **b.status_fields(o["appid"]),
             "hidden": False,
             **b.local_state(o["appid"]),
         }
@@ -662,6 +632,7 @@ class LibraryApi:
             "noach": noach,
             "local": bool(steamlocal.libraries()),
             "collections": colls,
+            "tags": b.user["tag_defs"],
         }
 
     def game(self, appid):
@@ -914,7 +885,7 @@ class LibraryApi:
         u = self._b.user
         appid = int(appid)
         if on and appid not in u["tracked"]:
-            u["tracked"].append(appid)
+            backlog.set_status(u, appid, "tracking")
         if not on and appid in u["tracked"]:
             u["tracked"].remove(appid)
         self._b.save_user()
@@ -925,8 +896,7 @@ class LibraryApi:
         appid = int(appid)
         if on and appid not in u["hidden"]:
             u["hidden"].append(appid)
-            if appid in u["tracked"]:
-                u["tracked"].remove(appid)
+            backlog.set_status(u, appid, "")
         if not on and appid in u["hidden"]:
             u["hidden"].remove(appid)
         self._b.save_user()
@@ -1081,25 +1051,17 @@ class LibraryApi:
         return True
 
     def add_goal(self, goal):
-        if not isinstance(goal, dict) or goal.get("type") not in (
-            "achievements",
-            "perfect",
-            "game",
-        ):
+        goal = goals.clean_goal(goal)
+        if not goal:
             return False
-        goal = {k: goal[k] for k in ("type", "target", "period", "appid", "deadline") if k in goal}
-        try:
-            goal["target"] = max(1, int(goal.get("target") or 1))
-            if goal["type"] == "game":
-                goal["appid"] = int(goal["appid"])
-        except (KeyError, TypeError, ValueError):
-            return False
-        if goal.get("period") not in (None, "week", "month", "year"):
-            goal["period"] = "month"
         goal["id"] = f"g{int(time.time() * 1000)}"
+        goal["made"] = int(time.time())
         self._b.user["goals"].append(goal)
         self._b.save_user()
         return True
+
+    def goal_history(self):
+        return goals.history(self._b)
 
     def remove_goal(self, gid):
         self._b.user["goals"] = [g for g in self._b.user["goals"] if g["id"] != gid]

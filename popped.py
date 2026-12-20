@@ -83,7 +83,7 @@ def parse_args():
         "--open", default="", help="open this page, e.g. library (the taskbar's list)"
     )
     parser.add_argument(
-        "file", nargs="?", default="", help="a .popped backup or .poppedpopup design to open"
+        "file", nargs="?", default="", help="a .popped backup, .poppedpopup design, .poppedguide guide or .poppedplan hunt plan to open"
     )
     return parser.parse_args()
 
@@ -91,7 +91,8 @@ def parse_args():
 def remember_backup(file: str) -> None:
     """A .popped backup or .poppedpopup design was double-clicked: the window asks about it
     (backup.backup_waiting)."""
-    if file.lower().endswith((".popped", ".poppedpopup")):
+    kind = file.lower().removesuffix("test")  # Test builds use .poppedtest and so on.
+    if kind.endswith((".popped", ".poppedpopup", ".poppedguide", ".poppedplan")):
         path = str(Path(file).resolve())
         backend.save_json(backend.ROOT / backup.OPEN, {"path": path})
 
@@ -580,6 +581,7 @@ class MainWindow:
             if custom:
                 winframe.enable_drag_regions(self.window)
                 self.b.ui_hooks["win"] = self.window_command
+            winframe.on_end_session = self.end_session
             self.window.events.before_show += lambda: winframe.install(
                 self.hwnd(), caption=not custom
             )
@@ -738,6 +740,24 @@ class MainWindow:
         for window in list(self.webview.windows):
             try:
                 window.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def end_session(self, stage: str):
+        """Windows shuts down, restarts or signs out: never stand in the way."""
+        if stage == "query":
+            self.ending = self.quitting = True  # The window may close now.
+        elif stage == "cancelled":  # Something else stopped the shutdown: back to normal.
+            if getattr(self, "ending", False):
+                self.ending = self.quitting = False
+        elif stage == "end":
+            try:  # Windows ends the process soon after this, so only the quick things.
+                self.save_place()
+                self.save_companion()
+            except Exception as error:  # noqa: BLE001
+                backend.log_error("window place", repr(error))
+            try:
+                self.tray.stop()
             except Exception:  # noqa: BLE001
                 pass
 

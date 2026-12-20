@@ -70,16 +70,17 @@ Everything else:
 - [x] **Session summary:** on a game's page, your last session with time played, what you unlocked and how far it got you.
 - [x] **Companion timers and counters:** tap counters, stopwatches, countdowns and run timers with splits, for runs, collectibles and grinds.
 
-### 0.6: Your backlog and hunts
-- [ ] **Statuses and priority:** mark games Playing, Next, On hold or Dropped, and put them in order.
-- [ ] **Your own tags and ratings:** tag games yourself (for example "co-op with a friend" or "comfort game") and rate them.
-- [ ] **Backlog roulette:** spin for a random game from your backlog, with filters.
-- [ ] **Recommendations:** games to play or buy next, based on what you've played recently and in the past, and how easy they are to 100%.
-- [ ] **Playtime goals:** goals like "finish 3 games this month", with progress on Home.
-- [ ] **Trading cards and badges:** which games still drop cards, and how far each badge is from crafting.
-- [ ] **Your own guides:** step-by-step guides with screenshots per achievement, kept with your notes.
-- [ ] **Video timestamps:** jump to the moment in a YouTube guide that covers your achievement.
-- [ ] **Share hunt plans:** export a game's hunt plan or route, so others can import it.
+### 0.6: Your backlog and hunts ✓
+- [x] **Statuses and priority:** mark games Playing, Next, On hold or Dropped, and put them in order.
+- [x] **Your own tags and ratings:** tag games yourself (for example "co-op with a friend" or "comfort game") and rate them.
+- [x] **Backlog roulette:** spin for a random game from your backlog, with filters.
+- [x] **Recommendations:** games to play or buy next, based on what you've played recently and in the past, and how easy they are to 100%.
+- [x] **Playtime goals:** goals like "finish 3 games this month", with progress on Home.
+- [x] **Trading cards and badges:** which games have cards, the cards you own and their prices, and how far each badge is from crafting.
+- [x] **Your own guides:** step-by-step guides with screenshots per achievement, kept with your notes.
+- [x] **Video timestamps:** jump to the moment in a YouTube guide that covers your achievement.
+- [x] **Share hunt plans:** export a game's hunt plan or route, so others can import it.
+- [x] **Speedrun timers:** splits with comparisons and best segments in the companion, LiveSplit import, and the timer in OBS.
 
 ### 0.7: Rewards, stats and friends
 - [ ] **Popped XP and levels:** earn XP for unlocks (rarer is worth more) and level up, shown on your profile.

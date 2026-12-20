@@ -28,7 +28,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.5"  # Shown by the installer.
+VERSION = "0.6"  # Shown by the installer.
 # Installed copies keep data in %APPDATA%\Popped, so updating or uninstalling never touches it.
 # A copy run from its own folder keeps data\ next to it.
 INSTALLED = (HERE / "installed.txt").exists()
@@ -166,7 +166,7 @@ DEFAULT_SETTINGS = {
         "hotkey": "Ctrl+Shift+Tab",
         "auto_open": False,
         "auto_close": True,  # Closes with the game it opened for.
-        "tabs": ["map", "check", "guides", "notes", "counters"],  # The order.
+        "tabs": ["map", "check", "guides", "mine", "notes", "counters"],  # The order.
         "tabs_off": [],
         # The overlay: its side, size (% of the screen) and how solid it is (%).
         "side": "right",
@@ -232,7 +232,8 @@ def keep_old_defaults(saved) -> dict:
 
 
 DEFAULT_USER = {
-    "tracked": [],
+    "tracked": [],  # Playing, in your order.
+    "status": {},  # Next, On hold and Dropped: {"next": [appid, ...], ...}.
     "hidden": [],
     "no_popups": [],
     "added": [],  # [{"appid", "game", "n", "told"}]: finished games that got new achievements.
@@ -252,6 +253,11 @@ DEFAULT_USER = {
     "pinmaps": {},  # {"<appid>": {"image", "markers": [...]}}: your own map.
     "times": {},  # {"<appid>": hours}: your own time to 100%.
     "names": {},  # {"<appid>": "name"}: your own names for games.
+    "tag_defs": [],  # Your own tags: [{"id", "name", "color"}], in your order.
+    "tags": {},  # {"<appid>": [tag id, ...]}
+    "scores": {},  # {"<appid>": 1..10}: your own score.
+    "plan_undo": {},  # {"<appid>": what you had before using someone's plan (plans.py)}
+    "moments": {},  # {"<appid>": [...]}: moments in YouTube guides (moments.py).
     "diffs": {},  # {"<appid>": "easy" | "moderate" | "hard" | "brutal"}: your own difficulty.
     "popup_styles": {},  # {"<appid>": "ps5"}: another popup style for one game.
     "counters": {},  # {"<appid>": [...]}: the companion's counters and timers (counters.py).
@@ -570,7 +576,12 @@ def log_error(where: str, detail: str):
 
 # The Backend, put together from one part per topic. These imports come last: the parts
 # import this module.
+import backlog  # noqa: E402
 import counters  # noqa: E402
+import owntags  # noqa: E402
+import moments  # noqa: E402
+import plans  # noqa: E402
+import goals  # noqa: E402
 import friends  # noqa: E402
 import library  # noqa: E402
 import live  # noqa: E402
@@ -709,6 +720,10 @@ class Backend(
             return out
 
         u["tracked"], u["hidden"] = ids(u["tracked"]), ids(u["hidden"])
+        backlog.clean(u, ids)
+        owntags.clean(u)
+        moments.clean(u)
+        plans.clean(u)
         u["no_popups"] = ids(u["no_popups"])
         pergame.clean(u)
         u["added"] = [
@@ -756,7 +771,15 @@ class Backend(
             or not isinstance(u["favorite_game"], (int, type(None)))
         ):
             u.pop("favorite_game")
-        u["goals"] = [g for g in u["goals"] if isinstance(g, dict)]
+        kept = []
+        for i, g in enumerate(u["goals"]):
+            c = goals.clean_goal(g)
+            if c:  # Only goals Popped can read; one without an id gets one.
+                gid = g.get("id")
+                c["id"] = gid if isinstance(gid, str) and gid else f"g{i}{int(time.time() * 1000)}"
+                c["made"] = g.get("made") if isinstance(g.get("made"), int) else 0
+                kept.append(c)
+        u["goals"] = kept
         if not isinstance(u.get("session_goal"), (dict, type(None))):
             u["session_goal"] = None
         ch = u["challenges"]

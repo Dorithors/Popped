@@ -3,6 +3,7 @@ import { pConnect } from "./connect.js";
 import { openShots, sessRow, shotUrl } from "./game.js";
 import { drawShUser, spFill, spRecent, spShell } from "./profile.js";
 import { I, ME_TABS, pctBar } from "../shared.js";
+import { drawBadgeExtras } from "../cards.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 export async function pMe(main, arg) {
@@ -101,18 +102,24 @@ async function meBadges(body) {
   body.innerHTML = `<div class="sh-dim">Loading badges…</div>`;
   const r = await P.data.meBadges();
   if (P.route.name !== "me") return;
+  let extras = null;   // Drawn once, kept when the list is redrawn.
   const draw = () => {
     let list = r.badges.filter(x => meBadgeKind === "all" || (meBadgeKind === "game" ? x.appid : !x.appid));
     list = [...list].sort({ date: (a, b) => (b.t || 0) - (a.t || 0), xp: (a, b) => (b.xp || 0) - (a.xp || 0), rare: (a, b) => (a.scarcity ?? 1e12) - (b.scarcity ?? 1e12) }[meBadgeSort]);
     body.innerHTML = `<div class="sh-me-bh"><div class="sh-tabs2">${[["all", "All"], ["game", "Game badges"], ["steam", "Steam badges"]].map(([k, l]) => `<button data-bk="${k}" class="${meBadgeKind === k ? "on" : ""}">${l}</button>`).join("")}</div>
         <label class="sh-sortby">Sort by <select class="sh-select" id="shBdSort">${[["date", "Newest"], ["xp", "Most XP"], ["rare", "Rarest"]].map(([k, l]) => `<option value="${k}" ${meBadgeSort === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <a class="sh-link" href="steam://openurl/${esc((S.player || {}).url || "https://steamcommunity.com/my/")}badges/">Craft and manage in Steam ${I.ext}</a></div>
+      <div class="sh-bx" id="shBx"></div>
       ${r.private ? `<div class="sh-empty">Your badges page is private, so only numbers are shown.</div>` : ""}
       <div class="sh-badges">${list.map(x => `<a class="sh-badge" ${x.appid ? `href="#/app/${x.appid}"` : ""} title="${esc(x.name)}">
           <div class="sh-badge-img">${x.image ? `<img src="${esc(P.cached(x.image))}" alt="" loading="lazy">` : I.trophy}</div>
           <div><b>${esc(x.name)}</b>${x.game && !x.name.includes(x.game) ? `<span>${esc(x.game)}${x.foil ? " · Foil" : ""}</span>` : x.foil ? `<span>Foil</span>` : ""}
             <span>${x.level != null && x.appid ? `Level ${x.level} · ` : ""}${x.xp != null ? `${P.nf.format(x.xp)} XP` : ""}</span>
             <em>${x.t ? `Unlocked ${P.fmtDate(x.t)}` : esc(x.unlocked)}${x.scarcity ? ` · ${P.nf.format(x.scarcity)} people have it` : ""}</em></div></a>`).join("") || `<div class="sh-dim small">No badges here.</div>`}</div>`;
+    const bx = $("#shBx", body);
+    if (meBadgeKind === "steam") bx.hidden = true;
+    else if (extras) bx.replaceWith(extras);
+    else { extras = bx; drawBadgeExtras(extras, r); }
     $$("[data-bk]", body).forEach(b => b.onclick = () => { meBadgeKind = b.dataset.bk; draw(); });
     $("#shBdSort", body).onchange = e => { meBadgeSort = e.target.value; P.keep("shelf.badgeSort", meBadgeSort); draw(); };
   };
