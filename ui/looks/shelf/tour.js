@@ -19,7 +19,7 @@ export const TOUR = [
 
   /* ---------- Basics ---------- */
   { part: "Basics", route: "home", el: ".sh-tabs", title: "Tabs",
-    text: `<p>Home, Store, Library, Wishlist, Stats and Friends. Your name at the end opens your profile.</p><p>Keys <kbd>1</kbd> to <kbd>6</kbd> open them too. Right-click a tab to rename, hide or move it.</p>` },
+    text: `<p>Home, Store, Library, Wishlist and Friends. Your name at the end opens your Steam profile. Rest your mouse on it to open your Popped profile, with your level and stats.</p><p>Keys <kbd>1</kbd> to <kbd>6</kbd> open them too. Right-click a tab to rename, hide or move it.</p>` },
   { part: "Basics", route: "home", el: "#shCont", title: "Continue hunting",
     text: `<p>The game Popped thinks you should play next, with the easiest achievements you still need. Switch between a few picks with the covers on the right.</p>` },
   { part: "Basics", route: "library", el: ".sh-side", side: "right", title: "Your games",

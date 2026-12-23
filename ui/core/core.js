@@ -771,6 +771,8 @@ async function onRoute() {
 P.nav = { back: false, forward: false };
 P.back = () => { if (P.nav.back) history.back(); };
 P.forward = () => { if (P.nav.forward) history.forward(); };
+// A dialog belongs to the page it was opened on. This goes before onRoute, because the new page can open its own.
+window.addEventListener("hashchange", () => closeOverlay());
 window.addEventListener("hashchange", onRoute);
 P.rerender = () => { shownHash = null; return onRoute(); };   // Redraw the current page.
 
@@ -860,7 +862,6 @@ P.askClose = () => {
   ov.querySelector(".pc-ask-q").onclick = () => { closeOverlay(); S.settings.close_action = "quit"; api.close_choice("quit", true); };
 };
 P.overlay = overlay;
-window.addEventListener("hashchange", () => closeOverlay());   // A dialog belongs to the page it was opened on.
 
 /* ---------------- updates ----------------
    "ask": an "Update available" button opens the changelog with Update now / Later / Skip this version.
@@ -1010,13 +1011,13 @@ P.confirmAsk = (title, html, yes, no = "Cancel") => new Promise(res => {
   ov.querySelector(".pc-ask-q").onclick = () => { closeOverlay(); res(false); };
 });
 /* Pick one of your games. Resolves to its appid, or 0. */
-P.pickGame = async (title, html = "") => {
+P.pickGame = async (title, html = "", yes = "Import") => {
   const L = await P.data.lib().catch(() => null);
   const games = [...(L?.games || []), ...(L?.noach || [])].sort((a, b) => a.name.localeCompare(b.name));
   return new Promise(res => {
     const ov = overlay(`<div class="pc-ask"><h3>${esc(title)}</h3>${html}
       <select class="pc-pickg">${games.map(g => `<option value="${g.appid}">${esc(g.name)}</option>`).join("")}</select>
-      <div class="pc-ask-b"><button class="pc-ask-q">Cancel</button><button class="pc-ask-t">Import</button></div></div>`, "pc-ask-ov");
+      <div class="pc-ask-b"><button class="pc-ask-q">Cancel</button><button class="pc-ask-t">${esc(yes)}</button></div></div>`, "pc-ask-ov");
     ov.querySelector(".pc-ask-t").onclick = () => { const v = +ov.querySelector("select").value; closeOverlay(); res(v || 0); };
     ov.querySelector(".pc-ask-q").onclick = () => { closeOverlay(); res(0); };
   });
@@ -1287,7 +1288,7 @@ P.videoEmpty = (r, cls = "pc-vempty", settingsLink = true) => {
 P.wireVideoRows = (root, items, opts = {}) => root.querySelectorAll("[data-play]").forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); P.playVideo(items.find(x => x.id === b.dataset.play), items, opts); });
 
 /* Search everything (Ctrl+K): your games, friends, pages, settings and the store. */
-const PAGE_LINKS = [["backlog", "Your backlog"], ["backlog/spin", "Backlog roulette"], ["recommended", "Recommended for you"], ["guides", "Your guides"], ["recommended/buy", "Games to buy next"], ["challenges", "Friend challenges"], ["calendar", "Calendar and deadlines"], ["settings/companion", "In-game companion"], ["next", "What should I hunt next?"], ["me", "Your profile"], ["me/sessions", "Play sessions"], ["me/screenshots", "Screenshots"], ["me/history", "Achievement history"], ["me/year", "Year in review"], ["me/badges", "Badges"], ["downloads", "Downloads"], ["home", "Home"], ["store", "Store"], ["library", "Library"], ["wishlist", "Wishlist"], ["stats", "Stats"], ["friends", "Friends"], ["settings", "Settings"]];
+const PAGE_LINKS = [["backlog", "Your backlog"], ["backlog/spin", "Backlog roulette"], ["recommended", "Recommended for you"], ["guides", "Your guides"], ["recommended/buy", "Games to buy next"], ["coop", "Co-op finder"], ["challenges", "Friend challenges"], ["calendar", "Calendar and deadlines"], ["settings/companion", "In-game companion"], ["next", "What should I hunt next?"], ["me", "Your Steam profile"], ["popped", "Your Popped profile: level and XP"], ["popped/stats", "Stats"], ["popped/challenges", "Your daily and weekly challenges"], ["me/sessions", "Play sessions"], ["me/screenshots", "Screenshots"], ["me/history", "Achievement history"], ["me/year", "Year in review"], ["popped/timeline", "Your hunting timeline"], ["popped/records", "Your records"], ["popped/badges", "Popped badges"], ["me/badges", "Steam badges"], ["downloads", "Downloads"], ["home", "Home"], ["store", "Store"], ["library", "Library"], ["wishlist", "Wishlist"], ["stats", "Stats"], ["friends", "Friends"], ["settings", "Settings"]];
 const SEARCH_GLYPH = {
   find: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg>`,
   set: `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 4h12M2 8h12M2 12h12"/><circle cx="5" cy="4" r="1.4" fill="currentColor"/><circle cx="11" cy="8" r="1.4" fill="currentColor"/><circle cx="7" cy="12" r="1.4" fill="currentColor"/></svg>`,
@@ -1356,7 +1357,7 @@ P.openSearch = async () => {
 /* =================================================================== *
  *  Polling: refresh progress, live session and browser-mode popups
  * =================================================================== */
-let wasRunning = false, lastLibAt = null, lastDownloading = new Set(), prevDl = [];
+let wasRunning = false, lastLibAt = null, lastUnlocks = null, lastDownloading = new Set(), prevDl = [];
 async function poll() {
   try {
     const st = await api.status();
@@ -1385,6 +1386,10 @@ async function poll() {
       lastLibAt = libAt;
       if (!S.has_data) { await loadBootstrap(); P.invalidate(); P.emit("refreshed", st.refresh); onRoute(); }
     }
+    // An unlock while you play: pages kept for Back / Forward are out of date now.
+    const unlocks = st.unlocks || 0;
+    if (lastUnlocks !== null && unlocks !== lastUnlocks) { P.invalidate(); P.emit("unlocked"); }
+    lastUnlocks = unlocks;
     P.emit("session", st.session);
     if (!P.IS_APP) (await api._notifications()).forEach(showOverlayInPage);
   } catch (e) { /* Backend restarting. */ }
@@ -1603,7 +1608,7 @@ P.settingsModel = () => {
       head("Starting and closing"),
       { type: "select", path: "start_page", label: "When Popped opens", value: s.start_page || "home",
         options: [["home", "Show Home"], ["last", "Show the page I was last on"], ["library", "Show Library"], ...(P.startViews?.() || []).map(([k, l]) => [k, `Show Library: ${l}`]), ["store", "Show Store"],
-          ["wishlist", "Show Wishlist"], ["stats", "Show Stats"], ["friends", "Show Friends"], ["me", "Show my profile"], ["backlog", "Show Backlog"], ["recommended", "Show Recommended"], ["next", "Show What next"], ["calendar", "Show Calendar"], ["challenges", "Show Challenges"], ["downloads", "Show Downloads"]] },
+          ["wishlist", "Show Wishlist"], ["friends", "Show Friends"], ["me", "Show my Steam profile"], ["popped", "Show my Popped profile"], ["backlog", "Show Backlog"], ["recommended", "Show Recommended"], ["next", "Show What next"], ["calendar", "Show Calendar"], ["challenges", "Show Challenges"], ["downloads", "Show Downloads"]] },
       { type: "select", path: "close_action", label: "When you close the window", sub: "In the tray, popups, alerts and play tracking keep working",
         value: s.close_action || "ask", options: [["ask", "Ask me"], ["tray", "Keep running in the tray"], ["quit", "Quit Popped"]] },
       { type: "custom", id: "startup", label: "Start with Windows", sub: "Starts in the tray, so popups and alerts work right away" },

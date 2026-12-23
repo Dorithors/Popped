@@ -1,5 +1,6 @@
 /* Shelf: a look inspired by the Steam library. Registers the look and routes pages. */
 import { openAch } from "./dialogs.js";
+import { pCoop } from "./pages/coop.js";
 import { customizeSide, customizeTabs, drawMe, drawSide, drawStreak, markSide, markTabs, mount, sideChanged, sideDirty } from "./frame.js";
 import { pCalendar } from "./pages/calendar.js";
 import { pBacklog } from "./pages/backlog.js";
@@ -16,14 +17,14 @@ import { pMe } from "./pages/me.js";
 import { pNext } from "./pages/next.js";
 import { pRead } from "./pages/read.js";
 import { pSettings } from "./pages/settings.js";
-import { pStats } from "./pages/stats.js";
+import { pPopped } from "./pages/popped.js";
 import { pApp, pStore, stopMedia } from "./pages/store.js";
 import { pWishlist } from "./pages/wishlist.js";
 import { closeMenu } from "./shared.js";
 import { TOUR } from "./tour.js";
 const P = window.Popped, $ = P.$, $$ = P.$$;
 
-const PAGES = { guide: pGuide, guides: pGuide, recommended: pRecommend, backlog: pBacklog, challenges: pChallenges, calendar: pCalendar, player: pPlayer, next: pNext, me: pMe, friend: pFriend, read: pRead, store: pStore, app: pApp, home: pHome, library: pLibrary, wishlist: pWishlist, stats: pStats, friends: pFriends, settings: pSettings, game: pGame, connect: pConnect, downloads: pDownloads };
+const PAGES = { coop: pCoop, guide: pGuide, guides: pGuide, recommended: pRecommend, backlog: pBacklog, challenges: pChallenges, calendar: pCalendar, player: pPlayer, next: pNext, me: pMe, friend: pFriend, read: pRead, store: pStore, app: pApp, home: pHome, library: pLibrary, wishlist: pWishlist, popped: pPopped, stats: main => { location.replace("#/popped/stats"); main.innerHTML = ""; }, friends: pFriends, settings: pSettings, game: pGame, connect: pConnect, downloads: pDownloads };
 async function render(route, kept) {
   closeMenu();
   stopMedia();

@@ -5,6 +5,8 @@ import { views } from "../views.js";
 import { pConnect } from "./connect.js";
 import { openRoulette } from "../roulette.js";
 import { goalRows } from "../goals.js";
+import { drawQuestPanel } from "../quests.js";
+import { drawToday } from "../timeline.js";
 import { av, DECK_ICON, DECK_PLAY, diffTag, I, inSteam, menu, pctBar, revClass, timeLeft } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
@@ -188,9 +190,10 @@ async function drawReleases(el, force) {
 /* Home is a list of sections. "cols" holds the panels, in a left and a right column. */
 const HOME_KEY = "shelf.home";
 const SECTS = [["cont", "Continue hunting"], ["recent", "Recent games"], ["cols", "Panels"]];
-const PANELS = [["feed", "News", "left"], ["upc", "Coming up", "right"], ["goals", "Goals", "right"], ["pins", "To-do", "right"], ["almost", "Almost there", "right"], ["spin", "Backlog roulette", "right"], ["rels", "New on PC", "right"], ["fact", "Friends", "right"]];
+const OFF = ["spin", "today"];   // Panels you turn on yourself.
+const PANELS = [["feed", "News", "left"], ["upc", "Coming up", "right"], ["goals", "Goals", "right"], ["quests", "Challenges", "right"], ["pins", "To-do", "right"], ["almost", "Almost there", "right"], ["today", "On this day", "right"], ["spin", "Backlog roulette", "right"], ["rels", "New on PC", "right"], ["fact", "Friends", "right"]];
 const PANEL_HTML = { feed: `<section class="sh-panel sh-feed" id="shFeed"></section>`, upc: `<section class="sh-panel sh-upc" id="shUpc" hidden></section>`,
-  pins: `<section class="sh-panel sh-pins" id="shPins" hidden></section>`, almost: `<section class="sh-panel" id="shAlmost" hidden></section>`, goals: `<section class="sh-panel sh-goalsp" id="shGoalsP" hidden></section>`, spin: `<section class="sh-panel sh-spinp" id="shSpinP"></section>`,
+  pins: `<section class="sh-panel sh-pins" id="shPins" hidden></section>`, almost: `<section class="sh-panel" id="shAlmost" hidden></section>`, goals: `<section class="sh-panel sh-goalsp" id="shGoalsP" hidden></section>`, quests: `<section class="sh-panel qs-panel" id="shQuestsP" hidden></section>`, today: `<section class="sh-panel" id="shTodayP" hidden></section>`, spin: `<section class="sh-panel sh-spinp" id="shSpinP"></section>`,
   rels: `<section class="sh-panel sh-rels" id="shRels"></section>`, fact: `<section class="sh-panel sh-fact" id="shFAct" hidden></section>` };
 const PANEL_WHEN = { goals: "Shows when you have a goal. Add one on Stats.", upc: "Shows when you have a deadline or an event coming up.", pins: "Shows when you pinned an achievement.", almost: "Shows when a game has 5 or fewer achievements left.", fact: "Shows when you have friends on Steam." };
 const shelfId = s => "shelf:" + s.type + (s.type === "genre" ? ":" + s.genre : s.id ? ":" + s.id : "");
@@ -202,7 +205,7 @@ function homeLayout() {
   const left = [...new Set(list(L.left))], right = [...new Set(list(L.right))].filter(k => !left.includes(k));
   PANELS.forEach(([k, , side]) => { if (!left.includes(k) && !right.includes(k)) (side === "left" ? left : right).push(k); });
   const shelves = [...(S.settings.shelves || [])];
-  const on = { ...L.on }; if (on.spin == null) on.spin = false;   // Off until you turn it on.
+  const on = { ...L.on }; OFF.forEach(k => { if (on[k] == null) on[k] = false; });   // Off until you turn it on.
   if (S.settings.home_almost === false) on.almost = false; else delete on.almost;   // Also a switch in Settings.
   return { order: L.order, left, right, on, shelves };
 }
@@ -259,7 +262,7 @@ export async function pHome(main, arg) {
       <button class="sh-btn ghost" id="shAdd">${I.plus}Add shelf</button><button class="sh-btn ghost" id="heReset">Back to normal</button><button class="sh-btn ghost" id="heNo">Cancel</button><button class="sh-btn primary" id="heOk">Done</button></div>` : ""}
     <div class="sh-hsecs">${sectionsOf(D).filter(x => edit || x.shelf || shown(x.id)).map(x => strip("sh-hsec", x.id, x.label, x.shelf ? shelf(x.shelf) : body[x.id](), { rm: !!x.shelf, bare: x.id === "cols" })).join("")}</div>
     ${edit ? "" : `<div class="sh-addshelf"><button class="sh-btn ghost" id="shAdd">${I.plus}Add shelf</button><button class="sh-btn ghost" id="shEdit">${I.edit}Customize Home</button></div>`}</div>`;
-  const el = { cont: $("#shCont"), feed: $("#shFeed"), rels: $("#shRels"), fact: $("#shFAct"), pins: $("#shPins"), upc: $("#shUpc"), almost: $("#shAlmost"), spin: $("#shSpinP"), goals: $("#shGoalsP") };
+  const el = { cont: $("#shCont"), feed: $("#shFeed"), rels: $("#shRels"), fact: $("#shFAct"), pins: $("#shPins"), upc: $("#shUpc"), almost: $("#shAlmost"), spin: $("#shSpinP"), goals: $("#shGoalsP"), quests: $("#shQuestsP"), today: $("#shTodayP") };
   if (el.cont) drawCont(el.cont, contCandidates(L, H));
   if (el.feed) drawFeed(el.feed);
   if (el.rels) drawReleases(el.rels);
@@ -269,6 +272,8 @@ export async function pHome(main, arg) {
   if (el.almost) drawAlmost(el.almost, P.almostThere(L.games));
   if (el.goals) drawGoalsPanel(el.goals, H.goals || []);
   if (el.spin) drawSpin(el.spin, L);
+  if (el.quests) drawQuestPanel(el.quests);
+  if (el.today) drawToday(el.today);
   $$("[data-scroll]", main).forEach(b => b.onclick = () => {
     const row = b.closest(".sh-shelf").querySelector(".sh-shelf-row"); row.scrollBy({ left: +b.dataset.scroll * row.clientWidth * .8, behavior: "smooth" });
   });
@@ -287,7 +292,7 @@ export async function pHome(main, arg) {
   sortable(page, { item: ".sh-hsec", grip: ".sh-hsec > .sh-hed .sh-hed-g", list: ".sh-hsecs", scroller: () => main, done: read });
   const redraw = () => pHome(main);
   $$("[data-eye]", main).forEach(b => b.onclick = async () => {
-    const k = b.dataset.eye; if (shown(k)) D.on[k] = false; else if (k === "spin") D.on[k] = true; else delete D.on[k];
+    const k = b.dataset.eye; if (shown(k)) D.on[k] = false; else if (OFF.includes(k)) D.on[k] = true; else delete D.on[k];
     await redraw(); $(`[data-eye="${k}"]`, main)?.focus({ preventScroll: true });
   });
   $$("[data-rm]", main).forEach(b => b.onclick = () => { D.shelves = D.shelves.filter(s => shelfId(s) !== b.dataset.rm); redraw(); });
@@ -301,7 +306,7 @@ export async function pHome(main, arg) {
 function drawGoalsPanel(el, goals) {
   el.hidden = !goals.length;
   if (el.hidden) return;
-  el.innerHTML = `<header><h3>Goals</h3><a class="sh-link" href="#/stats">All goals</a></header>${goalRows(goals, { small: true })}`;
+  el.innerHTML = `<header><h3>Goals</h3><a class="sh-link" href="#/popped/stats">All goals</a></header>${goalRows(goals, { small: true })}`;
 }
 
 /* Home: games with only a few achievements left. */

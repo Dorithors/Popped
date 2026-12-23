@@ -29,7 +29,11 @@ def bounds(per: str, now: datetime) -> tuple[datetime, datetime, str]:
         start = day.replace(month=1, day=1)
         return start, start.replace(year=start.year + 1), f"year:{start.year}"
     start = day.replace(day=1)
-    end = start.replace(year=start.year + 1, month=1) if start.month == 12 else start.replace(month=start.month + 1)
+    end = (
+        start.replace(year=start.year + 1, month=1)
+        if start.month == 12
+        else start.replace(month=start.month + 1)
+    )
     return start, end, f"month:{start.strftime('%Y-%m')}"
 
 
@@ -58,14 +62,15 @@ def _base_for(b, start: datetime) -> dict:
     """Playtime at the start of a period: today's, but from the daily playtime log where it has the day
     before the start (games played in the period so far don't count otherwise)."""
     now = _playtimes(b)
-    log = backend.load_json(forecast.PLAYLOG_FILE, {"days": {}}).get("days", {})
+    log = forecast.playlog()
     before = [d for d in sorted(log) if d < start.date().isoformat()]
     exact = bool(before) and (start.date() - datetime.fromisoformat(before[-1]).date()).days <= 3
     if exact:
         then = log[before[-1]]
         cutoff = start.timestamp()
         unlocked_before = {
-            g["appid"] for g in b.lib.get("games") or []
+            g["appid"]
+            for g in b.lib.get("games") or []
             if any(a["achieved"] and 0 < (a.get("t") or 0) < cutoff for a in g["achievements"])
         }
         for o in b.lib.get("owned") or []:
@@ -75,8 +80,14 @@ def _base_for(b, start: datetime) -> dict:
             if a in then:
                 now[a] = float(then[a])
             elif o["appid"] not in unlocked_before:
-                now[a] = 0.0  # Not in the log (not played in 90 days) and no unlocks before: a new game.
-    return {"at": int(time.time()), "exact": exact or start.timestamp() > time.time() - 6 * 3600, "pt": now}
+                now[a] = (
+                    0.0  # Not in the log (not played in 90 days) and no unlocks before: a new game.
+                )
+    return {
+        "at": int(time.time()),
+        "exact": exact or start.timestamp() > time.time() - 6 * 3600,
+        "pt": now,
+    }
 
 
 def tick(b) -> dict:
@@ -92,15 +103,34 @@ def tick(b) -> dict:
         old = sorted(k for k in log["base"] if k.startswith(per + ":"))
         if old:  # The period before this one ended: keep how each goal went.
             prev = old[-1]
-            p_start = datetime.fromisoformat(prev.split(":", 1)[1]) if per == "week" else (
-                datetime.strptime(prev.split(":", 1)[1], "%Y-%m") if per == "month" else datetime(int(prev.split(":", 1)[1]), 1, 1))
+            p_start = (
+                datetime.fromisoformat(prev.split(":", 1)[1])
+                if per == "week"
+                else (
+                    datetime.strptime(prev.split(":", 1)[1], "%Y-%m")
+                    if per == "month"
+                    else datetime(int(prev.split(":", 1)[1]), 1, 1)
+                )
+            )
             for g in goals:
                 if g.get("period", "month") != per or (g.get("made") or 0) > start.timestamp():
                     continue
                 item = measure(b, g, p_start, start, log["base"][prev], _playtimes(b))
-                done = item["current"] <= item["target"] if g.get("most") else item["current"] >= item["target"]
-                log["results"].append({"gid": g["id"], "key": prev, "label": item["label"], "current": item["current"],
-                                       "target": item["target"], "met": done})
+                done = (
+                    item["current"] <= item["target"]
+                    if g.get("most")
+                    else item["current"] >= item["target"]
+                )
+                log["results"].append(
+                    {
+                        "gid": g["id"],
+                        "key": prev,
+                        "label": item["label"],
+                        "current": item["current"],
+                        "target": item["target"],
+                        "met": done,
+                    }
+                )
         log["base"][key] = _base_for(b, start)
         for k in old[:-1]:  # Keep the one before, in case of a late look.
             del log["base"][k]
@@ -115,7 +145,9 @@ def _s(n, word: str) -> str:
     return f"{n:g} {word}{'' if n == 1 else 's'}"
 
 
-def measure(b, g: dict, start: datetime, end: datetime, base: dict | None, pt_now: dict, sums=None) -> dict:
+def measure(
+    b, g: dict, start: datetime, end: datetime, base: dict | None, pt_now: dict, sums=None
+) -> dict:
     """{label, current, target} for a goal over a period."""
     ts, te = start.timestamp(), end.timestamp()
     per = g.get("period", "month")
@@ -125,17 +157,33 @@ def measure(b, g: dict, start: datetime, end: datetime, base: dict | None, pt_no
     if kind in ("achievements", "rare"):
         below = float(g.get("below") or 10)
         cur = sum(
-            1 for x in games for a in x["achievements"]
-            if a["achieved"] and ts <= (a.get("t") or 0) < te and (kind == "achievements" or (a.get("pct") is not None and a["pct"] < below))
+            1
+            for x in games
+            for a in x["achievements"]
+            if a["achieved"]
+            and ts <= (a.get("t") or 0) < te
+            and (kind == "achievements" or (a.get("pct") is not None and a["pct"] < below))
         )
-        label = f"Unlock {_s(target, 'achievement')} this {per}" if kind == "achievements" else \
-            f"Unlock {_s(target, 'achievement')} rarer than {below:g}% this {per}"
+        label = (
+            f"Unlock {_s(target, 'achievement')} this {per}"
+            if kind == "achievements"
+            else f"Unlock {_s(target, 'achievement')} rarer than {below:g}% this {per}"
+        )
     elif kind in ("perfect", "next"):
         sums = sums if sums is not None else b.all_summaries()
-        ok = (lambda s: True) if kind == "perfect" else (lambda s: s.get("status") in ("next", "tracking"))
-        cur = sum(1 for s in sums if s["done"] and ts <= (s.get("completed_at") or 0) < te and ok(s))
-        label = f"Finish {_s(target, 'game')} to 100% this {per}" if kind == "perfect" else \
-            f"Finish {_s(target, 'game')} from your Next list this {per}"
+        ok = (
+            (lambda s: True)
+            if kind == "perfect"
+            else (lambda s: s.get("status") in ("next", "tracking"))
+        )
+        cur = sum(
+            1 for s in sums if s["done"] and ts <= (s.get("completed_at") or 0) < te and ok(s)
+        )
+        label = (
+            f"Finish {_s(target, 'game')} to 100% this {per}"
+            if kind == "perfect"
+            else f"Finish {_s(target, 'game')} from your Next list this {per}"
+        )
     elif kind == "hours":
         then = (base or {}).get("pt") or {}
         if g.get("appid"):
@@ -147,8 +195,11 @@ def measure(b, g: dict, start: datetime, end: datetime, base: dict | None, pt_no
             cur = sum(max(0.0, h - then.get(a, h)) for a, h in pt_now.items())
             what = ""
         cur = round(cur, 1)
-        label = (f"Play {what}at most {_s(target, 'hour')} this {per}" if g.get("most")
-                 else f"Play {what}{_s(target, 'hour')} this {per}")
+        label = (
+            f"Play {what}at most {_s(target, 'hour')} this {per}"
+            if g.get("most")
+            else f"Play {what}{_s(target, 'hour')} this {per}"
+        )
     elif kind == "new":
         then = (base or {}).get("pt") or {}
         cur = sum(1 for a, h in pt_now.items() if h > 0 and then.get(a, 0) == 0)
@@ -163,8 +214,13 @@ def item(b, g: dict, log: dict, now: datetime, by_id: dict, pt: dict) -> dict:
     out = {**g}
     if g["type"] == "game":
         s = by_id.get(int(g["appid"]))
-        out.update(current=s["unlocked"] if s else 0, target=s["total_ach"] if s else 1, appid=int(g["appid"]),
-                   label=f"100% {s['name'] if s else 'a game'}" + (f" by {g['deadline']}" if g.get("deadline") else ""))
+        out.update(
+            current=s["unlocked"] if s else 0,
+            target=s["total_ach"] if s else 1,
+            appid=int(g["appid"]),
+            label=f"100% {s['name'] if s else 'a game'}"
+            + (f" by {g['deadline']}" if g.get("deadline") else ""),
+        )
         if g.get("deadline"):
             try:
                 end = datetime.fromisoformat(g["deadline"]) + timedelta(days=1)
@@ -186,9 +242,15 @@ def item(b, g: dict, log: dict, now: datetime, by_id: dict, pt: dict) -> dict:
         if g.get("most"):
             out["pace"] = "over" if out["current"] > out["target"] else "ok"
         else:
-            out["pace"] = ("done" if out["current"] >= out["target"]
-                           else "" if now - begun < timedelta(days=1)  # Too soon to say.
-                           else "ahead" if out["current"] >= expect else "behind")
+            out["pace"] = (
+                "done"
+                if out["current"] >= out["target"]
+                else ""
+                if now - begun < timedelta(days=1)  # Too soon to say.
+                else "ahead"
+                if out["current"] >= expect
+                else "behind"
+            )
         # How many periods in a row you met it, from the history.
         streak = 0
         for r in reversed(log["results"]):

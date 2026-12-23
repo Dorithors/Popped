@@ -7,6 +7,7 @@ Events: in-game events from Steam's event calendar.
 
 from __future__ import annotations
 
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
@@ -23,10 +24,20 @@ DAY, WEEK = 86400, 7 * 86400
 EVENT_TYPE_INGAME = 35  # Steam's "In-game event" type.
 
 
+def playlog() -> dict[str, dict]:
+    """{day: {appid: hours}} from the file, without damaged parts."""
+    log = backend.load_json(PLAYLOG_FILE, {})
+    days = log.get("days") if isinstance(log, dict) else None
+    return {
+        day: {a: h for a, h in hours.items() if isinstance(h, (int, float))}
+        for day, hours in (days.items() if isinstance(days, dict) else [])
+        if re.fullmatch(r"\d{4}-[01]\d-[0-3]\d", day) and isinstance(hours, dict)
+    }
+
+
 def record(b) -> None:
     """Today's playtime per recently played game."""
-    log = backend.load_json(PLAYLOG_FILE, {"days": {}})
-    days = log.setdefault("days", {})
+    days = playlog()
     cutoff = time.time() - 90 * DAY
     snapshot = {
         str(g["appid"]): g["playtime_h"]
@@ -37,13 +48,13 @@ def record(b) -> None:
         return
     days[date.today().isoformat()] = snapshot
     oldest = (date.today() - timedelta(days=KEEP_DAYS)).isoformat()
-    log["days"] = {day: hours for day, hours in sorted(days.items()) if day >= oldest}
-    backend.save_json(PLAYLOG_FILE, log)
+    kept = {day: hours for day, hours in sorted(days.items()) if day >= oldest}
+    backend.save_json(PLAYLOG_FILE, {"days": kept})
 
 
 def rates(b) -> tuple[dict, str]:
     """{appid: hours per week} and what it's based on."""
-    log = backend.load_json(PLAYLOG_FILE, {"days": {}}).get("days", {})
+    log = playlog()
     today = date.today()
     owned = b.lib.get("owned", [])
 

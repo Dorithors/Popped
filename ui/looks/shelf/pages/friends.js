@@ -1,5 +1,6 @@
 /* Shelf: the friends list and friend profiles. */
 import { pConnect } from "./connect.js";
+import { drawCoopFriend } from "./coop.js";
 import { drawShUser, spFill, spShell } from "./profile.js";
 import { av, I, pctBar, stateCls, vsBar } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
@@ -11,7 +12,7 @@ export async function pFriends(main) {
       <label class="sh-fsearch">${I.search}<input id="shFrQ" placeholder="Search friends" value="${esc(frQ)}"></label>
       <label class="sh-sortby">Sort by <select class="sh-select" id="shFrSort">${[["status", "Status"], ["rank", "Average completion"], ["lead", "Your lead"], ["shared", "Shared games"], ["name", "Name"]]
         .map(([k, l]) => `<option value="${k}" ${frSort === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-      <a class="sh-btn ghost" href="#/challenges">${I.trophy}Challenges</a><button class="sh-btn ghost" id="shFRef">${I.refresh}Refresh friends</button></div>
+      <a class="sh-btn ghost" href="#/coop">Co-op finder</a><a class="sh-btn ghost" href="#/challenges">${I.trophy}Challenges</a><button class="sh-btn ghost" id="shFRef">${I.refresh}Refresh friends</button></div>
     <div class="sh-fmeta-row"><div class="sh-dim small sh-fmeta" id="shFMeta"></div>${lookupBox()}</div><div id="shFBody" class="sh-dim">Loading…</div></div>`;
   wireLookup(main);
   let L = null;
@@ -91,6 +92,7 @@ export async function pFriend(main, sid, preloaded, query) {
         ${vsBar("Average completion (shared games)", x.them.avg, x.you.avg, v => v + "%", 100)}
         ${vsBar("Perfect games", x.them.perfect, x.you.perfect)}
         ${vsBar("Achievements", x.them.achievements, x.you.achievements, v => P.nf.format(v))}</section>
+      ${x.stranger ? "" : `<section class="sp-sec" id="spCoop" hidden></section>`}
       ${x.rarest.length ? `<section class="sp-sec sp-show"><h3>Achievement showcase <span class="sh-count">rarest in games you share</span></h3><div class="sh-fp-rare">${x.rarest.map(r => `<a href="#/game/${r.appid}" title="${esc(r.name)} · ${esc(r.game)} · ${r.pct}%">${ico(r.icon, "lg")}<em>${r.pct}%</em></a>`).join("")}</div></section>` : ""}
       ${x.perfect.length ? `<section class="sp-sec sp-show"><h3>Perfect games <span class="sh-count">(${x.perfect.length}, shared)</span></h3><div class="sh-fp-perf">${x.perfect.slice(0, 12).map(g => `<a href="#/game/${g.appid}" title="${esc(g.name)}">${P.img(g, "cover", { fallback: "built", alt: g.name })}</a>`).join("")}</div></section>` : ""}
       <section class="sp-sec" id="spRecentF"><h3>Recent activity</h3>${x.recent.length ? "" : `<div class="sh-dim small">Nothing played in the past two weeks.</div>`}</section>
@@ -106,6 +108,7 @@ export async function pFriend(main, sid, preloaded, query) {
       <div class="sp-box sp-shu" id="spShu" hidden></div>`,
   });
   drawShUser($("#spShu", el), sid, p.name);
+  if (!x.private) drawCoopFriend($("#spCoop", el), sid);
   // Their recent activity.
   const ra = $("#spRecentF", el);
   if (ra && x.recent.length) ra.innerHTML = `<h3>Recent activity <span class="sh-count">${P.hrs(x.recent.reduce((t, r) => t + (r.hours_2w || 0), 0))} past 2 weeks</span></h3>` + x.recent.map(g => `<div class="sp-ra">

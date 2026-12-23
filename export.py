@@ -45,7 +45,7 @@ TABLES = {
             ("Steam Deck", "steam_deck"),
             ("Controller", "controller"),
             ("Tracked", "tracked"),
-            ("Status", "status"),
+            ("My status", "my_status"),
             ("My tags", "my_tags"),
             ("My score", "my_score"),
             ("Hidden", "hidden"),

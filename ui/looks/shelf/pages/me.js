@@ -15,7 +15,7 @@ export async function pMe(main, arg) {
   const el = $(".sh-mepage", main);
   const lvlPct = o.xp != null && o.xp_to_next != null ? Math.round(100 * (o.xp - o.xp_level_start) / Math.max(1, o.xp - o.xp_level_start + o.xp_to_next)) : null;
   el.innerHTML = spShell({
-    name: o.name || "You", avatar: o.avatar, level: o.level, full: !!tab,
+    name: o.name || "You", avatar: o.avatar, level: o.level, full: !!tab, switch: "steam",
     xpBar: lvlPct != null ? `<div class="sp-xp" title="${P.nf.format(o.xp)} XP · ${P.nf.format(o.xp_to_next)} to level ${o.level + 1}">${pctBar(lvlPct)}<span>${P.nf.format(o.xp_to_next)} XP to level ${o.level + 1}</span></div>` : "",
     actions: `${o.url ? `<a class="sh-btn ghost small" href="steam://openurl/${esc(o.url)}edit/info">${I.ext}Edit profile in Steam</a>` : ""}${tab ? "" : `<button class="sh-btn ghost small" id="spCustom">Customize</button><button class="sh-btn ghost small" id="spShare">Share card</button>`}`,
     tabs: `<nav class="sh-tabs2 sh-me-tabs sp-tabs">${ME_TABS.map(([k, l]) => `<a href="#/me${k ? "/" + k : ""}" class="${(tab || "") === k ? "on" : ""}">${l}</a>`).join("")}</nav>`,

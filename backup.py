@@ -36,7 +36,7 @@ SKIP |= {"instance.json", "error.log", "Cache", "Code Cache", "GPUCache", PENDIN
 SKIP |= {"window.json", "companion-window.json"}  # Where the windows were on this PC's screens.
 SKIP |= {"GrShaderCache", "ShaderCache", "DawnGraphiteCache", "DawnWebGPUCache"}
 # Also left out of backups: Popped makes these again by itself.
-SKIP_BACKUP = SKIP | {"feeds.json", "update.json", "jump-list.txt", "popped.ico"}
+SKIP_BACKUP = SKIP | {"feeds.json", "coop.json", "update.json", "jump-list.txt", "popped.ico"}
 ICONS = re.compile(r"popped-icon-v\d+\.(ico|png)$")
 # What a backup from someone's disk may contain.
 PART = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,120}$")

@@ -253,7 +253,7 @@ async function battle() {
 let dancing = null;
 async function dance() {
   if (dancing) return dancing();
-  if (P.route.name !== "stats") P.go("stats");
+  if (!$(".sh-statspage2")) P.go("popped/stats");
   for (let i = 0; i < 40 && !$(".sh-bc i"); i++) await wait(50);
   const bars = $$(".sh-bc i"); if (!bars.length || skin() !== "player" || dancing) return;
   find("player");

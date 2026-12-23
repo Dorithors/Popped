@@ -30,6 +30,7 @@ import demo  # noqa: E402
 demo.install()
 import backend  # noqa: E402
 import api  # noqa: E402
+import coop  # noqa: E402
 from notifier import Notifier  # noqa: E402
 
 STYLES = {
@@ -47,7 +48,7 @@ PAGES = """bootstrap status home library stats friends_list friends wishlist hid
 calendar calendar_events me_overview me_badges me_year play_sessions screenshots challenges
 last_week race_candidates alerts accounts news_groups sound_status notifier_status update_status
 update_restore_points backup_status menu_sounds discord_status discord_preview stream_status app_icon friends_activity recent_activity downloads_page
-goal_history recommend_play counter_runs tag_defs""".split()
+goal_history recommend_play counter_runs tag_defs popped_profile quests timeline on_this_day records""".split()
 
 
 def key(name: str, args: list) -> str:
@@ -85,6 +86,12 @@ def record(api) -> tuple[dict, list[str]]:
             "game_popup",
         ):
             call(name, game["appid"])
+    line = api.timeline()
+    call("timeline", "perfect")
+    for genre in line["genres"]:
+        call("timeline", "genre", genre)
+    for tag in line["tags"]:
+        call("timeline", "tag", tag["id"])
     no_ach = set(api._b.lib.get("no_achievements") or [])
     for game in api._b.lib.get("owned") or []:
         if game["appid"] in no_ach:  # Games without achievements have a page too.
@@ -95,6 +102,15 @@ def record(api) -> tuple[dict, list[str]]:
     for friend in api.friends_list().get("friends", []):
         call("friend_profile", friend["steamid"])
         call("recent_activity", friend["steamid"])
+    coop.load(api._b)
+    call("coop")
+    call("coop", True)
+    for game in api.coop()["games"]:
+        call("coop_game", game["appid"])
+        for friend in game["friends"]:
+            call("coop_game", game["appid"], friend["sid"])
+    for friend in api.friends_list().get("friends", []):
+        call("coop_friend", friend["steamid"])
     for style, tiers in STYLES.items():
         for tier in tiers:
             call("preview_notification", style, tier)

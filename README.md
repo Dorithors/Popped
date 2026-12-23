@@ -66,12 +66,22 @@ Buying and wishlisting open the Steam app.
 
 ![The Store: a featured carousel and games recommended for you](docs/images/store.jpg)
 
-### Stats, profile and friends
+### Your Popped profile
+Every achievement you ever unlocked gives XP, and rarer ones give more. Your profile shows it all on a hunter's card with your level, title and favourite game's art, and you choose what's on it.
+- **Badges:** more than 60 in bronze, silver and gold, for hunting feats, genres and habits. A few are secret.
+- **Challenges:** take daily and weekly challenges you like. They give XP and unlock new looks for your card.
+- **Timeline:** your hunting history in chapters, with your 100%s, rare unlocks, streaks and your own notes.
+- **Records:** your fastest and longest 100%s, best days and rarest unlocks, each with a top 10.
 - **Stats:** unlocks per month, an unlock calendar, completion by genre, goals and streaks, and a 100% forecast for your backlog.
-- **Profile:** a Steam-style profile with badges (and how close you are to the next one), showcases, recent activity, your full achievement history, a Year in review and your play sessions.
-- **Friends:** head-to-head comparisons, friend profiles, weekly challenges (most unlocks, rarest unlock) and races to 100%.
 
-![The Stats page: unlocks per month, an unlock calendar, completion by genre and a 100% forecast](docs/images/stats.jpg)
+![The Popped profile: a hunter's card with level, title and game art, with shelves and milestones below](docs/images/profile.jpg)
+
+### Steam profile and friends
+- **Steam profile:** a Steam-style profile with badges (and how close you are to the next one), showcases, recent activity, your full achievement history, a Year in review and your play sessions.
+- **Friends:** head-to-head comparisons, friend profiles, weekly challenges (most unlocks, rarest unlock) and races to 100%.
+- **Co-op finder:** co-op and multiplayer achievements your friends still need too, per game or per friend, and who's online.
+
+![The Stats tab: unlocks per month, an unlock calendar, completion by genre and a 100% forecast](docs/images/stats.jpg)
 
 ### Achievement popups
 When you unlock an achievement, Popped shows a popup in the style you picked, with a sound for each tier. Popups show on top of your game without taking focus. Want your own? Make one in the **popup designer**: click a part to change it, and share it as a file.
@@ -215,7 +225,7 @@ Only deadline reminders and updates to tracked games are on when you start with 
 
 ## What's next
 
-![Popped's roadmap: 0.1 to 0.6 are out, 0.7 to 0.9 add rewards, RetroAchievements and winget, 1.0 completes Shelf, then seven more looks](docs/images/roadmap.png)
+![Popped's roadmap: 0.1 to 0.7 are out, 0.8 and 0.9 add store filters, RetroAchievements and winget, 1.0 completes Shelf, then seven more looks](docs/images/roadmap.png)
 
 The full plan is in the [roadmap](ROADMAP.md).
 

@@ -28,7 +28,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.6"  # Shown by the installer.
+VERSION = "0.7"  # Shown by the installer.
 # Installed copies keep data in %APPDATA%\Popped, so updating or uninstalling never touches it.
 # A copy run from its own folder keeps data\ next to it.
 INSTALLED = (HERE / "installed.txt").exists()
@@ -256,6 +256,8 @@ DEFAULT_USER = {
     "tag_defs": [],  # Your own tags: [{"id", "name", "color"}], in your order.
     "tags": {},  # {"<appid>": [tag id, ...]}
     "scores": {},  # {"<appid>": 1..10}: your own score.
+    "finish_h": {},  # {"<appid>": {t, h}}: your hours when you got the 100% (records.py).
+    "timeline_notes": [],  # [{id, date, text}]: your own notes on the timeline (timeline.py).
     "plan_undo": {},  # {"<appid>": what you had before using someone's plan (plans.py)}
     "moments": {},  # {"<appid>": [...]}: moments in YouTube guides (moments.py).
     "diffs": {},  # {"<appid>": "easy" | "moderate" | "hard" | "brutal"}: your own difficulty.
@@ -580,6 +582,8 @@ import backlog  # noqa: E402
 import counters  # noqa: E402
 import owntags  # noqa: E402
 import moments  # noqa: E402
+import timeline  # noqa: E402
+import records  # noqa: E402
 import plans  # noqa: E402
 import goals  # noqa: E402
 import friends  # noqa: E402
@@ -649,6 +653,7 @@ class Backend(
         self._recheck: dict[int, float] = {}  # {appid: until}: just played, so always ask Steam.
         self.offline = False  # The last refresh couldn't reach Steam.
         self._next_try = 0.0
+        self.unlocks_seen = 0  # Since Popped started: tells open pages there are new ones.
         self.new_perfect: list[int] = []  # Finished games that still get a celebration.
         self._after_game = False  # A refresh is coming 20 s after a game.
         self._deferred: dict = {}  # Background work waiting for low-resource mode to end.
@@ -679,6 +684,10 @@ class Backend(
             celebrate.update(self)
         except Exception as e:  # noqa: BLE001  Never stops a refresh or a popup.
             log_error("celebrate.update", repr(e))
+        try:
+            records.capture(self)
+        except Exception as e:  # noqa: BLE001
+            log_error("records.capture", repr(e))
 
     def repair_sessions(self):
         import sessions
@@ -723,6 +732,8 @@ class Backend(
         backlog.clean(u, ids)
         owntags.clean(u)
         moments.clean(u)
+        timeline.clean(u)
+        records.clean(u)
         plans.clean(u)
         u["no_popups"] = ids(u["no_popups"])
         pergame.clean(u)

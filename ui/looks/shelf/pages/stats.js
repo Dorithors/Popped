@@ -4,14 +4,15 @@ import { cover, I, pctBar, tilt } from "../shared.js";
 import { goalRows, openGoalForm, wireGoals } from "../goals.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
-export async function pStats(main) {
+/* embedded: inside the Popped profile's Stats tab, which has the header already. */
+export async function pStats(main, embedded = false) {
   if (!S.has_data) return pConnect(main);
   const [s, H] = await Promise.all([P.data.stats(), P.data.home()]);
   const T = s.totals, p = S.player || {};
   const pctAll = Math.round(T.unlocked / Math.max(1, T.total) * 100);
   const sec = (title, body, extra = "") => `<section class="sh-sec"><header><h2>${title}</h2>${extra}</header>${body}</section>`;
-  main.innerHTML = `<div class="sh-page sh-statspage2">
-    <div class="sh-prof">
+  main.innerHTML = `<div class="${embedded ? "" : "sh-page "}sh-statspage2">
+    ${embedded ? "" : `<div class="sh-prof">
       <span class="sh-av xl" style="${p.avatar ? `background-image:url('${esc(P.cached(p.avatar))}')` : ""}">${p.avatar ? "" : esc((p.name || "?")[0])}</span>
       <div class="sh-prof-t"><h1>${esc(p.name || "You")}</h1>
         <div class="sh-prof-n">
@@ -19,7 +20,7 @@ export async function pStats(main) {
           <div><b>${T.perfect}</b><span>perfect games of ${T.games}</span></div>
           <div><b>${T.avg}%</b><span>average completion</span></div>
           <div><b class="${s.streak.current ? "hot" : ""}">${I.streak}${s.streak.current}</b><span>day streak · best ${s.streak.best}</span></div>
-          <div><b>${P.nf.format(T.hours)}</b><span>hours in games with achievements</span></div></div></div></div>
+          <div><b>${P.nf.format(T.hours)}</b><span>hours in games with achievements</span></div></div></div></div>`}
     <div class="sh-scols"><div>
       ${sec("Unlocks per month", `<div id="shAct" class="sh-chart"></div>`, `<select class="sh-select small" id="shRange"><option value="12">12 months</option><option value="24">24 months</option></select>`)}
       ${sec("Unlock calendar", `<div id="shHeat"></div>`, `<span class="sh-dim small">Last 26 weeks</span>`)}

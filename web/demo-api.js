@@ -19,7 +19,7 @@
     companion_state: () => ({}), presets: () => ({ items: [], before: false }), perfect_sound: () => null,
     recommend_buy: () => ({ rows: [], sh: {} }), game_cards: () => ({ cards: [] }), card_prices: () => ({ prices: {} }),
     guide: () => ({ text: "", at: 0 }), guide_list: () => [],
-    cards_overview: () => ({ close: [], nobadge: [], inv: "ok", total: 0 }),
+    cards_overview: () => ({ close: [], nobadge: [], inv: "" }),
   };
   // Background calls that do nothing.
   const QUIET = new Set(["log_client_error", "_notifications", "update_check", "update_notes_seen"]);
@@ -71,6 +71,14 @@
       months: Object.entries(months).sort((a, b) => a[0] < b[0] ? 1 : -1) };
   }
 
+  // The unlocks in a stretch of the timeline. With a filter: the games its recorded chapters show.
+  function stretch(start, end, appid = 0, kind = "", value = "", offset = 0) {
+    const line = kind && calls[key("timeline", [kind, value])];
+    const only = line ? new Set(line.items.flatMap(c => (c.games || []).map(g => g.appid))) : null;
+    const all = ((calls._history_all || {}).items || []).filter(u => u.t >= start && u.t <= end && (!appid || u.appid === appid) && (!only || only.has(u.appid)));
+    return { items: all.slice(offset, offset + 60), total: all.length };
+  }
+
   const toast = msg => {
     const P = window.Popped;
     if (!P?.toast) return console.info(msg);
@@ -88,6 +96,7 @@
     if (name in LIVE) return LIVE[name](...args);
     if (QUIET.has(name)) return name === "_notifications" ? [] : null;
     if (name === "me_history") return history(...args);
+    if (name === "timeline_unlocks") return stretch(...args);
     if (name === "preview_notification") return popup(...args);
     if (name === "discord_preview") return clone(calls[key(name, [])]);
     if (name === "open_url") {

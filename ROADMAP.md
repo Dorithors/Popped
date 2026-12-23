@@ -82,25 +82,17 @@ Everything else:
 - [x] **Share hunt plans:** export a game's hunt plan or route, so others can import it.
 - [x] **Speedrun timers:** splits with comparisons and best segments in the companion, LiveSplit import, and the timer in OBS.
 
-### 0.7: Rewards, stats and friends
-- [ ] **Popped XP and levels:** earn XP for unlocks (rarer is worth more) and level up, shown on your profile.
-- [ ] **Popped badges:** milestones like "first ultra rare", "10 perfect games" or "30-day streak".
-- [ ] **Daily and weekly challenges:** small personal challenges, such as "unlock 3 achievements in a game you haven't touched in a year".
-- [ ] **Hunting timeline:** your first unlock, perfect games and rarest moments in one timeline.
-- [ ] **Time-to-100% records:** your fastest and slowest perfect games, and hours per achievement.
-- [ ] **Hunter card:** a shareable card that keeps itself up to date, for Discord, forums or a stream.
-- [ ] **Trophy cabinet:** a shelf on your profile showing your perfect games and rarest achievements.
-- [ ] **Weekly recap:** a Monday summary of what you unlocked, your streak and what's next.
-
-Friends and co-op:
-- [ ] **Co-op finder:** friends who still need the same multiplayer or co-op achievements as you.
-- [ ] **Group hunts:** plan a hunt with friends, with a shared checklist and who has what.
-- [ ] **Activity feed:** what your friends unlocked, perfected and started, on Home.
+### 0.7: Rewards, stats and friends ✓
+- [x] **Popped XP and levels:** earn XP for unlocks (rarer is worth more) and level up, shown on your profile.
+- [x] **Popped badges:** milestones like "first ultra rare", "10 perfect games" or "30-day streak".
+- [x] **Daily and weekly challenges:** small personal challenges, such as "unlock 3 achievements in a game you haven't touched in a year".
+- [x] **Hunting timeline:** your first unlock, perfect games and rarest moments in one timeline.
+- [x] **Time-to-100% records:** your fastest and longest 100%s, your best days and your rarest unlocks, each with a top 10.
+- [x] **Hunter card:** your Popped profile as a card, with your level, title and favourite art.
+- [x] **Co-op finder:** friends who still need the same multiplayer or co-op achievements as you.
 
 ### 0.8: Store, Steam and RetroAchievements
 - [ ] **Achievement filters in the store:** browse by "easy 100%", "under 10 hours to 100%" or "no online achievements".
-- [ ] **Upcoming hunter picks:** coming-soon games with achievements.
-- [ ] **Store history:** recently viewed store pages and searches.
 - [ ] **Steam sale calendar:** upcoming Steam sales and Next Fest in the calendar, with wishlist reminders.
 - [ ] **Family Sharing:** games shared with you through Steam Family, with their achievements.
 
@@ -111,7 +103,6 @@ RetroAchievements:
 
 ### 0.9: Easier to get
 - [ ] A winget package (`winget install Popped`).
-- [ ] A signed installer, so Windows SmartScreen stops warning about it.
 
 ## 1.0: Shelf feature-complete
 

@@ -443,6 +443,7 @@ class Notifier:
             if completed:  # A 100% popup follows the last achievement.
                 show(self.completion_payload(payload, payload["game"], "All achievements unlocked"))
         backend.save_json(backend.F_LIBRARY, self.app.lib)
+        self.app.unlocks_seen += len(new)
         self.app.find_perfect()
 
     def completion_payload(self, payload: dict, name: str, desc: str, progress=None) -> dict:

@@ -19,7 +19,7 @@ P.KEYS = [
   { id: "back", group: "Pages", label: "Back", def: "Alt+Left", repeat: true, run: () => P.back() },
   { id: "forward", group: "Pages", label: "Forward", def: "Alt+Right", repeat: true, run: () => P.forward() },
   page("home", "Home", "1"), page("store", "Store", "2"), page("library", "Library", "3"),
-  page("wishlist", "Wishlist", "4"), page("stats", "Stats", "5"), page("friends", "Friends", "6"),
+  page("wishlist", "Wishlist", "4"), page("stats", "Popped profile", "5", "popped"), page("friends", "Friends", "6"),
   page("me", "Your profile", ""), page("next", "What should I hunt next?", ""), page("calendar", "Calendar", ""),
   page("downloads", "Downloads", ""), page("challenges", "Friend challenges", ""), page("settings", "Settings", ""),
   onGame("play", "Play or install"), onGame("track", "Playing or no status"), onGame("store", "Store page"),

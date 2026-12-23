@@ -1,5 +1,6 @@
 /* Shelf: a game's page. */
 import { dlWhen, editDeadline, openAch } from "../dialogs.js";
+import { drawCoopPanel } from "./coop.js";
 import { fileItems, openProps } from "../menus.js";
 import { openPanel, readLayout } from "../layout.js";
 import { ICON as ST_ICON, statusItems } from "../backlog.js";
@@ -58,6 +59,7 @@ export async function pGame(main, arg) {
         <section class="sh-panel sh-shots-p" id="shShotsP" hidden></section>
         <section class="sh-panel sh-crd-p" id="shCardsP" hidden></section>
         <section class="sh-panel" id="shFrPanel" ${g.has_friends ? "" : "hidden"}><header><h3>Friends</h3></header><div id="shFrList" class="sh-dim">Loading…</div></section>
+        <section class="sh-panel" id="shCoop" hidden></section>
         <section class="sh-panel"><header><h3>Info</h3></header><dl class="sh-info">
           ${g.genres.length ? `<dt>Genre</dt><dd>${g.genres.map(esc).join(", ")}</dd>` : ""}
           ${g.developers.length ? `<dt>Developer</dt><dd>${g.developers.map(esc).join(", ")}</dd>` : ""}
@@ -493,6 +495,7 @@ export function drawAchs(g) {
     : `<div class="sh-dim small">Star an achievement to keep it listed here.</div>`;
 }
 async function drawFriends(g) {
+  drawCoopPanel(g);
   const fr = await P.data.friendsFor(g.appid);
   if (P.route.name !== "game" || +P.route.arg !== g.appid) return;
   $("#shFrMini").innerHTML = fr.length ? `<span class="sh-dim">${P.plural(fr.length, "friend")} own this</span>${fr.slice(0, 8).map(f => `<a class="sh-av sm" href="#/friend/${f.steamid}" title="${esc(f.name)}: ${f.pct}%" style="${f.avatar ? `background-image:url('${esc(P.cached(f.avatar))}')` : ""}">${f.avatar ? "" : esc(f.name[0])}</a>`).join("")}` : "";

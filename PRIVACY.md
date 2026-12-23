@@ -40,7 +40,7 @@ Videos, trailers and Map Genie maps inside Popped come from YouTube, Steam and M
 
 Popped only looks up Steam data you ask it to show: your own profile, and the friends and profiles you open. Your key is stored only on your PC and is only sent to Steam.
 
-With Friends turned on (Settings › Friends, on by default), Popped also reads your friends' public game and achievement details to compare you, run challenges and send friend alerts. Turn Friends off to stop this.
+With Friends turned on (Settings › Friends, on by default), Popped also reads your friends' public game and achievement details to compare you, find co-op achievements you both still need, run challenges and send friend alerts. Turn Friends off to stop this.
 
 ## YouTube
 

@@ -11,7 +11,7 @@ const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 /* Top tabs. off: hidden until you turn it on. */
 const TABS = [{ id: "home", label: "Home" }, { id: "store", label: "Store" }, { id: "library", label: "Library" }, { id: "wishlist", label: "Wishlist" },
-  { id: "stats", label: "Stats" }, { id: "friends", label: "Friends" }, { id: "backlog", label: "Backlog", off: true }, { id: "recommended", label: "Recommended", off: true }, { id: "calendar", label: "Calendar", off: true }, { id: "challenges", label: "Challenges", off: true },
+  { id: "friends", label: "Friends" }, { id: "backlog", label: "Backlog", off: true }, { id: "recommended", label: "Recommended", off: true }, { id: "calendar", label: "Calendar", off: true }, { id: "challenges", label: "Challenges", off: true },
   { id: "next", label: "What next", off: true }, { id: "downloads", label: "Downloads", off: true }];
 const TABS_KEY = "shelf.tabs", SIDE_KEY = "shelf.side";
 let shownTabs = [];
@@ -24,7 +24,7 @@ function drawTabs() {
 }
 export function markTabs(page) {
   const has = t => shownTabs.includes(t);
-  const tab = has(page) ? page : page === "game" ? "library" : page === "app" ? "store" : ["friend", "player", "challenges"].includes(page) ? "friends" : page;
+  const tab = has(page) ? page : page === "game" ? "library" : page === "app" ? "store" : ["friend", "player", "challenges", "coop"].includes(page) ? "friends" : page;
   $$(".sh-tabs a").forEach(a => a.classList.toggle("on", a.dataset.tab === tab));
   $(".sh-tabs a.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
@@ -79,6 +79,7 @@ const TITLE_MENUS = () => ({
       { label: "Exit", on: () => P.api.close_choice("quit", false) }] : []),
   ],
   Friends: [
+    { label: "Co-op finder", on: () => P.go("coop") },
     { label: "Friend challenges", on: () => P.go("challenges") },
     { sep: true },
     { label: "Friends settings", on: () => P.go("settings/friends") },
@@ -162,7 +163,8 @@ export async function mount(root) {
   $("#shQ").oninput = P.debounce(e => { side.q = e.target.value.trim().toLowerCase(); drawSide(); }, 100);
   wireSideTools();
   $("#shMe").onclick = () => P.go("me");
-  $("#shStreak").onclick = () => P.go("stats");
+  wireMeMenu();
+  $("#shStreak").onclick = () => P.go("popped/stats");
   $("#shLowRes").onclick = () => P.go("settings/look");
   P.on("lowres", reason => {
     const b = $("#shLowRes"); b.hidden = !reason;
@@ -197,7 +199,21 @@ export async function mount(root) {
 export function drawMe() {
   const p = S.player;
   $("#shMe").innerHTML = `<span class="sh-me-n">${esc(p?.name || "Connect")}</span>`;
-  $("#shMe").classList.toggle("on", P.route.name === "me");
+  $("#shMe").classList.toggle("on", ["me", "popped"].includes(P.route.name));
+}
+/* Hover your name: your Steam profile or your Popped profile. A click opens the Steam one. */
+function wireMeMenu() {
+  const me = $("#shMe");
+  let timer = 0;
+  const open = () => {
+    if (!S.has_data || document.querySelector(".sh-menu.sh-memenu")) return;
+    const m = menu(me, [{ label: "Steam profile", on: () => P.go("me") }, { label: "Popped profile", on: () => P.go("popped") }, { label: "Challenges", on: () => P.go("popped/challenges") }, { label: "Timeline", on: () => P.go("popped/timeline") }, { label: "Records", on: () => P.go("popped/records") }]);
+    m?.classList.add("sh-memenu");
+    m?.addEventListener("mouseleave", () => { timer = setTimeout(closeMenu, 250); });
+    m?.addEventListener("mouseenter", () => clearTimeout(timer));
+  };
+  me.addEventListener("mouseenter", () => { clearTimeout(timer); timer = setTimeout(open, 180); });
+  me.addEventListener("mouseleave", () => { clearTimeout(timer); timer = setTimeout(() => { if (!document.querySelector(".sh-memenu:hover")) closeMenu(); }, 250); });
 }
 export async function drawStreak() {
   if (!S.has_data) return;

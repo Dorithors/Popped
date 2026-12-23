@@ -14,6 +14,7 @@ import owntags
 import backend
 import celebrate
 import challenges
+import coop
 import community
 import counters
 import desktop
@@ -40,6 +41,10 @@ import stream
 import ui_style
 import uisounds
 import updater
+import quests
+import records
+import timeline
+import xp
 
 
 VIEW_LOCK = threading.Lock()
@@ -63,6 +68,10 @@ class Api(
     guides.GuidesApi,
     moments.MomentsApi,
     plans.PlansApi,
+    xp.XpApi,
+    timeline.TimelineApi,
+    records.RecordsApi,
+    quests.QuestsApi,
     backlog.BacklogApi,
     owntags.OwnTagsApi,
     pergame.PerGameApi,
@@ -75,6 +84,7 @@ class Api(
     community.ReaderApi,
     alerts.AlertsApi,
     challenges.ChallengesApi,
+    coop.CoopApi,
     discord_rpc.DiscordApi,
 ):
     """Everything the UI calls."""
@@ -150,6 +160,7 @@ class Api(
             "downloads": downloads,
             "wishlist": {k: b.wishlist.get(k) for k in ("running", "done", "total", "error")},
             "session": b.session_status(),
+            "unlocks": b.unlocks_seen,
             "low_res": b.low_res(),
             "quiet": bool(b.settings["quiet"]),
             "alerts": b.ui_hooks["alerts"].fresh() if "alerts" in b.ui_hooks else 0,

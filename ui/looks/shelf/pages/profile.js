@@ -2,6 +2,9 @@
 import { I, lvlColor, pctBar } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, esc = P.esc;
 
+/* Steam · Popped, under the level box of your own profile. */
+export const profSwitch = on => `<nav class="sp-switch" aria-label="Which profile">${[["steam", "#/me", "Steam"], ["popped", "#/popped", "Popped"]]
+  .map(([k, h, l]) => `<a href="${h}" class="${k === on ? "on" : ""}" ${k === on ? 'aria-current="page"' : ""}>${l}</a>`).join("")}</nav>`;
 export function spShell(o) {
   return `<div class="sp ${o.state ? "st-" + o.state : ""}"><div class="sp-bg" id="spBg"></div>
     <div class="sp-wrap">
@@ -10,7 +13,7 @@ export function spShell(o) {
         <div class="sp-id"><h1>${esc(o.name || "")}</h1><div class="sp-real" id="spReal"></div><div class="sp-summary" id="spSummary"></div></div>
         <div class="sp-lv">
           <div class="sp-lv-row" ${o.level != null ? "" : "hidden"}>Level ${o.level != null ? `<span class="sh-lvl" style="border-color:${lvlColor(o.level)}">${o.level}</span>` : `<span class="sh-lvl">?</span>`}</div>
-          ${o.xpBar || ""}<div id="spBadge"></div>
+          ${o.xpBar || ""}${o.switch ? profSwitch(o.switch) : ""}<div id="spBadge"></div>
           <div class="sp-acts">${o.actions || ""}</div></div>
       </header>
       ${o.tabs || ""}
@@ -19,18 +22,18 @@ export function spShell(o) {
     </div></div>`;
 }
 /* Extras from the public profile page. */
-export async function spFill(root, sid, { comments = true, side = true } = {}) {
+export async function spFill(root, sid, { comments = true, side = true, bg: useBg = true, summary = true } = {}) {
   const c = await P.data.community(sid).catch(() => null);
   if (!c || !root.isConnected) return;
   const lvEl = $(".sp-lv-row .sh-lvl", root);   // Private profile: level from the page.
   if (lvEl && lvEl.textContent === "?" && c.level != null) { lvEl.textContent = c.level; lvEl.style.borderColor = lvlColor(c.level); lvEl.parentElement.hidden = false; }
   const bg = $("#spBg", root);
-  if (c.bg_video && (c.bg_video.webm || c.bg_video.mp4)) {
+  if (!useBg) { /* Your Popped profile has its own background. */ } else if (c.bg_video && (c.bg_video.webm || c.bg_video.mp4)) {
     bg.innerHTML = `<video ${P.lowRes ? "" : "autoplay"} muted loop playsinline poster="${esc(P.cached(c.bg_video.poster))}">${c.bg_video.webm ? `<source src="${esc(c.bg_video.webm)}" type="video/webm">` : ""}${c.bg_video.mp4 ? `<source src="${esc(c.bg_video.mp4)}" type="video/mp4">` : ""}</video>`;
   } else if (c.bg_image) bg.style.backgroundImage = `url('${P.cached(c.bg_image)}')`;
   if (c.frame) { const f = $("#spFrame", root); f.src = P.cached(c.frame); f.hidden = false; }
   $("#spReal", root).innerHTML = [c.real_name ? `<bdi>${esc(c.real_name)}</bdi>` : "", c.location ? `${c.flag ? `<img src="${esc(P.cached(c.flag))}" alt="">` : ""}${esc(c.location)}` : ""].filter(Boolean).join(" · ");
-  $("#spSummary", root).innerHTML = c.summary || "";
+  if (summary) $("#spSummary", root).innerHTML = c.summary || "";
   if (c.fav_badge) $("#spBadge", root).innerHTML = `<div class="sp-fb"><img src="${esc(P.cached(c.fav_badge.icon))}" alt=""><div><b>${esc(c.fav_badge.name)}</b><span>${esc(c.fav_badge.xp)}</span></div></div>`;
   const x = $("#spSideX", root);
   if (side && x) {
