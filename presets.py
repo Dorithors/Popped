@@ -27,7 +27,7 @@ import ui_style
 PARTS = {
     "style": {
         "view": ("popped.style", "popped.css"),
-        "settings": ("theme", "text_size", "nav_sounds", "menu_sounds"),
+        "settings": ("theme", "text_size", "full_text", "nav_sounds", "menu_sounds"),
     },
     "popups": {
         "view": (),
@@ -50,16 +50,17 @@ PARTS = {
         ),
     },
 }
-NOT_SHARED = {"text_size", "notify.volume"}  # These fit your screen and your ears.
+NOT_SHARED = {"text_size", "full_text", "notify.volume"}  # These fit your screen and your ears.
 STYLES = ("steam", "ps3", "ps4", "ps5", "x360", "xone", "xseries")
 CORNERS = [f"{a}-{b}" for a in ("top", "bottom") for b in ("left", "center", "right")]
 CHOICES = {
     "theme": ("dark", "light", "system"),
     "text_size": backend.TEXT_SIZES,
+    "full_text": backend.FULL_TEXT_SIZES,
     "notify.style": STYLES,
     "notify.position": ("default", *CORNERS),
     "home_feed": ("news", "changelogs"),
-    "companion.mode": ("auto", "window", "overlay"),
+    "companion.mode": ("auto", "window", "overlay", "panel"),
 }
 LIMITS = {
     "notify.scale": (0.6, 1.6),

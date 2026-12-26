@@ -4,17 +4,20 @@ import { dropAt, HINT, ICON, KINDS, statusGames } from "../backlog.js";
 import { sortable } from "../layout.js";
 import { openRoulette } from "../roulette.js";
 import { diffTag, I } from "../shared.js";
+import { retroBar } from "./retro.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
-const card = g => `<a class="sh-bl-card" href="#/game/${g.appid}" data-appid="${g.appid}" draggable="false">
+const card = g => `<a class="sh-bl-card" href="${P.gameHref(g.appid)}" data-appid="${g.appid}" draggable="false">
   ${P.img(g, "header", { cls: "sh-bl-art", fallback: "letter" })}
   <div class="sh-bl-b"><b>${esc(g.name)}</b>
-    ${g.no_ach ? `<em>No achievements</em>` : `<div class="sh-bl-p"><i style="width:${Math.max(0, Math.min(100, g.pct || 0)).toFixed(1)}%"></i></div>
+    ${g.retro ? `<div class="sh-bl-rt">${retroBar(g)}</div><em>${esc(g.console)} · ${g.unlocked}/${g.total_ach}</em>` : g.no_ach ? `<em>No achievements</em>` : `<div class="sh-bl-p"><i style="width:${Math.max(0, Math.min(100, g.pct || 0)).toFixed(1)}%"></i></div>
     <em>${g.done ? "100%" : `${g.unlocked}/${g.total_ach}`}${g.est_left_h != null && !g.done ? ` · ${P.hrs(g.est_left_h)} left` : ""}</em>${g.done ? "" : diffTag(g)}`}</div></a>`;
 
 export async function pBacklog(main, arg) {
   if (!S.has_data) return pConnect(main);
-  const L = await P.data.lib();
+  // Retro games are in the same columns.
+  const [steam, retro] = await Promise.all([P.data.lib(), P.retroOn() ? P.data.retro().catch(() => null) : null]);
+  const L = { ...steam, games: [...steam.games, ...(retro?.games || [])] };
   if (P.route.name !== "backlog") return;
   const cols = KINDS.map(k => [k, statusGames(L, k)]), n = cols.reduce((t, c) => t + c[1].length, 0);
   main.innerHTML = `<div class="sh-page sh-blpage"><div class="sh-bl-head"><h1>Your backlog</h1>

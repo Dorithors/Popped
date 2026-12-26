@@ -4,7 +4,7 @@ What i have planned, in order. There are no dates, each version comes out when i
 
 ![Popped's roadmap at a glance](docs/images/roadmap.png)
 
-**1.0 is when Shelf, the first look, is complete.** After 1.0, each new look gets its own release.
+**1.0 is out: Shelf, the first look, is complete!** From here, each new look gets its own release.
 
 ## 0.1: first release ✓
 
@@ -15,7 +15,7 @@ What i have planned, in order. There are no dates, each version comes out when i
 - Windows installer with everything included, and automatic or manual updates from GitHub Releases.
 - Safe updates: a restore point of your data before every update, and a way to go back to the previous version.
 
-## Toward 1.0: finishing Shelf
+## Toward 1.0: finishing Shelf ✓
 
 ### 0.2: Polish and reporting problems ✓
 - [x] **Report a problem:** collects `error.log` and system details into one file to attach to a GitHub issue. Nothing is sent by itself.
@@ -91,36 +91,35 @@ Everything else:
 - [x] **Hunter card:** your Popped profile as a card, with your level, title and favourite art.
 - [x] **Co-op finder:** friends who still need the same multiplayer or co-op achievements as you.
 
-### 0.8: Store, Steam and RetroAchievements
-- [ ] **Achievement filters in the store:** browse by "easy 100%", "under 10 hours to 100%" or "no online achievements".
-- [ ] **Steam sale calendar:** upcoming Steam sales and Next Fest in the calendar, with wishlist reminders.
-- [ ] **Family Sharing:** games shared with you through Steam Family, with their achievements.
+## 1.0: Shelf feature-complete ✓
+
+The last part before the other looks, in one release.
+- [x] **Controller support:** every page, menu and dialog works with an Xbox, PlayStation or Switch Pro controller, and with any other type through Steam Input. The home button opens the companion during a game, or pick your own buttons.
+- [x] **Companion overlay:** like Steam's, with your overview, map, checklist, guides, notes and counters in windows over your game, also easy to use with a controller.
+- [x] **Full screen:** with F11 or from Big Picture, with bigger text for the couch.
+- [x] **Achievement filters in the store:** browse by difficulty, time to 100%, number of achievements, "no online achievements" and more.
+- [x] **Steam sale calendar:** Steam's sales, Next Fest and themed fests in the calendar, with a reminder for the ones you pick.
 
 RetroAchievements:
-- [ ] Your RetroAchievements profile next to Steam: retro games, their achievements and progress.
-- [ ] Shown in **their own section** by default, with an option to mix them into Library and Stats.
-- [ ] Popups when you unlock something in an emulator.
+- [x] A Retro tab with your games from RetroAchievements: box art, consoles, and your progress in hardcore and softcore.
+- [x] They work in your backlog and on Home and, if you want, in your timeline and history.
+- [x] Popped's popups when you unlock something in an emulator (off until you turn it on).
 
-### 0.9: Easier to get
-- [ ] A winget package (`winget install Popped`).
-
-## 1.0: Shelf feature-complete
-
-Everything above is done, with one finished look.
+Right after 1.0: a winget package (`winget install Popped`).
 
 ## After 1.0: the other looks
 
 Every look has its own layout with every feature, not just new colours. Each look also has its own popup style.
-- **Gamepad navigation:** every look after Shelf gets it, starting with Couch.
+- **Controllers:** they work in every look, like in Shelf.
 
 | Version | Look | Inspired by | Popup style |
 |---|---|---|---|
-| 1.1 | **Couch** | Steam Big Picture / Steam Deck | Steam |
-| 1.2 | **Spotlight** | PS5 home screen | PS5 |
-| 1.3 | **Dashboard** | Xbox Series home screen | Xbox Series |
-| 1.4 | **Crossbar** | PS3 XMB (wave colour changes with the month and time of day) | PS3 |
-| 1.5 | **Tiles** | Xbox One (2015): Guide column and recent tiles | Xbox One |
-| 1.6 | **Channels** | Xbox 360 NXE (2008): vertical channels, tilted tiles | Xbox 360 |
-| 1.7 | **Blades** | Xbox 360 Blades (2005): coloured horizontal blades | Xbox 360 |
+| 2.0 | **Couch** | Steam Big Picture / Steam Deck | Steam |
+| 3.0 | **Spotlight** | PS5 home screen | PS5 |
+| 4.0 | **Dashboard** | Xbox Series home screen | Xbox Series |
+| 5.0 | **Crossbar** | PS3 XMB (wave colour changes with the month and time of day) | PS3 |
+| 6.0 | **Tiles** | Xbox One (2015): Guide column and recent tiles | Xbox One |
+| 7.0 | **Channels** | Xbox 360 NXE (2008): vertical channels, tilted tiles | Xbox 360 |
+| 8.0 | **Blades** | Xbox 360 Blades (2005): coloured horizontal blades | Xbox 360 |
 
 Couch's menu sounds can come from your own Steam install, the same way the Steam popup sound already does.

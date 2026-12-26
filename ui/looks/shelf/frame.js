@@ -10,13 +10,14 @@ import { closeMenu, I, menu, openMenu, pctBar } from "./shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 /* Top tabs. off: hidden until you turn it on. */
-const TABS = [{ id: "home", label: "Home" }, { id: "store", label: "Store" }, { id: "library", label: "Library" }, { id: "wishlist", label: "Wishlist" },
+const TABS = [{ id: "home", label: "Home" }, { id: "store", label: "Store" }, { id: "library", label: "Library" }, { id: "retro", label: "Retro", when: () => P.retroOn() }, { id: "wishlist", label: "Wishlist" },
   { id: "friends", label: "Friends" }, { id: "backlog", label: "Backlog", off: true }, { id: "recommended", label: "Recommended", off: true }, { id: "calendar", label: "Calendar", off: true }, { id: "challenges", label: "Challenges", off: true },
   { id: "next", label: "What next", off: true }, { id: "downloads", label: "Downloads", off: true }];
+const tabsNow = () => TABS.filter(t => !t.when || t.when());
 const TABS_KEY = "shelf.tabs", SIDE_KEY = "shelf.side";
 let shownTabs = [];
 function drawTabs() {
-  const L = readLayout(TABS_KEY), tabs = inOrder(TABS, L.order).filter(t => isOn(t, L));
+  const L = readLayout(TABS_KEY), tabs = inOrder(tabsNow(), L.order).filter(t => isOn(t, L));
   $$(".sh-tabs a").forEach(a => a.remove());
   $("#shMe").insertAdjacentHTML("beforebegin", tabs.map(t => `<a href="#/${t.id}" data-tab="${t.id}">${esc(L.names[t.id] || t.label)}</a>`).join(""));
   shownTabs = tabs.map(t => t.id);
@@ -29,10 +30,11 @@ export function markTabs(page) {
   $(".sh-tabs a.on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 export function customizeTabs(id) {
-  const p = openPanel($(".sh-tabs"), { key: TABS_KEY, title: "Tabs", hint: "Drag to reorder, type to rename.", names: true, atLeast: 1, items: () => TABS, changed: drawTabs });
+  const p = openPanel($(".sh-tabs"), { key: TABS_KEY, title: "Tabs", hint: "Drag to reorder, type to rename.", names: true, atLeast: 1, items: tabsNow, changed: drawTabs });
   if (id) $(`[data-id="${id}"] input`, p)?.focus();
 }
 function wireTabs() {
+  P.on("settings", () => { if (shownTabs.includes("retro") !== P.retroOn()) drawTabs(); });   // RetroAchievements was connected or not any more.
   new ResizeObserver(() => $("#shMe").classList.toggle("over", $(".sh-tabs").scrollWidth > $(".sh-tabs").clientWidth)).observe($(".sh-tabs"));
   $(".sh-tabs").onwheel = e => { $(".sh-tabs").scrollLeft += e.deltaY; };   // More tabs than fit.
   $(".sh-tabs").oncontextmenu = e => {
@@ -74,6 +76,7 @@ const TITLE_MENUS = () => ({
     { sep: true },
     { label: "Refresh from Steam", hint: "F5", on: () => P.actions.refresh(false) },
     { label: "Full refresh", hint: "downloads everything again", on: () => P.actions.refresh(true) },
+    ...(P.IS_APP ? [{ sep: true }, { label: S.full ? "Leave full screen" : "Full screen", hint: P.keyText("fullscreen"), on: () => P.fullScreen() }] : []),
     ...(S.frame === "custom" ? [{ sep: true },
       { label: "Hide to tray", on: () => P.api.close_choice("tray", false) },
       { label: "Exit", on: () => P.api.close_choice("quit", false) }] : []),

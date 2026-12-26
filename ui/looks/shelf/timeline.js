@@ -24,13 +24,16 @@ function when(c) {
 const off = n => n < 60 ? `${Math.round(n / 7)} weeks` : n < 700 ? `${Math.round(n / 30.4)} months` : `${Math.round(n / 365)} years`;
 const took = n => !n ? "" : n === 1 ? "in one day" : n < 60 ? `in ${n} days` : `in ${off(n)}`;
 const icon = a => `<i class="tl-ic" style="background-image:url('${esc(P.cached(a.icon))}')"></i>`;
-const openAch = k => { sessionStorage.setItem("popped.openAch", k); P.go(`game/${k.split(":")[0]}`); };
+const openAch = k => {
+  if (k[0] === "-") { sessionStorage.setItem("popped.retroAch", k.slice(1)); return P.go(`retro/${k.slice(1).split(":")[0]}`); }
+  sessionStorage.setItem("popped.openAch", k); P.go(`game/${k.split(":")[0]}`);
+};
 
 function mark(m, x) {
   const row = (pic, title, sub, attr = "") => `<li${attr}>${pic}<span><b>${title}</b><em>${sub}</em></span><time>${fmt(day(m.t), { day: "numeric", month: "short" })}</time></li>`;
   const gl = svg => `<i class="tl-ic gl">${svg}</i>`;
-  if (m.kind === "perfect") return row(gl(I.trophy), `100% in <a href="#/game/${m.appid}">${esc(m.name)}</a>`, [m.nth ? `Your ${P.nth(m.nth)} perfect game` : "", took(m.days)].filter(Boolean).join(", "), ' class="pf"');
-  if (m.kind === "round") return row(icon(m.a), m.n === 1 ? "Your first achievement" : `Your ${nf(m.n)}th achievement`, `<a href="#/game/${m.a.appid}" data-ach="${esc(`${m.a.appid}:${m.a.api}`)}">${esc(m.a.name)}</a> · ${esc(m.a.game)}`);
+  if (m.kind === "perfect") return row(gl(I.trophy), `${m.mastered ? "Mastered" : "100% in"} <a href="${P.gameHref(m.appid)}">${esc(m.name)}</a>`, [m.nth ? `Your ${P.nth(m.nth)} perfect game` : "", took(m.days)].filter(Boolean).join(", "), ' class="pf"');
+  if (m.kind === "round") return row(icon(m.a), m.n === 1 ? "Your first achievement" : `Your ${nf(m.n)}th achievement`, `<a href="${P.gameHref(m.a.appid)}" data-ach="${esc(`${m.a.appid}:${m.a.api}`)}">${esc(m.a.name)}</a> · ${esc(m.a.game)}`);
   if (m.kind === "streak") return row(gl(I.streak), `${m.n} days in a row with an unlock`, m.best ? "Your longest streak" : "Your longest streak so far");
   if (m.kind === "record") { const [t, s] = recordText(m); return row(gl(I.flag), t, s, ' class="rec"'); }
   if (m.kind === "title") return row(gl(I.star), `New title: ${esc(m.title)}`, "On your Popped profile");
@@ -48,7 +51,7 @@ function chapter(c, i, x, flip) {
   const facts = [`${P.plural(c.n, "unlock")} in ${P.plural(c.all_games, "game")}`, c.days > 1 ? `${c.days} days with an unlock` : "", c.levels ? `level ${c.levels[0]} to ${c.levels[1]}` : ""].filter(Boolean);
   return `<section class="tl-ch" data-i="${i}" data-y="${y}">
     <div class="tl-art">${P.img({ appid: c.appid, name: c.name }, "hero", { fallback: "hide" })}
-      <div><span>${esc(when(c))}</span><h2><a href="#/game/${c.appid}">${esc(c.name)}</a></h2><p>${facts.join(" · ")}</p></div>
+      <div><span>${esc(when(c))}</span><h2><a href="${P.gameHref(c.appid)}">${esc(c.name)}</a></h2><p>${facts.join(" · ")}</p></div>
       <button class="sh-btn small" data-all>See the unlocks</button></div>
     <div class="tl-body">
       <div class="tl-games">${c.games.map(g => `<button data-game="${g.appid}" title="${esc(g.name)}">${P.img(g, "header", { alt: g.name, fallback: "text" })}<span>${g.done ? I.trophy : ""}${nf(g.n)}</span></button>`).join("")}
@@ -56,7 +59,7 @@ function chapter(c, i, x, flip) {
       ${c.months.length > 1 ? `<div class="tl-months">${order(c.months).map(m => `<button data-month="${m.s}" ${m.n ? "" : "disabled"} title="${esc(fmt(day(m.s), { month: "long", year: "numeric" }))}: ${P.plural(m.n, "unlock")}"><span>${fmt(day(m.s), { month: "short" })}</span><i><i style="width:${m.n / big * 100}%"></i></i><b>${m.n}</b></button>`).join("")}</div>` : ""}
       ${marks.length || c.notes.length ? `<ul class="tl-marks">${marks.map(m => mark(m, x)).join("")}${order(c.notes).map(noteRow).join("")}</ul>` : ""}
       ${c.rare.length || badges.length ? `<div class="tl-two">
-        ${c.rare.length ? `<div class="tl-rare"><h4>Rarest${c.ultra ? `<span>${c.ultra} ultra rare</span>` : ""}</h4><div>${c.rare.map(a => `<a href="#/game/${a.appid}" data-ach="${esc(`${a.appid}:${a.api}`)}" title="${esc(a.name)} · ${esc(a.game)}">${icon(a)}<span>${a.pct}%</span></a>`).join("")}</div></div>` : ""}
+        ${c.rare.length ? `<div class="tl-rare"><h4>Rarest${c.ultra ? `<span>${c.ultra} ultra rare</span>` : ""}</h4><div>${c.rare.map(a => `<a href="${P.gameHref(a.appid)}" data-ach="${esc(`${a.appid}:${a.api}`)}" title="${esc(a.name)} · ${esc(a.game)}">${icon(a)}<span>${a.pct}%</span></a>`).join("")}</div></div>` : ""}
         ${badges.length ? `<div class="tl-badges"><h4>Badges</h4><div>${badges.slice(-HEXES).map(m => { const b = x.badges.find(b => b.id === m.id); return `<a href="#/popped/badges" title="${esc(m.name)} · ${BADGE_STEPS[m.step]}">${hexBadge(b?.icon || "star", m.step + 1, 38)}</a>`; }).join("")}${badges.length > HEXES ? `<em>+${badges.length - HEXES}</em>` : ""}</div></div>` : ""}</div>` : ""}
     </div></section>`;
 }
@@ -118,7 +121,7 @@ export async function timelineTab(root, x) {
   async function unlocks(title, start, end, appid) {
     const ov = P.overlay(`<div class="sh-dlg tl-dlg"><header><h3>${esc(title)}</h3><button class="sh-ico" data-x title="Close (Esc)">${I.x}</button></header>
       <div class="tl-ul"><p class="sh-dim">Loading…</p></div>
-      <footer>${appid ? `<a class="sh-link" href="#/game/${appid}">Game page</a>` : "<span></span>"}<button class="sh-btn" data-x>Done</button></footer></div>`);
+      <footer>${appid ? `<a class="sh-link" href="${P.gameHref(appid)}">Game page</a>` : "<span></span>"}<button class="sh-btn" data-x>Done</button></footer></div>`);
     $$("[data-x]", ov).forEach(b => b.onclick = () => P.closeOverlay());
     const list = $(".tl-ul", ov);
     let n = 0, last = "";
@@ -169,9 +172,9 @@ export async function drawToday(el) {
   if (!years.length) return;
   el.innerHTML = `<header><h3>On this day</h3><a class="sh-link" href="#/popped/timeline">Timeline</a></header>
     ${years.slice(0, 4).map(y => `<div class="tl-day"><h4>${y.year}<span>${P.plural(y.ago, "year")} ago</span></h4>
-      ${y.done.map(g => `<a href="#/game/${g.appid}"><i class="tl-ic gl pf">${I.trophy}</i><span><b>100% in ${esc(g.name)}</b></span></a>`).join("")}
+      ${y.done.map(g => `<a href="${P.gameHref(g.appid)}"><i class="tl-ic gl pf">${I.trophy}</i><span><b>${g.mastered ? "Mastered" : "100% in"} ${esc(g.name)}</b></span></a>`).join("")}
       ${y.notes.map(t => `<p><i class="tl-ic gl">${I.note}</i><span><b>${esc(t)}</b></span></p>`).join("")}
-      ${y.ach.map(a => `<a href="#/game/${a.appid}" data-ach="${esc(`${a.appid}:${a.api}`)}">${icon(a)}<span><b>${esc(a.name)}</b><em>${esc(a.game)}${a.pct == null ? "" : ` · ${a.pct}%`}</em></span></a>`).join("")}
+      ${y.ach.map(a => `<a href="${P.gameHref(a.appid)}" data-ach="${esc(`${a.appid}:${a.api}`)}">${icon(a)}<span><b>${esc(a.name)}</b><em>${esc(a.game)}${a.pct == null ? "" : ` · ${a.pct}%`}</em></span></a>`).join("")}
       ${y.n > y.ach.length ? `<em class="tl-rest">and ${P.plural(y.n - y.ach.length, "more unlock")}</em>` : ""}</div>`).join("")}`;
   $$("[data-ach]", el).forEach(a => a.onclick = e => { if (e.ctrlKey || e.shiftKey) return; e.preventDefault(); openAch(a.dataset.ach); });
 }

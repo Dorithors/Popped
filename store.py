@@ -16,6 +16,7 @@ from html.parser import HTMLParser
 
 import backend
 import feeds
+import refresh
 
 TTL = {"front": 3600, "hunt": 12 * 3600, "app": 6 * 3600, "search": 600}
 GLOBAL_PCT = f"{backend.STEAM_API}/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/"
@@ -619,6 +620,7 @@ LIST_SORTS = {
 }
 LIST_PRICES = {"free": "free", "5": 5, "10": 10, "20": 20}
 PAGE = 50
+LAST_START = 50000
 LIST_CACHE: dict[str, tuple[float, dict]] = {}  # In memory only: pages change often.
 
 
@@ -658,10 +660,103 @@ def list_params(q: dict, cc: str) -> dict:
     return params
 
 
+# Achievement filters. Steam can't search on these, so they're checked after each page.
+MANY_FINISH = 25  # "Many players finish it": % of Steam Hunters' players with the 100%.
+FEW_ACH, MANY_ACH = 20, 100
+ACH_MEM: dict[int, tuple[float, dict]] = {}  # appid -> (fetched, facts), in memory.
+
+
+def ach_filters(b, q: dict) -> dict:
+    """The achievement filters that are on. Those from Steam Hunters only while it's on."""
+    out: dict = {}
+    if q.get("diff") in ("easy", "moderate", "hard", "brutal"):
+        out["diff"] = q["diff"]
+    if q.get("offline"):
+        out["offline"] = True
+    if q.get("count") in ("few", "normal", "many"):
+        out["count"] = q["count"]
+    if sh_on(b):
+        if str(q.get("hours") or "") in ("5", "10", "20", "50"):
+            out["hours"] = int(q["hours"])
+        out.update({k: True for k in ("finish", "doable", "nodlc") if q.get(k)})
+    return out
+
+
+def ach_facts(appids: list[int]) -> dict[int, dict]:
+    """Number of achievements, difficulty % and online ones per game, kept in memory for a day."""
+    now = time.time()
+
+    def one(appid):
+        hit = ACH_MEM.get(appid)
+        if hit and now - hit[0] < SH_MEM_TTL:
+            return appid, hit[1]
+        achs = keyless_achievements(appid)
+        if not achs:  # No answer, or no achievements: not remembered.
+            return appid, None
+        pcts = [a["pct"] for a in achs if a["pct"] is not None]
+        online = refresh.FLAG_RULES["online"]
+        facts = {
+            "n": len(achs),
+            "pct": backend.hunt_pct(pcts, pcts),
+            "online": sum(1 for a in achs if online.search(f"{a['name']} {a['desc']}")),
+        }
+        ACH_MEM[appid] = (now, facts)
+        return appid, facts
+
+    with ThreadPoolExecutor(12) as pool:
+        out = {a: f for a, f in pool.map(one, appids) if f}
+    if len(ACH_MEM) > 5000:
+        for a, _ in sorted(list(ACH_MEM.items()), key=lambda kv: kv[1][0])[:1000]:
+            ACH_MEM.pop(a, None)
+    return out
+
+
+def ach_match(b, items: list[dict], f: dict) -> list[dict]:
+    """The games that pass every achievement filter. Unknown numbers don't pass."""
+    if {"hours", "finish", "doable", "nodlc"} & set(f) and items:
+        got = sh_rows(b, [x["appid"] for x in items])
+        if not any(x["appid"] in SH_MEM for x in items):
+            raise RuntimeError("Steam Hunters didn't answer. Try again in a moment.")
+
+        def fits(sh):
+            return bool(
+                sh
+                and ("hours" not in f or (sh["median_h"] and sh["median_h"] < f["hours"]))
+                and ("finish" not in f or (sh["perfect_rate"] or 0) >= MANY_FINISH)
+                and ("doable" not in f or not sh["unobtainable"])
+                and ("nodlc" not in f or dlc_note(sh) != "paid")
+            )
+
+        items = [x for x in items if fits(got.get(x["appid"]))]
+    if {"diff", "offline", "count"} & set(f) and items:
+        facts = ach_facts([x["appid"] for x in items])
+        if not facts and len(items) >= 5:
+            raise RuntimeError("Steam didn't answer. Try again in a moment.")
+        out = []
+        for x in items:
+            a = facts.get(x["appid"])
+            if not a:
+                continue
+            diff = b.difficulty(a["pct"], False)
+            size = "few" if a["n"] <= FEW_ACH else "many" if a["n"] > MANY_ACH else "normal"
+            if (
+                ("diff" not in f or diff == f["diff"])
+                and ("offline" not in f or not a["online"])
+                and ("count" not in f or size == f["count"])
+            ):
+                out.append({**x, "diff": diff})
+        items = out
+    return items
+
+
 def listing(b, q: dict, start: int, cc: str, force=False) -> dict:
-    """One page of a store list. Hiding owned or wishlisted games happens here, after Steam."""
+    """One page of a store list. Hiding owned or wishlisted games and the achievement filters
+    happen here, after Steam."""
     q = q if isinstance(q, dict) else {}
-    start = max(0, min(int(start or 0), 5000))
+    start = max(0, min(int(start or 0), LAST_START))
+    wanted = ach_filters(b, q)
+    if wanted:
+        q = {**q, "ach": True}
     try:
         params = list_params(q, cc)
     except RuntimeError as e:
@@ -709,8 +804,13 @@ def listing(b, q: dict, start: int, cc: str, force=False) -> dict:
         items = [x for x in items if not x["owned"]]
     if q.get("hide_wished"):
         items = [x for x in items if not x["wished"]]
+    if wanted:
+        try:
+            items = ach_match(b, items, wanted)
+        except RuntimeError as e:
+            return {"items": [], "total": 0, "next": None, "error": str(e)}
     total = result.get("total") or 0
-    more = result.get("seen", 0) < total and result.get("seen", 0) > start
+    more = start < result.get("seen", 0) < total and start + PAGE <= LAST_START
     out = {"items": items, "total": total, "next": start + PAGE if more else None}
     return out
 

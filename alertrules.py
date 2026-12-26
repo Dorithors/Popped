@@ -15,6 +15,7 @@ KINDS = {
     "events": ("tracked", "pick"),
     "challenges": (),
     "deadlines": (),
+    "bells": (),  # Steam sales you rang the bell for.
     "streak": (),
 }
 DEFAULTS = {

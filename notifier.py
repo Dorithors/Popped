@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import backend
+import controller
 import ownpopup
 import pergame
 import sessions
@@ -25,6 +26,8 @@ STEAM64_BASE = 76561197960265728
 STEAM_APPS = r"Software\Valve\Steam\Apps"
 HELPERS = {1182480}  # EALink, runs next to every EA game.
 TOOLS = {250820, 431960, 1325860}  # SteamVR, Wallpaper Engine, VTube Studio: a game goes first.
+# When Popped started, in the registry's own time (100 ns steps since 1601).
+STARTED = int((time.time() + 11644473600) * 10_000_000)
 SCAN_SECONDS = 3  # Looking through every app takes about 8 ms, so not on every check.
 
 DEFAULT_NOTIFY = {
@@ -132,12 +135,12 @@ def steam_app_ids() -> list[int]:
         return []
 
 
-def scan_running() -> list[int]:
+def scan_running(since: int = 0) -> list[int]:
     """Apps Steam marks as running, the last one started first."""
     running = []
     for appid in steam_app_ids():
         app = steam_app(appid)
-        if app.get("Installed") and app.get("Running"):
+        if app.get("Installed") and app.get("Running") and app["changed"] >= since:
             running.append((app["changed"], appid))
     return [appid for _, appid in sorted(running, reverse=True)]
 
@@ -159,8 +162,13 @@ def running_apps() -> list[int]:
         return []  # Marks left behind by a crash don't count.
     scan = last_scan
     if scan[0] != named or time.monotonic() - scan[1] >= SCAN_SECONDS:
-        scan = last_scan = (named, time.monotonic(), scan_running())
+        # Popped itself, started through Steam, isn't a game. Then only marks made since it
+        # started count, because an older one can be left behind by a crash.
+        since = STARTED if named == controller.own_appid() else 0
+        scan = last_scan = (named, time.monotonic(), scan_running(since))
     apps = [named] + [appid for appid in scan[2] if appid != named]
+    if named == controller.own_appid():
+        apps.remove(named)
     # sorted() keeps the order, so this only moves the tools to the back.
     return sorted((a for a in apps if a not in HELPERS), key=lambda a: a in TOOLS)
 

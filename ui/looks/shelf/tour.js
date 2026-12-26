@@ -48,7 +48,7 @@ export const TOUR = [
     extra: { label: "Show a test popup", on: () => P.settingsApi.testPopup() } },
   { part: "While you play", route: "settings/companion", el: [".sh-srow:has(> .sh-sc[data-row=\"1\"])", ".sh-set"], title: "In-game companion",
     get text() { return `<p>Map, checklist, guides and notes for the game you're playing. It opens on your second monitor, or over the game with one monitor.</p>
-      ${P.keyOf("companion") ? `<p>Press ${P.keyCaps(P.keyOf("companion"))} to open and close it, also in a game.</p>` : ""}`; } },
+      ${P.keyOf("companion") ? `<p>Press ${P.keyCaps(P.keyOf("companion"))} to open and close it, also in a game. On a controller it's the home button.</p>` : ""}`; } },
   { part: "While you play", route: "home", el: ".sh-top-r", side: "bottom", title: "While a game runs",
     text: `<p>A timer shows up here with what you unlocked this session and your session goal. Your streak of days with an unlock sits next to it.</p>` },
 

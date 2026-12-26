@@ -42,7 +42,9 @@ import alertrules  # noqa: E402
 import backend  # noqa: E402
 import backup  # noqa: E402
 import api  # noqa: E402
+import controller  # noqa: E402
 import desktop  # noqa: E402
+import retro  # noqa: E402
 from notifier import OVERLAY_H, OVERLAY_W, Notifier, inline_sound, playing, running_appid  # noqa: E402
 
 try:
@@ -83,7 +85,10 @@ def parse_args():
         "--open", default="", help="open this page, e.g. library (the taskbar's list)"
     )
     parser.add_argument(
-        "file", nargs="?", default="", help="a .popped backup, .poppedpopup design, .poppedguide guide or .poppedplan hunt plan to open"
+        "file",
+        nargs="?",
+        default="",
+        help="a .popped backup, .poppedpopup design, .poppedguide guide or .poppedplan hunt plan to open",
     )
     return parser.parse_args()
 
@@ -145,23 +150,9 @@ class Overlay:
         if sys.platform != "win32":
             return
         try:
-            from System.Drawing import Color, ColorTranslator  # pyright: ignore[reportMissingImports]
-
             import winframe
 
-            def apply(form):
-                key = ColorTranslator.FromHtml(self.KEY)
-                if form.BackColor != key:
-                    form.BackColor = key
-                if form.TransparencyKey != key:
-                    form.TransparencyKey = key
-                page = form.browser.webview
-                if page.DefaultBackgroundColor != Color.Transparent:
-                    page.DefaultBackgroundColor = Color.Transparent
-                if win32:
-                    win32.dwm_plain(form.Handle.ToInt64())
-
-            winframe.on_gui(self.win, apply)
+            winframe.see_through(self.win)
         except Exception as error:  # noqa: BLE001  Popups still work, with a dark box behind them.
             print("overlay transparency unavailable:", error, file=sys.stderr)
 
@@ -431,10 +422,25 @@ def already_running(route: str = "") -> bool:
         url = f"http://127.0.0.1:{port}/show?data={artcache.instance_id()}"
         if route:
             url += "&route=" + urllib.parse.quote(route)
+        # Started through Steam while a normal copy runs: only this one gets Steam Input.
+        take_over = controller.from_steam() and not info.get("steam")
+        if take_over:
+            url += "&leave=1"
         answer = urllib.request.urlopen(url, timeout=2)
-        return answer.status == 204 and answer.headers.get("X-Popped") == "1"
+        ours = answer.status == 204 and answer.headers.get("X-Popped") == "1"
     except Exception:  # noqa: BLE001
         return False
+    if not (ours and take_over):
+        return ours
+    for _ in range(60):  # Up to 15 seconds, then start anyway.
+        time.sleep(0.25)
+        try:
+            with socket.create_connection(("127.0.0.1", int(port)), timeout=0.2):
+                pass
+        except OSError:
+            break
+    time.sleep(1)  # Its window lets go of the page's files last.
+    return False
 
 
 WINDOW_FILE = backend.DATA / "window.json"
@@ -452,6 +458,7 @@ class MainWindow:
         self.alert_sound = sound
         self.webview, self.b, self.icon_file = webview, b, icon_file
         self.quitting = False
+        self.auto_full = False  # Full screen because of Big Picture, not your own choice.
         self.start_hidden = start_hidden
         place = backend.load_json(WINDOW_FILE, {}) if win32 else {}
         self.place: dict = place if isinstance(place, dict) else {}
@@ -508,12 +515,19 @@ class MainWindow:
         alert_loop = alerts.Alerts(b, self.tray.notify).start()
         b.ui_hooks["visible"] = self.visible
         b.ui_hooks.update(show=self.show, hide=self.hide, quit=self.quit, alerts=alert_loop)
+        b.ui_hooks["leave"] = self.leave
         backup.AutoBackup(b, self.tray.notify).start()
         if b.updater:
             b.updater.on_offer = self.update_offer
         self.companion = companion_win.Companion(self.webview, self.api, b, UI)
         self.companion.on_window_key = self.toggle_window
         self.companion.start_hotkey()
+        b.ui_hooks["companion_visible"] = self.companion.visible
+        b.ui_hooks["companion_shape"] = self.companion.shape
+        self.controllers = controller.Controllers(
+            b, self.pad_windows, self.companion.pad_toggle
+        ).start()
+        b.ui_hooks["pad_pause"] = self.controllers.pause
         b.ui_hooks["hotkeys"] = self.companion.hotkeys
         b.ui_hooks.update(companion=self.companion.act, companion_auto=self.companion_auto)
         b.ui_hooks["companion_layout"] = self.companion.refit
@@ -580,7 +594,8 @@ class MainWindow:
             custom = not self.b.settings.get("native_titlebar")
             if custom:
                 winframe.enable_drag_regions(self.window)
-                self.b.ui_hooks["win"] = self.window_command
+            self.b.ui_hooks["win"] = self.window_command
+            self.b.ui_hooks["own_frame"] = custom
             winframe.on_end_session = self.end_session
             self.window.events.before_show += lambda: winframe.install(
                 self.hwnd(), caption=not custom
@@ -588,7 +603,13 @@ class MainWindow:
             self.window.events.before_show += lambda: winframe.put_back(
                 self.hwnd(), self.place.get("box")
             )
-            if self.place.get("max") and not self.start_hidden:
+            self.b.ui_hooks["full"] = self.full_screen
+            winframe.on_refit = self.apply_text_size
+            if self.start_hidden:
+                pass  # show() does it when you open the window.
+            elif self.start_full():
+                self.window.events.before_show += self.first_full
+            elif self.place.get("max"):
                 self.window.events.shown += lambda: winframe.command(self.hwnd(), "max")
             threading.Thread(target=self.place_loop, daemon=True, name="window-place").start()
             winframe.zoom_windows[self.window.uid] = self.b.settings["text_size"] / 100
@@ -606,6 +627,8 @@ class MainWindow:
         if not hwnd or (self.start_hidden and not win32.user32.IsWindowVisible(hwnd)):
             return
         place = winframe.place(hwnd)
+        if hwnd in winframe.full:  # Where it goes back to is what was saved before.
+            place = {**self.place, "full": True} if not self.auto_full else None
         if place and place != self.place:
             backend.save_json(WINDOW_FILE, place)
             self.place = place
@@ -638,9 +661,41 @@ class MainWindow:
         import winframe
 
         hwnd = self.hwnd()
+        if what == "max" and hwnd in winframe.full:
+            self.full_screen(False)
+            return True  # Like maximized: the button made the window smaller.
         if what != "state":
             winframe.command(hwnd, what)
         return winframe.is_max(hwnd)
+
+    def start_full(self) -> bool:
+        """Open full screen? When it was at the last quit, or when Big Picture starts Popped."""
+        self.auto_full = controller.big_picture() and bool(self.b.settings["full_big_picture"])
+        return self.auto_full or bool(self.place.get("full"))
+
+    def first_full(self):
+        """Full screen from the start. Not saved when it was Big Picture's idea."""
+        import winframe
+
+        winframe.set_full(self.window, self.hwnd(), True, bool(self.place.get("max")))
+
+    def full_screen(self, on=None) -> bool:
+        """Turns full screen on or off ("toggle" = the other one). Returns whether it's on."""
+        import winframe
+
+        hwnd = self.hwnd()
+        now = hwnd in winframe.full
+        want = not now if on == "toggle" else now if on is None else bool(on)
+        if want != now:
+            if want:
+                self.save_place()
+            else:  # First the normal text size: a bigger one needs a bigger window.
+                winframe.set_zoom(self.window, hwnd, self.b.settings["text_size"] / 100)
+            self.auto_full = False
+            winframe.set_full(self.window, hwnd, want)
+            if not want:  # Turned on, on_refit does it once the window has its size.
+                self.apply_text_size()
+        return hwnd in winframe.full
 
     def visible(self) -> bool:
         """Open and not minimised."""
@@ -681,7 +736,10 @@ class MainWindow:
             hwnd = self.hwnd() if win32 else None
             if hwnd and self.start_hidden:  # Started in the tray: opens for the first time.
                 self.start_hidden = False
-                if self.place.get("max"):
+                if self.start_full():
+                    self.first_full()
+                    self.apply_text_size()
+                elif self.place.get("max"):
                     import winframe
 
                     winframe.command(hwnd, "max")
@@ -695,7 +753,7 @@ class MainWindow:
                 self.window.restore()
             self.wake()  # The 3-second check may have run in between.
             if hwnd:
-                win32.user32.SetForegroundWindow(hwnd)
+                win32.focus(hwnd)
             if route:
                 self.window.evaluate_js(f"location.hash = {json.dumps(route)}")
             if (backend.ROOT / backup.OPEN).exists():
@@ -782,6 +840,16 @@ class MainWindow:
         threading.Thread(target=ask, daemon=True).start()
         return False
 
+    def pad_windows(self) -> list:
+        """The windows a controller can use, with their handles."""
+        return [(self.hwnd(), self.window), (self.companion.hwnd(), self.companion.win)]
+
+    def leave(self):
+        """Popped was started again through Steam: make room for that one."""
+        if self.b.updater:
+            self.b.updater.on_quit = lambda: None  # No update now, the new copy is waiting.
+        self.quit()
+
     def companion_done(self):
         """Closes the companion a moment after the game, in case the game just restarts."""
 
@@ -811,7 +879,8 @@ class MainWindow:
         """Text size from the settings; returns the percent used (smaller on a small screen)."""
         import winframe
 
-        used = winframe.set_zoom(self.window, self.hwnd(), self.b.settings["text_size"] / 100)
+        size = self.b.settings["full_text" if self.hwnd() in winframe.full else "text_size"]
+        used = winframe.set_zoom(self.window, self.hwnd(), size / 100)
         self.b.text_used = round(used * 100)
         return self.b.text_used
 
@@ -905,6 +974,7 @@ def run_window(
     overlay = Overlay(webview, b)
     overlay.create()
     b.notifier = Notifier(b, overlay.show)
+    retro.watch(b)
     b.ui_hooks["chime"] = overlay.chime
     start_stream(b)
     b.notifier.start()
@@ -1010,6 +1080,7 @@ class BrowserServer(ThreadingHTTPServer):
 def run_browser(b: backend.Backend, port: int = 0, open_tab: bool = True):
     pending: list[dict] = []
     b.notifier = Notifier(b, pending.append)
+    retro.watch(b)
     start_stream(b)
     b.notifier.start()
     server = BrowserServer(port, api.Api(b), pending)

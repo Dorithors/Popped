@@ -54,10 +54,15 @@ export function wireMenus() {
     const id = +(a.dataset.appid || a.getAttribute("href")?.match(/^#\/(?:game|app)\/(\d+)/)?.[1]);
     if (!id) return;
     e.preventDefault();
+    if (id < 0) {   // A retro game.
+      const [dot, pos] = at(e), g = (await P.data.retro().catch(() => null))?.games.find(x => x.appid === id);
+      return g && menu(dot, retroItems(g), { at: pos });
+    }
     const g = await ownedGame(id);
-    const [dot, pos] = at(e);
-    menu(dot, g ? gameItems(g, pos) : [{ label: "Store page", on: () => P.go(`app/${id}`) },
-      { label: "Add to wishlist in Steam", on: () => P.actions.openUrl(`steam://store/${id}`) }], { at: pos });
+    const [dot, pos] = at(e), no = a.closest(".sh-rc")?.querySelector(".sh-rc-x");   // On the Recommended page.
+    const skip = no ? [{ sep: true }, { label: "Not interested", on: () => no.click() }] : [];
+    menu(dot, g ? [...gameItems(g, pos), ...skip] : [{ label: "Store page", on: () => P.go(`app/${id}`) },
+      { label: "Add to wishlist in Steam", on: () => P.actions.openUrl(`steam://store/${id}`) }, ...skip], { at: pos });
   });
   document.addEventListener("dblclick", async e => {
     const row = e.target.closest?.(".sh-row[data-appid]"); if (!row) return;
@@ -65,6 +70,9 @@ export function wireMenus() {
     if (g) playItem(g).on();
   });
 }
+
+const retroItems = g => [{ label: "Achievements", on: () => P.go(`retro/${-g.appid}`) },
+  { label: "On RetroAchievements", on: () => P.actions.openUrl(`https://retroachievements.org/game/${-g.appid}`) }, { sep: true }, ...statusItems(g)];
 
 /* Friends: their page, Steam chat and their Steam profile. */
 function friendMenu(sid, a, e) {

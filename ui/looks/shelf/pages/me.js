@@ -101,7 +101,7 @@ let meBadgeKind = "all", meBadgeSort = P.kept("shelf.badgeSort", "date");
 async function meBadges(body) {
   body.innerHTML = `<div class="sh-dim">Loading badges…</div>`;
   const r = await P.data.meBadges();
-  if (P.route.name !== "me") return;
+  if (!body.isConnected) return;
   let extras = null;   // Drawn once, kept when the list is redrawn.
   const draw = () => {
     let list = r.badges.filter(x => meBadgeKind === "all" || (meBadgeKind === "game" ? x.appid : !x.appid));
@@ -133,7 +133,7 @@ async function meHistory(body) {
   let offset = 0, facets = false, total = 0;
   const load = async (append = false) => {
     const r = await P.data.meHistory(meH.q, meH.appid, meH.month, append ? offset : 0);
-    if (P.route.name !== "me") return;
+    if (!body.isConnected) return;
     if (!facets) {
       facets = true;
       $("#shHGame").innerHTML += r.games.map(g => `<option value="${g.appid}" ${String(g.appid) === meH.appid ? "selected" : ""}>${esc(g.name)} (${g.n})</option>`).join("");
@@ -148,7 +148,7 @@ async function meHistory(body) {
       const day = new Date(u.t * 1000).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
       const h = day !== lastDay ? `<div class="sh-me-day">${day}</div>` : "";
       lastDay = day;
-      return h + `<a class="sh-me-hrow" href="#/game/${u.appid}"><i class="sh-ficon" style="${u.icon ? `background-image:url('${esc(P.cached(u.icon))}')` : ""}"></i>
+      return h + `<a class="sh-me-hrow" href="${P.gameHref(u.appid)}"><i class="sh-ficon" style="${u.icon ? `background-image:url('${esc(P.cached(u.icon))}')` : ""}"></i>
         <div><b>${esc(u.name)}</b><span>${esc(u.desc || "")}</span></div><div class="sh-me-hg"><b>${esc(u.game)}</b><span>${u.pct != null ? `${u.pct}% · ${esc(P.rarity(u.pct))}` : ""}</span></div>
         <em>${new Date(u.t * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</em></a>`;
     }).join("");
@@ -169,7 +169,7 @@ async function meHistory(body) {
 async function meSessions(body) {
   body.innerHTML = `<div class="sh-dim">Loading sessions…</div>`;
   const r = await P.data.sessions(null);
-  if (P.route.name !== "me") return;
+  if (!body.isConnected) return;
   if (!r.count) { body.innerHTML = `<div class="sh-empty">No play sessions yet. Popped logs them while it's running.</div>`; return; }
   // Calendar of the last 26 weeks.
   const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - 7 * 26 + 1 - ((start.getDay() + 6) % 7));
@@ -193,7 +193,7 @@ async function meSessions(body) {
 async function meShots(body) {
   body.innerHTML = `<div class="sh-dim">Looking for screenshots…</div>`;
   const r = await P.data.screenshots(null);
-  if (P.route.name !== "me") return;
+  if (!body.isConnected) return;
   if (!r.games.length) { body.innerHTML = `<div class="sh-empty">No screenshots found. Press F12 in a game to take one.</div>`; return; }
   body.innerHTML = r.games.map(g => `<section class="sh-fp-sec sh-me-shots" data-app="${g.appid}"><h3><a href="#/${S.lib?.games?.some(x => x.appid === g.appid) ? "game" : "app"}/${g.appid}">${esc(g.name)}</a> <span class="sh-count">(${g.n})</span>
       <button class="sh-link" data-dir="${g.appid}">Show folder</button></h3><div class="sh-shots wide"><div class="sh-dim small">Loading…</div></div></section>`).join("");
@@ -208,7 +208,7 @@ async function meShots(body) {
 async function meYear(body, year) {
   body.innerHTML = `<div class="sh-dim">Adding up your year…</div>`;
   const y = await P.data.meYear(year ? +year : null);
-  if (P.route.name !== "me") return;
+  if (!body.isConnected) return;
   if (!y.year) { body.innerHTML = `<div class="sh-empty">No unlocks with dates yet.</div>`; return; }
   const diff = y.prev_unlocks ? Math.round(100 * (y.unlocks - y.prev_unlocks) / y.prev_unlocks) : null;
   const max = Math.max(1, ...y.months);

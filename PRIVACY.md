@@ -8,7 +8,8 @@ Everything is kept on your PC, in the country where you use it, in `%APPDATA%\Po
 - **Your Steam profile:** SteamID, the games you own, playtime, achievements and unlock times.
 - **Other Steam data:** store details, global unlock rates, and the public details of your Steam friends you compare with.
 - **What you add yourself:** notes, hunt plans, pins, goals, deadlines, shelves, your own times to 100%, map links and settings.
-- **Your keys:** your Steam Web API key and, if you add them, your SteamGridDB key, YouTube API key and Discord application ID. Backups never include the API keys.
+- **RetroAchievements (only if you connect it):** your name there, your games, achievements and unlock times.
+- **Your keys:** your Steam Web API key and, if you add them, your RetroAchievements key, SteamGridDB key, YouTube API key and Discord application ID. Backups never include the API keys.
 - **Caches:** game art and similar files. They fill up again by themselves.
 - **Logs:** a play-session log built from which game Steam is running, and `error.log` when something goes wrong.
 
@@ -23,9 +24,10 @@ Popped only fetches what it needs to show you, directly from your PC:
 | Service | What for | What it sends |
 |---|---|---|
 | Steam Web API (api.steampowered.com) | Your games, achievements, friends, wishlist, badges | Your API key and the SteamIDs being looked up |
-| Steam store and Steam Community | Store pages, prices, reviews, guides, discussions, public profiles, events, trading card sets, your public Steam inventory (cards you own) and card prices on the Steam Market | The pages being looked up, and your SteamID for your card sets and inventory |
+| Steam store and Steam Community | Store pages, prices, reviews, guides, discussions, public profiles, events, Steam's sale dates, trading card sets, your public Steam inventory (cards you own) and card prices on the Steam Market | The pages being looked up, and your SteamID for your card sets and inventory |
 | Steam's image servers | Game art and icons | Image addresses |
 | Steam Hunters (steamhunters.com, on by default, Settings › Refresh & art) | Times to 100%, achievements that can't be unlocked any more, hunter numbers in the store and on profiles | The IDs of your games and wishlist, the store games you open, and the SteamIDs of profiles you view |
+| RetroAchievements (optional, retroachievements.org) | Your retro games, achievements, their pictures and, if you turn it on, popups while an emulator is running | Your RetroAchievements key and name, and game IDs |
 | SteamGridDB (optional) | Art Steam doesn't have, art you pick yourself, Discord icons | Your SteamGridDB key and game IDs |
 | YouTube Data API (optional, googleapis.com) | Finding guide videos | Your YouTube API key and the search words (game and achievement names) |
 | YouTube's player (youtube-nocookie.com) | Playing a guide video you click | The video being played |

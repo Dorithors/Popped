@@ -325,6 +325,7 @@ class LiveApi:
             "running": running,
             "known": bool(g),
             "session": b.session_status(),
+            **(b.ui_hooks["companion_shape"]() if "companion_shape" in b.ui_hooks else {}),
             "settings": {
                 **{"mode": "auto", "hotkey": "Ctrl+Shift+Tab", "auto_open": False},
                 **(b.settings.get("companion") or {}),

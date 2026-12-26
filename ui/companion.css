@@ -4,6 +4,7 @@
   --c-t1: #dcdedf; --c-t2: #b8bcbf; --c-t3: #8b929a; --c-t4: #5f6770; --c-blue: #1a9fff; --c-blue2: #66c0f4; --c-green: #90ba3c; --c-gold: #e5c14a; --c-red: #e2503f;
   font-family: var(--font, "Motiva Sans", "Segoe UI", Arial, sans-serif);
 }
+html:has(#cp:empty), html:has(#cp:empty) body { background: transparent !important; } /* Not drawn yet: nothing over the game. */
 html, body { margin: 0; height: 100%; background: var(--c-bg); color: var(--c-t1); font-size: 13px; overflow: hidden; }
 a { color: inherit; text-decoration: none; }
 svg { width: 16px; height: 16px; flex: none; }
@@ -176,3 +177,6 @@ a.cp-btn { text-decoration: none; }
 /* your guide */
 .cp-gd { padding: 2px 2px 12px; }
 .cp-gd-n { margin: 0 0 8px; }
+
+/* With a controller: room for the button hints. */
+html.pad-on #cp { height: calc(100% - 40px); }

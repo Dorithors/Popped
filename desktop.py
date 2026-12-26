@@ -197,18 +197,22 @@ class DesktopApi:
             else {},
         }
 
-    def set_text_size(self, size):
-        """Settings › Look & window › Text size, and Ctrl +/-/0. Returns the size used."""
+    def set_text_size(self, size, full=False):
+        """Settings › Style › Text size, and Ctrl +/-/0. full = the one for full screen.
+        Returns the size used."""
         b = self._b
         try:
             size = int(size)
         except (TypeError, ValueError):
             size = 100
-        b.settings["text_size"] = size if size in backend.TEXT_SIZES else 100
+        if full:
+            b.settings["full_text"] = size if size in backend.FULL_TEXT_SIZES else 150
+        else:
+            b.settings["text_size"] = size if size in backend.TEXT_SIZES else 100
         b.save_settings()
         fn = b.ui_hooks.get("text_size")
-        used = fn() if fn else b.settings["text_size"]
-        return {"size": b.settings["text_size"], "used": used}
+        size = b.settings["full_text" if full else "text_size"]
+        return {"size": size, "used": fn() if fn else size}
 
     def hotkeys(self, pause=None):
         """The keys that work in every app: {id: {"key", "ok"}}. pause=True lets go of them for
@@ -356,7 +360,9 @@ class DesktopApi:
             return {"ok": False, "message": "This account is already added."}
         folder = backend.ROOT / "accounts" / sid
         folder.mkdir(parents=True, exist_ok=True)
-        keep = {k: v for k, v in b.settings.items() if k not in ("user", "shelves", "_sort_v2")}
+        # RetroAchievements belongs to a person, so it isn't copied.
+        own = ("user", "shelves", "_sort_v2", "ra_key", "retro")
+        keep = {k: v for k, v in b.settings.items() if k not in own}
         backend.save_json(folder / "settings.json", {**keep, "user": sid})
         return {"ok": True, "id": sid}
 

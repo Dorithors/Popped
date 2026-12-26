@@ -1,0 +1,51 @@
+/* The companion as an overlay (companion-overlay.js). Everything that isn't a window or the bar shows the dark
+   game behind it, so the page itself has no background, and shadows and see-through colours don't work there. */
+html.ov, html.ov body { background: transparent !important; }
+html.ov body::before, html.ov body::after { display: none !important; }
+html.ov #cp { height: 100%; }
+#ovWins { position: absolute; inset: 0 0 74px; }
+.ov-win { position: absolute; display: flex; flex-direction: column; background: var(--c-bg); border: 1px solid var(--c-line); box-sizing: border-box; }
+.ov-win.front { border-color: var(--c-t4); }
+.ov-wh { display: flex; align-items: center; gap: 8px; padding: 0 4px 0 12px; height: 36px; flex: none; background: var(--c-top); border-bottom: 1px solid var(--c-line); color: var(--c-t3); cursor: move; user-select: none; touch-action: none; }
+.ov-wh b { flex: 1; font-size: 13px; font-weight: 600; } .ov-win.front .ov-wh { color: var(--c-t1); }
+.ov-size { position: absolute; right: 0; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 55%, var(--c-t4) 55% 65%, transparent 65% 78%, var(--c-t4) 78% 88%, transparent 88%); }
+html.ov-drag iframe { pointer-events: none; }
+/* the bar */
+.ov-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; height: 52px; max-width: calc(100% - 28px); box-sizing: border-box; padding: 0 8px 0 16px; background: var(--c-top); border: 1px solid var(--c-line); }
+.ov-bar .cp-game { flex: 0 1 auto; max-width: 240px; gap: 1px; } .ov-bar .cp-game b { font-size: 13.5px; } .ov-bar .cp-game .cp-bar { display: none; }
+.ov-bar .cp-game span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-bar .cp-pick { width: 112px; flex: none; }
+.ov-tabs { display: flex; gap: 2px; padding: 0 12px; border: solid var(--c-line); border-width: 0 1px; }
+.ov-tabs button { position: relative; width: 42px; height: 42px; display: grid; place-items: center; background: none; border: 0; color: var(--c-t3); cursor: pointer; }
+.ov-tabs svg { width: 22px; height: 22px; } .ov-tabs span { display: none; }
+.ov-tabs button:hover { color: var(--ctffffff, #fff); background: rgba(var(--ink, 255, 255, 255), .08); }
+.ov-tabs .open { color: var(--c-t1); } .ov-tabs .open::after { content: ""; position: absolute; left: 13px; right: 13px; bottom: 2px; height: 2px; background: var(--c-t4); }
+.ov-tabs .on { color: var(--ctffffff, #fff); } .ov-tabs .on::after { background: var(--c-blue); left: 8px; right: 8px; }
+.ov-bar .cp-sess { background: none; padding: 0; white-space: nowrap; flex: none; } .ov-bar .cp-sess[hidden] { display: none; }
+.ov-bar .cp-sess > span:not([class]) { display: none; } .ov-bar .cp-goal { margin: 0; }
+#ovClock { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ov-back { height: 36px; padding: 0 14px; border: 0; background: var(--cb3d4450, #3d4450); color: var(--ctffffff, #fff); font: inherit; white-space: nowrap; cursor: pointer; }
+.ov-back:hover { background: var(--cb4a5260, #4a5260); }
+@media (max-width: 1100px) { .ov-bar .cp-goal, .ov-bar .cp-pick { display: none; } .ov-bar .cp-game { max-width: 150px; } .ov-bar { gap: 10px; } }
+/* overview */
+.ov-game { display: flex; flex-direction: column; gap: 5px; margin-bottom: 16px; }
+.ov-game img { width: 100%; aspect-ratio: 460 / 215; object-fit: cover; display: block; margin-bottom: 5px; }
+.ov-game b { font-size: 18px; font-weight: 600; color: var(--ctffffff, #fff); } .ov-game span { color: var(--c-t3); } .ov-game .cp-bar { height: 5px; }
+/* panels on top of it: the game stays visible around them */
+html.ov .pc-overlay, html.ov .pc-vid, html.ov .pad-panel { background: transparent; }
+/* With a controller: one big window at a time, readable from the couch, and names in the bar. */
+html.pad-on.ov #cp { height: 100%; }
+html.pad-on.ov #ovWins { bottom: 120px; }
+html.pad-on.ov .ov-win { display: none; }
+html.pad-on.ov .ov-win.front { display: flex; left: 50% !important; top: 28px !important; width: min(1000px, 92vw) !important; height: calc(100% - 28px) !important; transform: translateX(-50%); }
+html.pad-on.ov .ov-win.front[data-win="map"] { width: 92vw !important; }
+html.pad-on.ov .ov-win .cp-body, html.pad-on.ov .pc-ov-box { zoom: 1.3; }
+html.pad-on.ov .ov-size { display: none; }
+html.pad-on.ov .ov-wh { height: 46px; } html.pad-on.ov .ov-wh b { font-size: 17px; }
+html.pad-on.ov .ov-bar { bottom: 52px; height: 58px; }
+html.pad-on.ov .ov-tabs .on { display: flex; align-items: center; gap: 8px; width: auto; padding: 0 12px; } html.pad-on.ov .ov-tabs .on span { display: inline; font-size: 14px; }
+html.pad-on.ov .pad-hints { background: var(--c-top); color: var(--c-t2); }
+html.pad-on.ov .ov-game { display: grid; grid-template-columns: 260px 1fr; column-gap: 16px; align-content: start; align-items: end; }
+html.pad-on.ov .ov-game img { grid-row: 1 / 4; margin: 0; } html.pad-on.ov .ov-game > :not(img):last-child { align-self: start; }
+html.pad-on .cp-item.spoiler.pad-sel > div { filter: none; }
+html.ov .pc-ov-box { outline: 1px solid var(--c-t4); }

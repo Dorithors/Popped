@@ -39,7 +39,7 @@ export function storeRow(x, extra = "", sh = !extra) {
   return `<a class="sh-rel sh-srow2" href="#/app/${x.appid}" title="${esc(x.name)}">
     <div class="sh-rel-img">${P.img(x, "header", { alt: x.name, fallback: "built" })}</div>
     <div class="sh-rel-t"><b><span class="sh-rel-n">${esc(x.name)}</span>${x.has_ach ? `<i class="sh-rel-ach" title="Has Steam achievements">${I.trophy}</i>` : ""}${ownTags(x)}</b>
-      <span class="sh-rel-tags">${(x.tags || []).slice(0, 3).map(esc).join(" · ")}</span>${sh ? `<span class="sh-rowsh" data-shrow="${x.appid}">${shText(shKnown.get(x.appid))}</span>` : ""}${extra || revSpan(x.reviews)}</div>
+      <span class="sh-rel-tags">${(x.tags || []).slice(0, 3).map(esc).join(" · ")}</span>${sh ? `<span class="sh-rowl">${x.diff ? diffTag(x) : ""}<span class="sh-rowsh" data-shrow="${x.appid}">${shText(shKnown.get(x.appid))}</span></span>` : ""}${extra || revSpan(x.reviews)}</div>
     <div class="sh-rel-deck">${deckBadge(x)}</div>${priceBox(x)}</a>`;
 }
 let storeTab = "top", huntTab = "most", featI = 0, featTimer = null;

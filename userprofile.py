@@ -244,7 +244,12 @@ def history(
     b, q: str = "", appid: int | None = None, month: str = "", offset: int = 0, limit: int = 60
 ) -> dict:
     """Your achievement history, newest first. Search by name or game, filter by game or month."""
+    import retro
+
     everything = all_unlocks(b)
+    older = retro.unlocks(b)  # Only when you turned that on.
+    if older:
+        everything = sorted(everything + older, key=lambda u: -u["t"])
 
     def month_of(unlock):
         return datetime.fromtimestamp(unlock["t"]).strftime("%Y-%m")

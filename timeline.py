@@ -13,6 +13,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 
 import backend
+import retro
 import xp
 
 BREAK_DAYS = 45
@@ -48,16 +49,27 @@ def _month_bounds(m: int) -> tuple[int, int]:
 def filter_games(b, kind: str, value) -> set | None:
     """The games a filter leaves over, None for everything."""
     if kind == "perfect":
-        return {
+        done = {
             g["appid"]
             for g in b.lib.get("games") or []
             if g["achievements"] and all(a["achieved"] for a in g["achievements"])
         }
+        return done | {e["appid"] for e in retro.events(b)[0] if e["kind"] == "perfect"}
     if kind == "genre":
         return {s["appid"] for s in b.all_summaries() if value in (s.get("genres") or [])}
     if kind == "tag":
         return {int(a) for a, tags in (b.user.get("tags") or {}).items() if value in tags}
     return None
+
+
+def story(b) -> tuple[list, list, list, dict]:
+    """xp.story with your retro unlocks between them, when you turned that on."""
+    ev, miles, reached, names = xp.story(b)
+    old, old_names = retro.events(b)
+    if old:
+        ev = sorted(ev + old, key=lambda e: e["t"])
+        names = names | old_names
+    return ev, miles, reached, names
 
 
 def split(unlocks: list[dict]) -> list[list[dict]]:
@@ -164,7 +176,7 @@ def _records(b, at) -> list[tuple[dict, dict]]:
 
 def build(b, kind: str = "", value="") -> dict:
     """Chapters and breaks, oldest first."""
-    ev, miles, reached, names = xp.story(b)
+    ev, miles, reached, names = story(b)
     only = filter_games(b, kind, value)
     achs = [e for e in ev if e["kind"] == "ach" and (only is None or e["appid"] in only)]
     dated = [e for e in achs if e["t"]]
@@ -195,13 +207,15 @@ def build(b, kind: str = "", value="") -> dict:
         mark(
             e["t"],
             {"kind": "perfect", "appid": e["appid"], "name": e["name"], "n": e["n"], "days": days}
-            | {"nth": nth.get(e["appid"], 0)},
+            | {"nth": nth.get(e["appid"], 0), "mastered": e.get("mastered", False)},
         )
     if only is None:
-        for i, e in enumerate(achs, 1):
+        # These count on Steam only, like everywhere else in Popped.
+        steam = [e for e in achs if e["appid"] > 0]
+        for i, e in enumerate(steam, 1):
             if e["t"] and (i in ROUND or i % 1000 == 0):
                 mark(e["t"], {"kind": "round", "n": i, "a": _pic(e, names)})
-        for s in streaks(dated):
+        for s in streaks([e for e in steam if e["t"]]):
             mark(s["t"], {"kind": "streak"} | s)
         for m in miles:
             if m["kind"] in ("title", "badge", "look"):
@@ -248,7 +262,7 @@ def build(b, kind: str = "", value="") -> dict:
 
 def unlocks(b, start: int, end: int, appid=0, kind="", value="", offset=0, limit=60) -> dict:
     """The unlocks in a stretch of the timeline, newest first."""
-    ev, _, _, names = xp.story(b)
+    ev, _, _, names = story(b)
     only = filter_games(b, kind, value)
     found = [
         e
@@ -264,7 +278,7 @@ def unlocks(b, start: int, end: int, appid=0, kind="", value="", offset=0, limit
 def on_this_day(b, now: date | None = None) -> list[dict]:
     """What you did on this date in earlier years, newest year first."""
     now = now or date.today()
-    ev, _, _, names = xp.story(b)
+    ev, _, _, names = story(b)
     years: dict[int, dict] = {}
 
     def of(y):
@@ -281,7 +295,9 @@ def on_this_day(b, now: date | None = None) -> list[dict]:
         if e["kind"] == "ach":
             of(d.year)["ach"].append(e)
         else:
-            of(d.year)["done"].append({"appid": e["appid"], "name": e["name"]})
+            of(d.year)["done"].append(
+                {"appid": e["appid"], "name": e["name"], "mastered": e.get("mastered", False)}
+            )
     for n in _notes(b):
         d = date.fromisoformat(n["date"])
         if (d.month, d.day) == (now.month, now.day) and d.year < now.year:

@@ -12,6 +12,7 @@ import alertrules
 import backend
 import challenges
 import forecast
+import salecal
 
 ALERTS_FILE = backend.DATA / "alerts.json"
 DEFAULTS = backend.DEFAULT_SETTINGS["alerts"]
@@ -23,6 +24,7 @@ SETTING = {
     "patch": "patches",
     "deadline": "deadlines",
     "event": "events",
+    "bell": "bells",
     "challenge": "challenges",
 }
 
@@ -51,6 +53,7 @@ class Alerts:
             "streak": (self.check_streak, 60),
             "deadlines": (self.check_deadlines, 5 * 60),
             "events": (self.check_events, 6 * HOUR),
+            "bells": (self.check_bells, 10 * 60),
             "challenges": (self.check_challenges, 30 * 60),
             "patches": (self.check_patches, 3 * HOUR),
             "sales": (self.check_sales, 6 * HOUR),
@@ -425,6 +428,34 @@ class Alerts:
         for old in [k for k in seen if float(k.split(":")[1]) < now - 90 * DAY]:
             seen.pop(old)
         self.save()
+
+    def check_bells(self):
+        """A Steam sale or fest you rang the bell for starts, or is almost over."""
+        for e in salecal.due(self.app):
+            wishlist = self.app.wishlist
+            season = e["kind"] == "season"
+            # Prices from before the sale say nothing.
+            if (
+                season
+                and (wishlist.get("refreshed_at") or 0) < e["start"] + HOUR
+                and not wishlist.get("running")
+                and self.app.settings.get("key")
+            ):
+                self.app._refresh_wishlist()
+            n = salecal.on_sale(self.app) if season else 0
+            ends = forecast.fmt_day(e["end"])
+            text = (
+                f"{plural(n, 'game')} on your wishlist {'is' if n == 1 else 'are'} on sale. "
+                if n
+                else ""
+            )
+            text += f"It runs until {ends}." if e["when"] == "start" else "Last chance!"
+            self.push(
+                "bell",
+                f"{e['name']} is on!" if e["when"] == "start" else f"{e['name']} ends {ends}",
+                text,
+                "#/wishlist" if n else "#/store/list/demos" if e["kind"] == "next" else "#/store",
+            )
 
     def check_added(self):
         """A game you finished got new achievements (found by the refresh)."""

@@ -40,6 +40,8 @@ user32.GetForegroundWindow.restype = wintypes.HWND
 user32.SetForegroundWindow.argtypes = (wintypes.HWND,)
 user32.MonitorFromWindow.argtypes = (wintypes.HWND, wintypes.DWORD)
 user32.MonitorFromWindow.restype = wintypes.HMONITOR
+user32.GetAncestor.argtypes = (wintypes.HWND, wintypes.UINT)
+user32.GetAncestor.restype = wintypes.HWND
 user32.IsWindowVisible.argtypes = (wintypes.HWND,)
 user32.SetLayeredWindowAttributes.argtypes = (
     wintypes.HWND,
@@ -156,6 +158,16 @@ def toolwindow(hwnd):
     set_ex_style(hwnd, WS_EX_TOOLWINDOW, WS_EX_APPWINDOW)
 
 
+def no_focus(hwnd):
+    """Never comes to the front, also not when you click it."""
+    set_ex_style(hwnd, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, WS_EX_APPWINDOW)
+
+
+def owner(hwnd) -> int:
+    """The window that a dialog belongs to in the end, or the window itself."""
+    return int(user32.GetAncestor(hwnd, 3) or 0)  # GA_ROOTOWNER
+
+
 def set_opacity(hwnd, percent: int):
     """Not the form's own Opacity: that hides a window that Win32 showed."""
     if percent >= 100:
@@ -207,10 +219,30 @@ def place(hwnd, x, y, w, h, topmost=False, activate=True):
         focus(hwnd)
 
 
-def focus(hwnd):
-    """Brings a window to the front, even when a game has focus."""
+class _MouseInput(ctypes.Structure):
+    _fields_ = [("dx", wintypes.LONG), ("dy", wintypes.LONG), ("data", wintypes.DWORD)]
+    _fields_ += [("flags", wintypes.DWORD), ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
+
+
+class _Input(ctypes.Structure):
+    _fields_ = [("type", wintypes.DWORD), ("mouse", _MouseInput)]
+
+
+def focus(hwnd) -> bool:
+    """Brings a window to the front, even when a game has focus. Returns whether it worked."""
     if not hwnd:
-        return
+        return False
+    _to_front(hwnd)
+    if user32.GetForegroundWindow() != hwnd:
+        # Windows only lets the program with the last input do this, and a controller doesn't
+        # count as input. This one is empty: nothing moves and nothing gets pressed.
+        empty = _Input()
+        user32.SendInput(1, ctypes.byref(empty), ctypes.sizeof(_Input))
+        _to_front(hwnd)
+    return user32.GetForegroundWindow() == hwnd
+
+
+def _to_front(hwnd):
     front = user32.GetForegroundWindow()
     their_thread = user32.GetWindowThreadProcessId(front, None) if front else 0
     our_thread = ctypes.windll.kernel32.GetCurrentThreadId()

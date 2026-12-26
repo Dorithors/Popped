@@ -262,7 +262,15 @@ class Rows:
             self.b, s.get("q") or "", s.get("appid") or None, s.get("month") or "", 0, 10**9
         )
         return [
-            [when(u["t"]), u["game"], u["name"], u["desc"], u["pct"], u["appid"], u["api"]]
+            [
+                when(u["t"]),
+                u["game"],
+                u["name"],
+                u["desc"],
+                u["pct"],
+                max(u["appid"], 0) or None,
+                u["api"],
+            ]
             for u in found["items"]
         ]
 

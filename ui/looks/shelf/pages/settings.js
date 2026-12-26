@@ -144,12 +144,14 @@ async function editRules(r, done) {
     P.closeOverlay(); done();
   };
 }
-/* The companion: a small screen that shows where the overlay goes. */
+/* The companion: a small screen that shows where the side panel goes. */
 function drawPlace() {
   const c = S.settings.companion, b = $(".sh-scr i"); if (!b) return;
   const top = { top: 0, middle: (100 - c.height) / 2, bottom: 100 - c.height }[c.align];
   b.style.cssText = `width:${c.width}%;height:${c.height}%;top:${top}%;${c.side}:0;opacity:${c.opacity / 100}`;
 }
+let retroDraw = null;
+P.on("retro", () => { if (P.route?.name === "settings") retroDraw?.(); });
 const CUSTOM = {
   /* Runs with splits, every game's, with LiveSplit import. */
   async cpRuns(el) {
@@ -175,7 +177,7 @@ const CUSTOM = {
   },
   cpTabs(el) {
     const names = { map: "Map", check: "Checklist", guides: "Guides", mine: "Your guide", notes: "Notes", counters: "Counters" }, c = S.settings.companion, off = new Set(c.tabs_off);
-    el.innerHTML = `<div><div class="sh-lay-l sh-cptabs">${c.tabs.map(k => { const on = !off.has(k), last = on && off.size === 3;
+    el.innerHTML = `<div><div class="sh-lay-l sh-cptabs">${c.tabs.map(k => { const on = !off.has(k), last = on && off.size === c.tabs.length - 1;
       return `<div class="sh-lay-r ${on ? "" : "off"}" data-id="${k}"><button class="sh-lay-g" title="Drag, or use ↑ and ↓" aria-label="Move ${names[k]}">${I.grip}</button><span>${names[k]}</span>
         <button class="sh-ico" data-eye title="${last ? "At least one stays" : on ? "Hide" : "Show"}" aria-label="${on ? "Hide" : "Show"} ${names[k]}" ${last ? "disabled" : ""}>${on ? I.eye : I.eyeOff}</button></div>`; }).join("")}</div></div>`;
     $$("[data-eye]", el).forEach(b => b.onclick = () => {
@@ -267,6 +269,26 @@ const CUSTOM = {
     el.innerHTML = `<div class="sh-sw">${["#107c10", "#2d7d9a", "#0063b1", "#744da9", "#e81123", "#ca5010", "#486860", "#525e54"].map(c => `<button data-c="${c}" class="${cur === c ? "on" : ""}" style="background:${c}" title="${c}"></button>`).join("")}<input type="color" value="${esc(cur)}"></div>`;
     $$("[data-c]", el).forEach(b => b.onclick = () => { P.setSetting("notify.xbox_color", b.dataset.c); CUSTOM.xboxColor(el); });
     el.querySelector("input").onchange = e => { P.setSetting("notify.xbox_color", e.target.value); CUSTOM.xboxColor(el); };
+  },
+  /* RetroAchievements: who you are there, loading, errors. */
+  async retroState(el) {
+    const draw = async () => {
+      const r = await P.data.retro(true).catch(() => null);
+      if (!el.isConnected || !r) return;
+      const p = r.progress, w = r.who || {};
+      const say = !r.on ? "Add your username and key to see your games." : p.error ? p.error : p.running ? (p.total ? `Loading achievements, ${p.done} of ${P.plural(p.total, "game")}` : "Loading your games…")
+        : r.at ? `${P.plural(r.games.length, "game")} from ${w.name || r.user}, refreshed ${P.ago(r.at)}` : "Not loaded yet.";
+      el.innerHTML = `<span class="sh-dim rt-say">${esc(say)}</span>${r.on ? `<button class="sh-btn" data-ref ${p.running ? "disabled" : ""}>Refresh</button><button class="sh-btn ghost" data-off>Disconnect</button>` : ""}`;
+      if (!r.on) return;
+      $("[data-ref]", el).onclick = async () => { await P.api.retro_refresh(); draw(); };
+      $("[data-off]", el).onclick = async () => {
+        if (!await P.confirmAsk("Disconnect RetroAchievements?", `<p>Popped forgets your key and removes these games from this PC. Your statuses come back when you connect again.</p>`, "Disconnect")) return;
+        await P.api.retro_disconnect(); await P.saveNow({}); P.rerender();
+      };
+      if (p.running) setTimeout(() => { if (el.isConnected) draw(); }, 1500);
+    };
+    retroDraw = draw;
+    await draw();
   },
   async accountList(el) {
     const r = await P.data.accounts();
@@ -513,4 +535,64 @@ const CUSTOM = {
     };
     draw(await P.api.backup_status());
   },
+};
+
+/* Controllers (core/pad.js). */
+function drawPadStatus() {
+  const el = $(".sh-padstatus"); if (el) el.textContent = P.padName() || "No controller yet. Press a button on it.";
+}
+P.on("padkind", () => { drawPadStatus(); const el = $(".sh-padcombo"); if (el && !$(".rec", el)) comboRow(el.parentElement); });
+P.on("paduse", drawPadStatus);
+CUSTOM.padStatus = el => { el.innerHTML = `<span class="sh-padstatus"></span>`; drawPadStatus(); };
+function comboRow(el) {
+  const combo = S.settings.pad?.combo || [];
+  el.innerHTML = `<span class="sh-padcombo">${combo.map(b => P.padGlyph(b)).join(" + ")}</span><button class="sh-btn ghost">${combo.length ? "Change…" : "Choose buttons…"}</button>
+    ${combo.length ? `<button class="sh-ico" title="Remove" aria-label="Remove these buttons">${I.x}</button>` : ""}`;
+  const say = $(".sh-padcombo", el), save = list => { P.setSetting("pad.combo", list); comboRow(el); };
+  $(".sh-ico", el)?.addEventListener("click", () => save([]));
+  $(".sh-btn", el).onclick = async () => {
+    if (say.classList.contains("rec")) return;
+    say.classList.add("rec"); say.textContent = "Press home, or hold 2 to 4 buttons, then let go…";
+    if (P.IS_APP) P.api.pad_pause(true);
+    let most = [], ready = false;
+    const end = () => { stop(); clearTimeout(late); if (P.IS_APP) P.api.pad_pause(false); };
+    const stop = P.padWatch(now => {
+      if (!el.isConnected) { end(); return false; }
+      if (!ready) { ready = !now.length; return true; }   // The press that started this.
+      if (now.length > most.length) { most = now; say.innerHTML = most.map(b => P.padGlyph(b)).join(" + "); }
+      if (now.length || !most.length) return true;
+      if (most.join() !== "home" && (most.length < 2 || most.length > 4)) { most = []; say.textContent = "Use home, or 2 to 4 buttons together…"; return true; }
+      end(); save(most);
+      return true;
+    });
+    const late = setTimeout(() => { end(); if (el.isConnected) comboRow(el); }, 20000);
+  };
+}
+CUSTOM.padCombo = comboRow;
+CUSTOM.padHome = el => {
+  el.innerHTML = `<button class="sh-btn ghost">What to turn off…</button>`;
+  $("button", el).onclick = () => {
+    const ov = P.overlay(`<div class="pc-ask"><h3>Only Popped on the home button</h3>
+      <p><b>Steam:</b> Settings › Controller, turn off "Guide button focuses Steam" and "Enable guide button chords".</p>
+      <p><b>Windows:</b> Settings › Gaming › Game Bar, turn off opening Game Bar with your controller.</p>
+      <p class="pc-ask-dim">Popped can't change these for you. Want to keep them? Choose other buttons for the companion instead.</p>
+      <div class="pc-ask-b"><button class="pc-ask-t">Got it</button></div></div>`);
+    $(".pc-ask-t", ov).onclick = P.closeOverlay;
+  };
+};
+CUSTOM.padSteam = async el => {
+  if (!P.IS_APP) { el.innerHTML = `<span class="sh-dim">Works in the app</span>`; return; }
+  const info = await P.api.pad_info();
+  if (info.steam) { el.innerHTML = `<span>On: Popped was started through Steam</span>`; return; }
+  el.innerHTML = `<button class="sh-btn ghost">How to add it…</button>`;
+  $("button", el).onclick = () => {
+    const ov = P.overlay(`<div class="pc-ask"><h3>Add Popped to Steam</h3>
+      <p>1. Click Add to Steam. In Steam's window, choose Browse and pick Popped.exe (Show Popped.exe opens its folder).</p>
+      <p>2. Start Popped from your Steam library. If it's already open, that one closes and the new one takes over.</p>
+      <p>3. In Steam, right-click Popped › Properties › Controller to change what the buttons do.</p>
+      <p class="pc-ask-dim">Steam then shows Popped as the game you're playing. Popped itself ignores that.</p>
+      <div class="pc-ask-b">${info.exe ? `<button class="pc-ask-q">Show Popped.exe</button>` : ""}<button class="pc-ask-t">Add to Steam</button></div></div>`);
+    const exe = $(".pc-ask-q", ov); if (exe) exe.onclick = () => P.api.show_exe();
+    $(".pc-ask-t", ov).onclick = () => P.actions.openUrl("steam://AddNonSteamGame");
+  };
 };

@@ -46,6 +46,7 @@ async function onePage(main, appid) {
   const onAch = api => openAch(g, api);
   // The contents follow what's drawn: headings while reading, nothing while writing.
   const contents = () => {
+    if (!box.isConnected) return;   // You left.
     const body = $(".sh-gd-body", box);
     $(".sh-gdp-cols", main).classList.toggle("editing", !!$(".sh-gd-ed", box));
     const hs = body ? $$(".pg-h", body) : [];

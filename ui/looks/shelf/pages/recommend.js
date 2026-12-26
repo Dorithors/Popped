@@ -13,7 +13,7 @@ const heading = r => r.kind === "loved"
   ? `From one of your favourites, <a href="#/game/${r.appid}">${esc(r.name)}</a> <em>${P.hrs(r.hours)} played</em>`
   : `Because you played <a href="#/game/${r.appid}">${esc(r.name)}</a> ${esc(r.when)}`;
 const why = x => (x.why || []).length ? `<span class="sh-rc-why">${x.why.map(esc).join(" · ")}</span>` : "";
-const skipBtn = x => `<button class="sh-rc-x" data-skip="${x.appid}" title="Not interested" aria-label="Not interested in ${esc(x.name)}">${I.x}</button>`;
+const skipBtn = x => `<button class="sh-rc-x pad-skip" data-skip="${x.appid}" title="Not interested" aria-label="Not interested in ${esc(x.name)}">${I.x}</button>`;
 
 function playTile(x) {
   const time = x.est_left_h != null ? `≈ ${P.hrs(x.est_left_h)} to 100%` : x.playtime_h ? `${Math.floor(x.pct)}% done` : "Not started";

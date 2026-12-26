@@ -44,11 +44,15 @@ user32.GetWindow.restype = wintypes.HWND
 user32.GetWindowRect.argtypes = (wintypes.HWND, ctypes.c_void_p)
 user32.ScreenToClient.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.POINT))
 user32.GetAsyncKeyState.restype = ctypes.c_short
+user32.GetWindowLongPtrW.argtypes = (wintypes.HWND, ctypes.c_int)
+user32.GetWindowLongPtrW.restype = ctypes.c_ssize_t
+user32.IsWindowVisible.argtypes = (wintypes.HWND,)
 
 GWLP_WNDPROC = -4
 WM_NCCALCSIZE, WM_SYSCOMMAND, WM_CLOSE = 0x0083, 0x0112, 0x0010
 SC_MINIMIZE, SC_MAXIMIZE, SC_RESTORE = 0xF020, 0xF030, 0xF120
 WM_SIZE, GW_CHILD, GW_HWNDNEXT, WM_APP_FIXSIZE = 0x0005, 5, 2, 0x8000 + 0x50
+WM_DISPLAYCHANGE, WM_DPICHANGED, WM_APP_REFIT = 0x007E, 0x02E0, 0x8000 + 0x51
 SIZE_RESTORED, SIZE_MAXIMIZED = 0, 2
 SWP_NOSIZE, SWP_NOMOVE, SWP_NOZORDER, SWP_NOACTIVATE = 0x0001, 0x0002, 0x0004, 0x0010
 SWP_FRAMECHANGED = 0x0020 | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
@@ -77,6 +81,9 @@ drag_windows: set[str] = set()  # Windows that get WebView2's drag regions.
 zoom_windows: dict[str, float] = {}  # Window uid -> text size (WebView2 zoom) to use.
 ZOOM = 1.0  # The main window's text size: its minimum size grows with it.
 TEXT_SIZES = (0.9, 1.0, 1.1, 1.25, 1.5)
+FULL_TEXT_SIZES = (*TEXT_SIZES, 1.75, 2.0)  # In full screen, also for a TV.
+full: dict = {}  # hwnd -> its placement from before full screen.
+on_refit = None  # fn(): the screen changed while a window is full screen.
 
 
 def move_page_back(hwnd) -> None:
@@ -107,6 +114,22 @@ def install(hwnd: int, caption: bool = False) -> bool:
             except Exception:  # noqa: BLE001
                 pass
             return user32.CallWindowProcW(old_proc, h, msg, wp, lp)
+        if h in full:
+            if msg == WM_NCCALCSIZE and wp and not user32.IsIconic(h):
+                return 0  # The page gets the whole window.
+            if msg == WM_APP_REFIT:
+                cover(h)
+                if on_refit:
+                    threading.Thread(target=on_refit, daemon=True).start()
+                return 0
+            result = user32.CallWindowProcW(old_proc, h, msg, wp, lp)
+            if msg == WM_SIZE and wp in (SIZE_RESTORED, SIZE_MAXIMIZED):
+                move_page_back(h)
+                if not covers(h):  # WinForms adds its old frame after a restore.
+                    user32.PostMessageW(h, WM_APP_REFIT, 0, 0)
+            elif msg in (WM_DISPLAYCHANGE, WM_DPICHANGED):
+                user32.PostMessageW(h, WM_APP_REFIT, 0, 0)
+            return result
         if msg == WM_SIZE:
             result = user32.CallWindowProcW(old_proc, h, msg, wp, lp)
             if wp in (SIZE_RESTORED, SIZE_MAXIMIZED):
@@ -226,7 +249,7 @@ def zoom_limit(hwnd) -> float:
     for m in win32util.monitors():
         if m["hmon"] == int(hmon or 0) or (not hmon and m["primary"]):
             scale = m["dpi"] / 96 or 1
-            w, h = m["work"][2], m["work"][3]
+            w, h = (m["rect"] if hwnd in full else m["work"])[2:4]
             return min(w / (MIN_SIZE[0] * scale), h / (MIN_SIZE[1] * scale))
     return max(TEXT_SIZES)
 
@@ -237,7 +260,7 @@ def set_zoom(window, hwnd: int, zoom: float) -> float:
     Returns the size used."""
     global ZOOM
     limit = zoom_limit(hwnd)
-    used = max([z for z in TEXT_SIZES if z <= min(zoom, limit) + 1e-6] or [min(TEXT_SIZES)])
+    used = max([z for z in FULL_TEXT_SIZES if z <= min(zoom, limit) + 1e-6] or [min(TEXT_SIZES)])
     ZOOM = used
     zoom_windows[window.uid] = used
 
@@ -300,6 +323,30 @@ def on_gui(window, fn) -> bool:
     return True
 
 
+KEY = "#010101"  # This colour becomes a hole in a see-through window.
+
+
+def see_through(window) -> None:
+    """Shows what's behind the window wherever its page is empty or has the KEY colour. Clicks
+    there go through too. Half see-through colours don't work, so no soft shadows."""
+    from System.Drawing import Color, ColorTranslator  # pyright: ignore[reportMissingImports]
+
+    import win32util
+
+    def apply(form):
+        key = ColorTranslator.FromHtml(KEY)
+        if form.BackColor != key:
+            form.BackColor = key
+        if form.TransparencyKey != key:
+            form.TransparencyKey = key
+        page = form.browser.webview
+        if page.DefaultBackgroundColor != Color.Transparent:
+            page.DefaultBackgroundColor = Color.Transparent
+        win32util.dwm_plain(form.Handle.ToInt64())
+
+    on_gui(window, apply)
+
+
 def set_rendering(window, on: bool) -> None:
     """WebView2 only paints while its controller is visible. Setting it directly doesn't steal focus."""
 
@@ -336,8 +383,8 @@ user32.GetWindowPlacement.argtypes = user32.SetWindowPlacement.argtypes = (
 def place(hwnd: int) -> dict | None:
     """Where the window is: its normal place, and whether it's maximized."""
     at = PLACEMENT(length=ctypes.sizeof(PLACEMENT))
-    if not hwnd or user32.IsIconic(hwnd):
-        return None  # Minimized: the last saved place still counts.
+    if not hwnd or user32.IsIconic(hwnd) or hwnd in full:
+        return None  # Minimized or full screen: the last saved place still counts.
     if not user32.GetWindowPlacement(hwnd, ctypes.byref(at)):
         return None
     box, maximized = at.rcNormalPosition, bool(user32.IsZoomed(hwnd))
@@ -381,6 +428,73 @@ def put_back(hwnd: int, box) -> bool:
     return bool(user32.SetWindowPlacement(hwnd, ctypes.byref(at)))
 
 
+GWL_STYLE, FRAME_STYLES = -16, 0x00C00000 | 0x00040000 | 0x00010000  # Caption, edges, maximize.
+WS_MAXIMIZE = 0x01000000
+
+
+def screen_of(hwnd: int) -> tuple | None:
+    import win32util
+
+    monitor = win32util.monitor_of(hwnd)
+    return next((tuple(m["rect"]) for m in win32util.monitors() if m["hmon"] == monitor), None)
+
+
+def covers(hwnd: int) -> bool:
+    r = window_rect(hwnd)
+    return (r.left, r.top, r.right - r.left, r.bottom - r.top) == screen_of(hwnd)
+
+
+def cover(hwnd: int) -> None:
+    """Makes the window as big as its screen. Windows puts it over the taskbar then."""
+    screen = screen_of(hwnd)
+    if screen:
+        flags = 0x0020 | SWP_NOZORDER | SWP_NOACTIVATE  # SWP_FRAMECHANGED
+        user32.SetWindowPos(hwnd, None, *screen, flags)
+
+
+def edge(hwnd: int, on: bool) -> None:
+    """Windows 11's border and round corners. Off in full screen."""
+    for what, value in ((33, 0 if on else 1), (34, 0xFFFFFFFF if on else 0xFFFFFFFE)):
+        try:
+            data = wintypes.DWORD(value)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                wintypes.HWND(hwnd), what, ctypes.byref(data), 4
+            )
+        except (AttributeError, OSError):
+            pass
+
+
+def set_full(window, hwnd: int, on: bool, maximized: bool = False) -> bool:
+    """Full screen on or off. maximized: it was going to be maximized (not shown yet)."""
+    if not hwnd or on == (hwnd in full):
+        return on
+
+    def apply(_form):
+        style = user32.GetWindowLongPtrW(hwnd, GWL_STYLE)
+        if on:
+            at = PLACEMENT(length=ctypes.sizeof(PLACEMENT))
+            user32.GetWindowPlacement(hwnd, ctypes.byref(at))
+            at.showCmd = 3 if maximized or user32.IsZoomed(hwnd) else 1
+            if not user32.IsZoomed(hwnd) and user32.IsWindowVisible(hwnd):
+                rect, (dx, dy) = window_rect(hwnd), work_offset(hwnd)  # Also right when snapped.
+                box = (rect.left - dx, rect.top - dy, rect.right - dx, rect.bottom - dy)
+                at.rcNormalPosition = RECT(*box)
+            full[hwnd] = at
+            user32.SetWindowLongPtrW(hwnd, GWL_STYLE, style & ~(FRAME_STYLES | WS_MAXIMIZE))
+            edge(hwnd, False)
+            cover(hwnd)
+            # From maximized, WinForms puts its old size back first: fit it once more.
+            user32.PostMessageW(hwnd, WM_APP_REFIT, 0, 0)
+            return
+        at = full.pop(hwnd)
+        edge(hwnd, True)
+        user32.SetWindowLongPtrW(hwnd, GWL_STYLE, style | FRAME_STYLES)
+        user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_FRAMECHANGED)
+        user32.SetWindowPlacement(hwnd, ctypes.byref(at))
+
+    return on if on_gui(window, apply) else not on
+
+
 def command(hwnd: int, what: str) -> None:
     """Window buttons from the page: min, max, close and resizing from the top edge."""
     if what == "min":
@@ -404,7 +518,7 @@ def drag_top(hwnd: int, what: str) -> None:
     """Resizes from the top edge, following the mouse until the button is released.
     Posting WM_NCLBUTTONDOWN doesn't work, because WebView2 gets the click.
     """
-    if not hwnd or user32.IsZoomed(hwnd) or user32.IsIconic(hwnd):
+    if not hwnd or user32.IsZoomed(hwnd) or user32.IsIconic(hwnd) or hwnd in full:
         return
     # SM_SWAPBUTTON: the main button is the right one.
     button = 0x02 if user32.GetSystemMetrics(23) else 0x01

@@ -249,7 +249,7 @@ function drawPlan(g) {
       ${next.length ? `<button class="sh-btn small" id="shPlanGoal">${I.flag}Next 3 as session goal</button>` : ""}
       ${P.IS_WEB ? "" : `<button class="sh-btn ghost small" id="shPlanMore" title="Share or open a hunt plan">${I.more}</button>`}</div>
     <div id="shPlanUndo" hidden></div>
-    <div class="sh-plan">${order.map((api, i) => { const a = by[api]; return `<div class="sh-plan-r ${a.achieved ? "done" : ""} ${spoiler(a) ? "spoiler" : ""}" draggable="true" data-api="${esc(api)}">
+    <div class="sh-plan">${order.map((api, i) => { const a = by[api]; return `<div class="sh-plan-r ${a.achieved ? "done" : ""} ${spoiler(a) ? "spoiler" : ""}" draggable="true" tabindex="0" data-api="${esc(api)}">
       <i class="sh-plan-grip" title="Drag to reorder">${I.grip}</i><em class="sh-plan-n">${i + 1}</em>
       <span class="sh-plan-c">${a.achieved ? I.check : ""}</span>
       <div class="sh-ach-ico sm ${a.achieved ? "" : "gray"}" style="${a.icon ? `background-image:url('${esc(P.cached(a.achieved ? a.icon : a.icongray || a.icon))}')` : ""}"></div>
@@ -264,6 +264,15 @@ function drawPlan(g) {
     r.ondragover = e => { e.preventDefault(); if (!drag || drag === r) return; const box = r.getBoundingClientRect(); r.parentNode.insertBefore(drag, e.clientY < box.top + box.height / 2 ? r : r.nextSibling); };
     r.ondrop = e => { e.preventDefault(); save(); };
     r.onclick = e => { if (!e.target.closest(".sh-plan-grip")) openAch(g, r.dataset.api); };
+    r.onkeydown = e => {   // Arrow keys move it, Enter opens it.
+      if (e.target !== r) return;
+      if (e.key === "Enter") return r.click();
+      const up = e.key === "ArrowUp", to = up ? r.previousElementSibling : e.key === "ArrowDown" && r.nextElementSibling;
+      if (!to) return;
+      e.preventDefault();
+      up ? to.before(r) : to.after(r);
+      save(); $(`.sh-plan-r[data-api="${CSS.escape(r.dataset.api)}"]`, el)?.focus();
+    };
   });
   $("#shPlanAuto", el).onclick = () => { g.plan = []; P.actions.savePlan(g.appid, []); drawPlan(g); };
   const more = $("#shPlanMore", el);

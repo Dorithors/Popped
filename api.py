@@ -16,6 +16,7 @@ import celebrate
 import challenges
 import coop
 import community
+import controller
 import counters
 import desktop
 import discord_rpc
@@ -29,6 +30,7 @@ import ownpopup
 import pergame
 import presets
 import recommend
+import retro
 import cards
 import guides
 import moments
@@ -43,6 +45,7 @@ import uisounds
 import updater
 import quests
 import records
+import salecal
 import timeline
 import xp
 
@@ -70,8 +73,10 @@ class Api(
     plans.PlansApi,
     xp.XpApi,
     timeline.TimelineApi,
+    salecal.SalesApi,
     records.RecordsApi,
     quests.QuestsApi,
+    retro.RetroApi,
     backlog.BacklogApi,
     owntags.OwnTagsApi,
     pergame.PerGameApi,
@@ -86,6 +91,7 @@ class Api(
     challenges.ChallengesApi,
     coop.CoopApi,
     discord_rpc.DiscordApi,
+    controller.ControllerApi,
 ):
     """Everything the UI calls."""
 
@@ -106,6 +112,7 @@ class Api(
                 "key_set": bool(b.settings["key"]),
                 "sgdb_set": bool(b.settings.get("sgdb_key")),
                 "yt_set": bool(b.settings.get("yt_key")),
+                "ra_set": bool(b.settings.get("ra_key")),
             },
             "player": b.lib.get("player"),
             "refreshed_at": b.lib.get("refreshed_at"),
@@ -115,8 +122,9 @@ class Api(
             "view": self._view(),
             "own_art": ownart.every() if b.art_port else {},
             "background": ui_style.version() if b.art_port else 0,
-            "frame": "custom" if b.ui_hooks.get("win") else "native",
+            "frame": "custom" if b.ui_hooks.get("own_frame") else "native",
             "text_used": getattr(b, "text_used", None),
+            "full": self.full_screen(),
             "icon": self.app_icon(),
             "version": backend.VERSION,
             "installed": backend.INSTALLED,
@@ -128,6 +136,11 @@ class Api(
         """
         fn = self._b.ui_hooks.get("win")
         return fn(str(what)) if fn else False
+
+    def full_screen(self, on=None):
+        """Full screen on (True), off (False) or the other one ("toggle"). None only asks."""
+        fn = self._b.ui_hooks.get("full")
+        return {"on": bool(fn and fn(on)), "text": getattr(self._b, "text_used", None)}
 
     # How you left the pages (sorts, filters, cover size). The page keeps a copy, but that one
     # is tied to its address, so this file is the one that counts.
@@ -161,6 +174,7 @@ class Api(
             "wishlist": {k: b.wishlist.get(k) for k in ("running", "done", "total", "error")},
             "session": b.session_status(),
             "unlocks": b.unlocks_seen,
+            "retro": retro.progress["v"],
             "low_res": b.low_res(),
             "quiet": bool(b.settings["quiet"]),
             "alerts": b.ui_hooks["alerts"].fresh() if "alerts" in b.ui_hooks else 0,
@@ -175,6 +189,7 @@ class Api(
         new.pop("key_set", None)
         new.pop("sgdb_set", None)
         new.pop("yt_set", None)
+        new.pop("ra_set", None)
         for secret in backend.SECRETS:
             if new.get(secret) in (None, "", "__keep__"):
                 new.pop(secret, None)

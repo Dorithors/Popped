@@ -15,21 +15,39 @@ import { editing, pHome } from "./pages/home.js";
 import { pLibrary } from "./pages/library.js";
 import { pMe } from "./pages/me.js";
 import { pNext } from "./pages/next.js";
+import { pRetro } from "./pages/retro.js";
 import { pRead } from "./pages/read.js";
 import { pSettings } from "./pages/settings.js";
 import { pPopped } from "./pages/popped.js";
 import { pApp, pStore, stopMedia } from "./pages/store.js";
 import { pWishlist } from "./pages/wishlist.js";
 import { closeMenu } from "./shared.js";
+import { PAD } from "./pad.js";
 import { TOUR } from "./tour.js";
 const P = window.Popped, $ = P.$, $$ = P.$$;
 
-const PAGES = { coop: pCoop, guide: pGuide, guides: pGuide, recommended: pRecommend, backlog: pBacklog, challenges: pChallenges, calendar: pCalendar, player: pPlayer, next: pNext, me: pMe, friend: pFriend, read: pRead, store: pStore, app: pApp, home: pHome, library: pLibrary, wishlist: pWishlist, popped: pPopped, stats: main => { location.replace("#/popped/stats"); main.innerHTML = ""; }, friends: pFriends, settings: pSettings, game: pGame, connect: pConnect, downloads: pDownloads };
+const PAGES = { retro: pRetro, coop: pCoop, guide: pGuide, guides: pGuide, recommended: pRecommend, backlog: pBacklog, challenges: pChallenges, calendar: pCalendar, player: pPlayer, next: pNext, me: pMe, friend: pFriend, read: pRead, store: pStore, app: pApp, home: pHome, library: pLibrary, wishlist: pWishlist, popped: pPopped, stats: main => { location.replace("#/popped/stats"); main.innerHTML = ""; }, friends: pFriends, settings: pSettings, game: pGame, connect: pConnect, downloads: pDownloads };
+/* Every visit gets its own <main>. A page that finishes loading after you left still has the old one,
+   so it can't draw over the page you're on: its first try stops it. */
+function leave(old) {
+  const stop = () => { throw Object.assign(new Error("You left this page before it was loaded."), { name: "PageLeft" }); };
+  Object.defineProperty(old, "innerHTML", { configurable: true, set: stop });
+  old.insertAdjacentHTML = old.replaceChildren = old.append = stop;
+}
+function newMain(kept) {
+  const old = $("#shMain"), main = kept?.main || old.cloneNode(false);
+  if (main === old) return main;
+  if (kept) for (const k of ["innerHTML", "insertAdjacentHTML", "replaceChildren", "append"]) delete main[k];
+  else main.append(...old.childNodes);   // What you see until the new page is there.
+  old.replaceWith(main);
+  leave(old);
+  return main;
+}
 async function render(route, kept) {
   closeMenu();
   stopMedia();
   chrome(route);
-  const main = $("#shMain");
+  const main = newMain(kept);
   drawMe();
   if (route.name === "library" || route.name === "game") {
     if (sideDirty || !$("#shList").childElementCount) await drawSide(); else markSide();
@@ -63,7 +81,7 @@ function chrome(route) {
   $("#shMe")?.classList.toggle("on", route.name === "me");
 }
 /* Page cache for Back and Forward. */
-const savePage = () => { if (editing) return null; const main = $("#shMain"); return { nodes: [...main.childNodes], scroll: main.scrollTop }; };
+const savePage = () => { if (editing) return null; const main = $("#shMain"); return { main, nodes: [...main.childNodes], scroll: main.scrollTop }; };
 const restorePage = (route, kept) => render(route, kept);
 const snapshot = () => editing ? "" : $("#shMain")?.innerHTML || "";
 /* The "/" key: this page's own search box. */
@@ -92,5 +110,5 @@ const gameKey = what => {
   }
   else if (what === "store") P.go("app/" + parseInt(arg));
 };
-P.registerLook({ id: "shelf", mount, render, sounds, save: savePage, restore: restorePage, snapshot, showSnapshot, pageSearch, gameKey, tour: TOUR,
+P.registerLook({ id: "shelf", mount, render, sounds, save: savePage, restore: restorePage, snapshot, showSnapshot, pageSearch, gameKey, tour: TOUR, pad: PAD,
   customize: what => setTimeout(async () => { if (what === "tabs") return customizeTabs(); P.go("library"); for (let i = 0; i < 40 && !$("#shGrid"); i++) await new Promise(r => setTimeout(r, 50)); customizeSide(); }, 0) });

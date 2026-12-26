@@ -28,7 +28,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "0.7"  # Shown by the installer.
+VERSION = "1.0"  # Shown by the installer.
 # Installed copies keep data in %APPDATA%\Popped, so updating or uninstalling never touches it.
 # A copy run from its own folder keeps data\ next to it.
 INSTALLED = (HERE / "installed.txt").exists()
@@ -136,7 +136,7 @@ F_OVERRIDES = DATA / "overrides.json"
 STEAM_API = "https://api.steampowered.com"
 STORE = "https://store.steampowered.com"
 
-SECRETS = ("key", "sgdb_key", "yt_key")  # Never sent to the UI, exported or imported.
+SECRETS = ("key", "sgdb_key", "yt_key", "ra_key")  # Never sent to the UI, exported or imported.
 DEFAULT_SETTINGS = {
     "key": "",
     "user": "",
@@ -146,6 +146,8 @@ DEFAULT_SETTINGS = {
     "steamhunters": True,  # Numbers from steamhunters.com (Settings › Refresh & art).
     "tour_seen": 0,  # The newest tour you finished or skipped (ui/core/tour.js TOUR_V).
     "text_size": 100,  # Percent; the whole window scales (Settings › Look & window).
+    "full_text": 150,  # The same in full screen, for a TV or from the couch.
+    "full_big_picture": True,  # Full screen when Steam's Big Picture starts Popped.
     "theme": "dark",  # Shelf: dark, light or system (follows Windows).
     "keys": {},  # Your own keyboard shortcuts, see ui/core/keys.js.
     "low_res": "game",  # Low-resource mode: "game" (while a game runs), "always" or "off".
@@ -168,7 +170,7 @@ DEFAULT_SETTINGS = {
         "auto_close": True,  # Closes with the game it opened for.
         "tabs": ["map", "check", "guides", "mine", "notes", "counters"],  # The order.
         "tabs_off": [],
-        # The overlay: its side, size (% of the screen) and how solid it is (%).
+        # The side panel: its side, size (% of the screen) and how solid it is (%).
         "side": "right",
         "align": "top",  # "top", "middle" or "bottom", when it's not the full height.
         "width": 33,
@@ -176,8 +178,15 @@ DEFAULT_SETTINGS = {
         "opacity": 100,
         "solid": True,  # Fully visible while your mouse is on it.
     },  # In-game companion.
+    # Controllers (controller.py, ui/core/pad.js). combo: the buttons that open the companion,
+    # the home button (Xbox, PS) unless you pick others.
+    "pad": {"enabled": True, "symbols": "auto", "combo": ["home"]},
     # Popups for OBS (stream.py): their own place, size and sound.
     "stream": {"enabled": False, "position": "default", "scale": 1.0, "sound": False},
+    # RetroAchievements (retro.py): your name there (the key is a secret), popups while an emulator
+    # runs, and your unlocks in the timeline and history.
+    "ra_key": "",
+    "retro": {"user": "", "popups": False, "timeline": False},
     "native_titlebar": False,  # True: Windows' own title bar (on the next start).
     "update_channel": "stable",  # Installed copies: "stable" or "beta".
     "update_mode": "ask",  # Installed copies: "ask" or "auto".
@@ -192,6 +201,7 @@ DEFAULT_SETTINGS = {
         "patches": "windows",
         "deadlines": "windows",
         "events": "off",
+        "bells": "windows",  # Only for the Steam sales you pick yourself.
         "challenges": "off",
         "unobtainable": "off",
         "added": "app",
@@ -257,7 +267,9 @@ DEFAULT_USER = {
     "tags": {},  # {"<appid>": [tag id, ...]}
     "scores": {},  # {"<appid>": 1..10}: your own score.
     "finish_h": {},  # {"<appid>": {t, h}}: your hours when you got the 100% (records.py).
+    "retro_status": {},  # The same for retro games: {"next": [[game, place], ...]} (backlog.py).
     "timeline_notes": [],  # [{id, date, text}]: your own notes on the timeline (timeline.py).
+    "sale_bells": {},  # {event id: "start" or "end"}: Steam sales to remind you of (salecal.py).
     "plan_undo": {},  # {"<appid>": what you had before using someone's plan (plans.py)}
     "moments": {},  # {"<appid>": [...]}: moments in YouTube guides (moments.py).
     "diffs": {},  # {"<appid>": "easy" | "moderate" | "hard" | "brutal"}: your own difficulty.
@@ -297,6 +309,7 @@ def _read(path: Path) -> bytes:
 
 
 TEXT_SIZES = (90, 100, 110, 125, 150)  # Percent, see winframe.TEXT_SIZES.
+FULL_TEXT_SIZES = (*TEXT_SIZES, 175, 200)
 
 
 def load_json(path: Path, default):
@@ -579,9 +592,11 @@ def log_error(where: str, detail: str):
 # The Backend, put together from one part per topic. These imports come last: the parts
 # import this module.
 import backlog  # noqa: E402
+import controller  # noqa: E402
 import counters  # noqa: E402
 import owntags  # noqa: E402
 import moments  # noqa: E402
+import salecal  # noqa: E402
 import timeline  # noqa: E402
 import records  # noqa: E402
 import plans  # noqa: E402
@@ -733,6 +748,7 @@ class Backend(
         owntags.clean(u)
         moments.clean(u)
         timeline.clean(u)
+        salecal.clean(u)
         records.clean(u)
         plans.clean(u)
         u["no_popups"] = ids(u["no_popups"])
@@ -836,6 +852,8 @@ class Backend(
         except (TypeError, ValueError):
             size = 100
         self.settings["text_size"] = size if size in TEXT_SIZES else 100
+        size = self.settings.get("full_text")
+        self.settings["full_text"] = size if size in FULL_TEXT_SIZES else 150
         keys = self.settings.get("keys")  # Your own shortcuts: {action: key}.
         self.settings["keys"] = {
             k: v
@@ -849,6 +867,7 @@ class Backend(
             alerts[kind] = alertrules.clean_mode(alerts[kind], DEFAULT_SETTINGS["alerts"][kind])
         clean_companion(self.settings["companion"])
         clean_stream(self.settings["stream"])
+        controller.clean(self.settings["pad"])
         self.settings["alert_rules"] = alertrules.clean(self.settings.get("alert_rules"))
         if self.settings.get("low_res") not in ("game", "always", "off"):
             self.settings["low_res"] = "game"

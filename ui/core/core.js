@@ -154,6 +154,7 @@ P.art = {
 P.artBase = "";
 P.ownArt = {};   // Art you picked yourself: {appid: {kind: version}}.
 P.artSrc = (g, kind) => {
+  if (g.appid < 0) return P.artBase ? [`${P.artBase}/art/r${-g.appid}/${kind}`] : [];   // A retro game (retro.py).
   if (!P.artBase) return P.art[kind](g);
   const mine = P.ownArt[g.appid]?.[kind];
   if (mine) return [`${P.artBase}/art/${g.appid}/${kind}?own=${mine}`];
@@ -165,7 +166,7 @@ P.artSrc = (g, kind) => {
 /* Old icon addresses are moved to Steam's current host. The old ones don't have newer games. */
 P.iconUrl = url => typeof url === "string"
   ? url.replace(/^https:\/\/[\w.-]+\/steamcommunity\/public\/images\/apps\//, "https://shared.fastly.steamstatic.com/community_assets/images/apps/") : url;
-P.cached = url => (url = P.iconUrl(url), P.artBase && /^https:\/\/([^/]+\.)?(steamstatic\.com|steampowered\.com|steamgriddb\.com|steamusercontent\.com|steam(cdn|store|userimages|usercontent)-a\.akamaihd\.net)\//.test(url || ""))
+P.cached = url => (url = P.iconUrl(url), P.artBase && /^https:\/\/([^/]+\.)?(steamstatic\.com|steampowered\.com|steamgriddb\.com|steamusercontent\.com|steam(cdn|store|userimages|usercontent)-a\.akamaihd\.net|media\.retroachievements\.org)\//.test(url || ""))
   ? `${P.artBase}/img?u=${encodeURIComponent(url)}` : (url || "");
 /* A game's icon as a background image address. `icon` when the item has no appid art of its own. */
 P.gameIcon = g => P.ownArt[g.appid]?.icon && P.artBase ? P.artSrc(g, "icon")[0] : P.cached(g.icon);
@@ -268,15 +269,35 @@ P.winBar = () => `<div class="pc-winbar"><div class="pc-winbtns">${P.winButtons(
 /* Wire up [data-w] buttons. The maximize button follows the window's state. */
 P.wireWin = root => {
   const setMax = m => P.$$("[data-w=max]", root).forEach(b => { b.innerHTML = m ? P.WIN_ICONS.restore : P.WIN_ICONS.max; b.title = m ? "Restore" : "Maximize"; });
-  P.$$("[data-w]", root).forEach(b => b.onclick = async () => { const m = await P.win(b.dataset.w); if (b.dataset.w === "max") setMax(!m); });
-  if (P.IS_APP && S.frame !== "native") P.win("state").then(setMax).catch(() => {});
+  P.$$("[data-w]", root).forEach(b => b.onclick = async () => {
+    if (S.full && b.dataset.w === "max") return P.fullScreen(false);
+    const m = await P.win(b.dataset.w); if (b.dataset.w === "max") setMax(!m);
+  });
+  if (S.full) setFull({ on: true });
+  else if (P.IS_APP && S.frame !== "native") P.win("state").then(setMax).catch(() => {});
   return setMax;
+};
+/* Full screen (F11). S.full and html.win-full say whether it's on. */
+const setFull = r => {
+  const was = S.full;
+  S.full = !!r?.on;
+  if (r?.text) S.text_used = r.text;
+  document.documentElement.classList.toggle("win-full", S.full);
+  if (S.full) document.documentElement.classList.remove("win-max");
+  P.$$("[data-w=max]").forEach(b => { if (S.full) { b.innerHTML = P.WIN_ICONS.restore; b.title = "Leave full screen" + (P.keyHint?.("fullscreen") || ""); } });
+  if (was !== undefined && was !== S.full) P.emit("fullscreen", S.full);
+};
+P.fullScreen = async (on = "toggle") => {
+  if (!P.IS_APP) return;
+  setFull(await api.full_screen(on));
+  if (S.full && P.keyText("fullscreen")) P.toast(`${P.keyText("fullscreen")} leaves full screen`);
 };
 /* Marks every maximize button and html.win-max when maximized. */
 if (P.IS_APP) {
   let t = 0;
   const syncMax = async () => {
-    if (document.documentElement.dataset.frame !== "custom") return;
+    if (!window.POPPED_NO_BOOT) setFull(await api.full_screen().catch(() => null));
+    if (S.full || document.documentElement.dataset.frame !== "custom") return;
     const m = !!(await P.win("state").catch(() => false));
     document.documentElement.classList.toggle("win-max", m);
     P.$$("[data-w=max]").forEach(b => { b.innerHTML = m ? P.WIN_ICONS.restore : P.WIN_ICONS.max; b.title = m ? "Restore" : "Maximize"; });
@@ -319,6 +340,7 @@ async function loadBootstrap() {
   try { if (P.IS_APP) localStorage.setItem("popped.frame", S.frame); } catch (e) { /* ignore */ }
   Object.assign(S, { settings: b.settings, player: b.player, refreshed_at: b.refreshed_at, has_data: b.has_data, pace: b.pace });
   S.text_used = b.text_used ?? S.settings.text_size ?? 100;
+  if (P.IS_APP) setFull(b.full);
   applyTheme(S.settings.theme || "dark");
   if (!P.IS_APP) browserZoom(S.settings.text_size || 100);
   P.artBase = b.art_base || ""; P.ownArt = b.own_art || {}; P.background = b.background || 0;
@@ -346,6 +368,8 @@ P.data = {
     P.tagDefs = S.lib.tags || [];
     return S.lib;
   },
+  retro: force => { if (force) memo.delete("retro"); return remember("retro", 5 * MIN, async () => { const r = await api.retro(); P.retroGames = r.games; return r; }); },
+  retroGame: (id, force) => { if (force) memo.delete(`retro:${id}`); return remember(`retro:${id}`, 2 * MIN, () => api.retro_game(id, !!force)); },
   screenshots: appid => remember(`shots:${appid || ""}`, MIN, () => api.screenshots(appid || null)),
   sessions: appid => remember(`sess:${appid || ""}`, MIN / 2, () => api.play_sessions(appid || null)),
   home: async (force) => (!force && S.home) || (S.home = await api.home()),
@@ -371,6 +395,7 @@ P.data = {
   achSearch: (appid, name) => remember(`as:${appid}:${name}`, 10 * MIN, () => api.ach_search(appid, name, false)),
   challenges: force => { if (force) memo.delete("chal"); return remember("chal", 5 * MIN, () => api.challenges(!!force)); },
   calendar: force => { if (force) memo.delete("cal"); return remember("cal", MIN, () => api.calendar()); },
+  steamSales: force => { if (force) memo.delete("sales"); return remember("sales", 30 * MIN, () => api.steam_sales()); },
   calendarEvents: () => remember("calev", 30 * MIN, () => api.calendar_events()),
   videos: (appid, ach) => remember(`yt:${appid}:${ach || ""}`, 30 * MIN, () => api.videos(appid, ach || "", false)),
   wishlist: () => api.wishlist(),
@@ -424,6 +449,10 @@ P.finished = g => !!(g.done || g.maxed);
 /* Just a few achievements to go, fewest left first. */
 P.almostThere = games => games.filter(g => !P.finished(g) && !g.unobtainable_left && g.left <= 5 && g.pct >= 80)
   .sort((a, b) => a.left - b.left || (b.rarest_pct ?? 0) - (a.rarest_pct ?? 0));
+/* RetroAchievements: its games have a negative number and their own page. */
+P.retroGames = [];
+P.retroOn = () => !!(S.settings?.ra_set && S.settings.retro?.user);
+P.gameHref = appid => appid < 0 ? `#/retro/${-appid}` : `#/game/${appid}`;
 /* Your backlog: "tracking" is Playing (the old name stays, so saved choices keep working). */
 P.STATUS = { tracking: "Playing", next: "Next", hold: "On hold", dropped: "Dropped" };
 P.status = g => g.done ? "perfect" : g.status || (g.tracked ? "tracking" : g.unlocked ? "progress" : "new");
@@ -741,18 +770,18 @@ function navKind(hash) {
   trail.splice(trailAt + 1); trail.push(hash); trailAt = trail.length - 1;
   return "new";
 }
-let shownHash = null;
+let shownHash = null, routeTurn = 0, pageDone = false;
 const NO_ACCOUNT = ["settings", "connect", "store", "app", "read", "downloads"];
 async function onRoute() {
   const hash = location.hash || "#/home";
-  const kind = navKind(hash);
+  const kind = navKind(hash), turn = ++routeTurn;
   if (shownHash && shownHash !== hash && P.route.name === "home") P.saveSnapshot();
-  if (shownHash && shownHash !== hash && LOOK?.save) {
+  if (shownHash && shownHash !== hash && pageDone && LOOK?.save) {   // Not a page that was still loading.
     try { const saved = LOOK.save(); if (saved) pageCache.set(shownHash, { saved, t: Date.now() }); } catch (e) { console.error(e); }
     while (pageCache.size > PAGE_MAX) pageCache.delete(pageCache.keys().next().value);
   }
   if (shownHash && shownHash !== hash) P.sound(kind === "back" || kind === "forward" ? "back" : "page");
-  shownHash = hash;
+  shownHash = hash; pageDone = false;
   P.route = parse();
   // Not connected yet: everything needs your Steam account except Settings and the store.
   if (!S.settings.key_set && !S.has_data && !NO_ACCOUNT.includes(P.route.name)) P.route = { name: "connect", arg: "" };
@@ -765,7 +794,9 @@ async function onRoute() {
   try {
     if (kept && (kind === "back" || kind === "forward") && Date.now() - kept.t < PAGE_TTL && LOOK.restore) await LOOK.restore(P.route, kept.saved);
     else await LOOK.render(P.route);
-  } catch (e) { console.error(e); P.toast("Something went wrong when loading this page."); }
+  } catch (e) { if (turn !== routeTurn) return; console.error(e); P.toast("Something went wrong when loading this page."); }
+  if (turn !== routeTurn) return;   // You're on another page already.
+  pageDone = true;
   P.emit("routed", hash);   // The page is drawn (the tour waits for this).
 }
 P.nav = { back: false, forward: false };
@@ -810,18 +841,24 @@ document.addEventListener("mouseup", e => {
 });
 /* Text size: WebView2's own zoom in the app (Python keeps the window big enough), CSS zoom in a browser. */
 P.TEXT_SIZES = [90, 100, 110, 125, 150];
+P.FULL_TEXT_SIZES = [...P.TEXT_SIZES, 175, 200];   // Full screen has its own size.
 function browserZoom(pct) { document.documentElement.style.zoom = pct === 100 ? "" : String(pct / 100); }
-P.setTextSize = async pct => {
-  pct = P.TEXT_SIZES.includes(+pct) ? +pct : 100;
-  const r = P.IS_WEB ? null : await api.set_text_size(pct);   // The web demo only changes the page.
-  S.settings.text_size = r?.size ?? pct; S.text_used = r?.used ?? pct;
+P.setTextSize = async (pct, full = !!S.full) => {
+  const key = full ? "full_text" : "text_size";
+  pct = (full ? P.FULL_TEXT_SIZES : P.TEXT_SIZES).includes(+pct) ? +pct : full ? 150 : 100;
+  const r = P.IS_WEB ? null : await api.set_text_size(pct, full);   // The web demo only changes the page.
+  S.settings[key] = r?.size ?? pct;
+  if (full !== !!S.full) return;   // The other size: nothing changes now.
+  S.text_used = r?.used ?? pct;
   if (!P.IS_APP) browserZoom(S.settings.text_size);
-  P.toast(S.text_used < S.settings.text_size ? `Text size ${S.text_used}% (the most this screen fits)` : `Text size ${S.text_used}%`);
+  P.toast(S.text_used < S.settings[key] ? `Text size ${S.text_used}% (the most this screen fits)` : `Text size ${S.text_used}%`);
   P.emit("textsize", S.text_used);
 };
 P.stepTextSize = dir => {
-  const L = P.TEXT_SIZES, cur = S.settings?.text_size || 100;
-  if (!dir) return P.setTextSize(100);
+  const L = S.full ? P.FULL_TEXT_SIZES : P.TEXT_SIZES;
+  if (!dir) return P.setTextSize(S.full ? 150 : 100);
+  // On a small screen the size in use counts, or the first presses do nothing.
+  const cur = Math.min((S.full ? S.settings?.full_text : S.settings?.text_size) || 100, dir < 0 ? S.text_used || 200 : 200);
   const i = L.indexOf(cur), next = L[Math.max(0, Math.min(L.length - 1, (i < 0 ? 1 : i) + dir))];
   if (next !== cur) P.setTextSize(next);
 };
@@ -1001,7 +1038,10 @@ P.reportProblem = () => {
   let sent = 0;
   const log = (m, where) => { if (sent++ < 20 && P.api) P.api.log_client_error(String(m).slice(0, 4000), where).catch(() => {}); };
   window.addEventListener("error", e => log(`${e.message}\n  at ${e.filename}:${e.lineno}:${e.colno}${e.error?.stack ? "\n" + e.error.stack : ""}`, location.hash || "page"));
-  window.addEventListener("unhandledrejection", e => log(e.reason?.stack || e.reason?.message || e.reason, `${location.hash || "page"} (promise)`));
+  window.addEventListener("unhandledrejection", e => {
+    if (e.reason?.name === "PageLeft") return e.preventDefault();   // A page you left while it was loading: nothing is wrong.
+    log(e.reason?.stack || e.reason?.message || e.reason, `${location.hash || "page"} (promise)`);
+  });
 }
 /* A yes/no question in the app's own dialog. True on the main button. */
 P.confirmAsk = (title, html, yes, no = "Cancel") => new Promise(res => {
@@ -1299,6 +1339,7 @@ P.openSearch = async () => {
     <div class="pc-search-r"></div><div class="pc-search-f"><span><kbd>↑</kbd><kbd>↓</kbd> choose</span><span><kbd>Enter</kbd> open</span><span><kbd>Esc</kbd> close</span></div></div>`, "pc-search-ov");
   const q = el.querySelector(".pc-search-q"), box = el.querySelector(".pc-search-r");
   q.focus();
+  if (P.retroOn()) P.data.retro().catch(() => {});
   const [lib, fr] = await Promise.all([S.has_data ? P.data.lib().catch(() => null) : null, P.data.friendsList().catch(() => null)]);
   const settings = P.settingsModel().flatMap(sec => [{ t: sec.title, h: `#/settings/${sec.id}`, sub: "Settings" },
     ...sec.rows.filter(r => r.label && r.type !== "head").map(r => ({ t: r.label, h: `#/settings/${sec.id}`, sub: `Settings › ${sec.title}` }))]);
@@ -1315,6 +1356,7 @@ P.openSearch = async () => {
       groups.push(["Go to", PAGE_LINKS.map(([k, l]) => ({ t: l, h: `#/${k}`, sub: "Page" }))]);
     } else {
       groups.push(["Your games", pick((lib?.games || []).concat(lib?.noach || []).map(g => ({ t: g.name, h: `#/game/${g.appid}`, sub: g.no_ach ? "No Steam achievements" : `${g.unlocked}/${g.total_ach} achievements · ${P.DIFF[g.diff] || ""}`, g })), term, 7)]);
+      groups.push(["Retro games", pick((P.retroOn() ? P.retroGames : []).map(g => ({ t: g.name, h: P.gameHref(g.appid), sub: `${g.console} · ${g.unlocked}/${g.total_ach}`, g })), term, 4)]);
       groups.push(["Friends", pick((fr?.friends || []).map(f => ({ t: f.name, h: `#/friend/${f.steamid}`, sub: P.presence(f), img: f.avatar })), term, 4)]);
       groups.push(["Pages", pick(PAGE_LINKS.map(([k, l]) => ({ t: l, h: `#/${k}`, sub: "Page" })), term, 3)]);
       groups.push(["Settings", pick(settings, term, 4)]);
@@ -1357,7 +1399,7 @@ P.openSearch = async () => {
 /* =================================================================== *
  *  Polling: refresh progress, live session and browser-mode popups
  * =================================================================== */
-let wasRunning = false, lastLibAt = null, lastUnlocks = null, lastDownloading = new Set(), prevDl = [];
+let wasRunning = false, lastLibAt = null, lastUnlocks = null, lastRetro = null, lastDownloading = new Set(), prevDl = [];
 async function poll() {
   try {
     const st = await api.status();
@@ -1390,6 +1432,8 @@ async function poll() {
     const unlocks = st.unlocks || 0;
     if (lastUnlocks !== null && unlocks !== lastUnlocks) { P.invalidate(); P.emit("unlocked"); }
     lastUnlocks = unlocks;
+    if (lastRetro !== null && st.retro !== lastRetro) { for (const k of [...memo.keys()]) if (k.startsWith("retro")) memo.delete(k); pageCache.clear(); P.emit("retro"); }
+    lastRetro = st.retro ?? null;
     P.emit("session", st.session);
     if (!P.IS_APP) (await api._notifications()).forEach(showOverlayInPage);
   } catch (e) { /* Backend restarting. */ }
@@ -1573,14 +1617,25 @@ P.settingsModel = () => {
       { type: "custom", id: "accountList", label: "Accounts on this PC", sub: "Each account has its own library, notes and settings. Switching restarts Popped." },
       { type: "custom", id: "accountAdd", label: "Add an account", sub: "Profile link, custom URL or SteamID64. Their game details need to be public. Your API key is used for it too." },
     ] },
+    { id: "retro", group: "General", title: "RetroAchievements", lead: "Your achievements in old games, in their own Retro tab. Popped only reads them, and they don't count for your XP, goals and statistics.", rows: [
+      { type: "text", path: "retro.user", label: "Username", sub: `Your name on <a href="https://retroachievements.org/">retroachievements.org</a>`, value: s.retro?.user || "", placeholder: "Your username",
+        changed: async v => { await P.saveNow({ retro: { user: v.trim() } }); P.settingsApi.retroStart(); } },
+      { type: "secret", path: "ra_key", label: "Web API key", sub: `Free, on RetroAchievements under <a href="https://retroachievements.org/settings">Settings › Keys</a>. It's only saved on this PC.`, set: s.ra_set },
+      { type: "custom", id: "retroState", label: "Your games" },
+      { type: "toggle", path: "retro.popups", label: "Popups while you play", sub: "A Popped popup when you unlock something in an emulator. Popped asks RetroAchievements every 30 seconds, only while an emulator is running. Turn off the emulator's own popups so you don't get two.", value: !!s.retro?.popups },
+      { type: "toggle", path: "retro.timeline", label: "Show in your timeline and history", sub: "Between your Steam unlocks. Your streaks, records and XP stay Steam only.", value: !!s.retro?.timeline },
+    ] },
     { id: "style", group: "General", title: "Style", rows: [
       { type: "custom", id: "themes", label: "Theme", sub: "Most of them are always dark or always light, and have their own colours." },
       { type: "custom", id: "accent", label: "Accent colour", sub: "For buttons, progress bars and links" },
       { type: "select", path: "theme", label: "Dark or light", sub: "For the themes that can be both. Follow Windows uses the app mode from Windows' colour settings.", value: s.theme || "dark",
         options: [["dark", "Dark"], ["light", "Light"], ["system", "Follow Windows"]], changed: v => P.setTheme(v) },
       { type: "select", path: "text_size", label: "Text size", value: String(s.text_size || 100),
-        sub: S.text_used < (s.text_size || 100) ? `This screen fits up to ${S.text_used}%, so that's used. Ctrl + and Ctrl − change it too.` : "Makes everything bigger or smaller. Ctrl + and Ctrl − change it too.",
-        options: P.TEXT_SIZES.map(n => [String(n), n === 100 ? "100% (normal)" : n + "%"]), changed: v => P.setTextSize(+v) },
+        sub: !S.full && S.text_used < (s.text_size || 100) ? `This screen fits up to ${S.text_used}%, so that's used. Ctrl + and Ctrl − change it too.` : "Makes everything bigger or smaller. Ctrl + and Ctrl − change it too.",
+        options: P.TEXT_SIZES.map(n => [String(n), n === 100 ? "100% (normal)" : n + "%"]), changed: v => P.setTextSize(+v, false) },
+      ...(P.IS_APP ? [{ type: "select", path: "full_text", label: "Text size in full screen", value: String(s.full_text || 150),
+        sub: S.full && S.text_used < s.full_text ? `This screen fits up to ${S.text_used}%, so that's used.` : "Bigger, so you can read it from the couch",
+        options: P.FULL_TEXT_SIZES.map(n => [String(n), n === 150 ? "150% (normal)" : n + "%"]), changed: v => P.setTextSize(+v, true) }] : []),
       { type: "custom", id: "background", label: "Background", sub: "A picture behind Popped. Dim keeps the text easy to read." },
       { type: "custom", id: "font", label: "Font", sub: "Any font on this PC" },
       { type: "custom", id: "density", label: "Spacing", sub: "How much room rows, panels and covers get" },
@@ -1596,6 +1651,8 @@ P.settingsModel = () => {
       { type: "select", path: "low_res", label: "Low-resource mode", value: s.low_res || "game",
         sub: "Background downloads wait, animations and videos stop, and the hidden window uses less memory. Popups keep working.",
         options: [["game", "While a game runs"], ["always", "Always"], ["off", "Off"]] },
+      ...(P.IS_APP ? [{ type: "buttons", label: "Full screen", sub: "Popped remembers it for the next start.", buttons: [["Switch full screen", () => P.fullScreen()]] },
+        { type: "toggle", path: "full_big_picture", label: "Full screen from Big Picture", sub: "When you start Popped in Steam's Big Picture", value: s.full_big_picture !== false }] : []),
       ...(P.IS_APP ? [{ type: "toggle", path: "native_titlebar", label: "Use the Windows title bar", sub: "Instead of the look's own. Changes the next time Popped starts.", value: !!s.native_titlebar }] : []),
       { type: "custom", id: "appIcon", label: "App icon", sub: "Window, taskbar, tray, notifications and shortcuts. Use your own .ico or .png (square, up to 2 MB)." },
       ...(P.IS_APP ? [{ type: "custom", id: "shortcuts", label: "Shortcuts", sub: "Popped on your desktop and in the Start menu" }] : []),
@@ -1688,23 +1745,35 @@ P.settingsModel = () => {
       { type: "number", path: "notify.poll_seconds", label: "Backup check", sub: "Seconds between extra checks while you play", value: n.poll_seconds, min: 10, max: 300, step: 5 },
       { type: "custom", id: "notifierStatus", label: "Status" },
     ] },
-    { id: "companion", group: "While you play", title: "In-game companion", lead: "Map, checklist, guides and notes for the game you're playing. The overlay only shows over borderless and windowed games.", rows: [
-      { type: "select", path: "companion.mode", label: "Where it opens", sub: "Auto: a window on your second monitor, or the overlay if you have one monitor",
-        value: cp.mode || "auto", options: [["auto", "Auto"], ["window", "Window on another monitor"], ["overlay", "Overlay over the game"]] },
-      { type: "key", id: "companion", label: "Hotkey", sub: "Opens and closes it from anywhere, also in a game" },
+    { id: "companion", group: "While you play", title: "In-game companion", lead: "Map, checklist, guides and notes for the game you're playing. Over the game it only shows for borderless and windowed games.", rows: [
+      { type: "select", path: "companion.mode", label: "Where it opens", sub: "Auto: a window on your second monitor, or the overlay if you have one. The overlay is like Steam's: your game goes dark, with a bar and windows you can move.",
+        value: cp.mode || "auto", options: [["auto", "Auto"], ["window", "Window on another monitor"], ["overlay", "Overlay over the game"], ["panel", "Panel at the side of the game"]] },
+      { type: "key", id: "companion", label: "Hotkey", sub: "Opens and closes it from anywhere, also in a game. With a controller it's the home button (Settings › Controller)." },
       { type: "toggle", path: "companion.auto_open", label: "Open when a game starts", sub: "Opens on your other monitor without taking focus. With one monitor you get a notification with the hotkey instead.",
         value: !!cp.auto_open },
       { type: "toggle", path: "companion.auto_close", label: "Close when the game closes", sub: "Stays open if you opened it without a game running.", value: cp.auto_close !== false },
       head("Layout"),
       { type: "custom", id: "cpTabs", label: "Tabs", sub: "Drag them into your order, or hide the ones you don't use." },
-      { type: "custom", id: "cpPlace", label: "Place", sub: "For the overlay over your game. The window on another monitor stays where you put it." },
+      head("Side panel"),
+      { type: "custom", id: "cpPlace", label: "Place", sub: "The overlay and the window on another monitor stay how you left them." },
       { type: "range", path: "companion.width", label: "Width", sub: "Part of the screen", value: cp.width ?? 33, min: 20, max: 70, step: 1, fmt: v => v + "%" },
       { type: "range", path: "companion.height", label: "Height", value: cp.height ?? 100, min: 40, max: 100, step: 5, fmt: v => v + "%" },
-      { type: "range", path: "companion.opacity", label: "Opacity", sub: "Lower lets your game shine through the overlay", value: cp.opacity ?? 100, min: 40, max: 100, step: 5, fmt: v => v + "%" },
+      { type: "range", path: "companion.opacity", label: "Opacity", sub: "Lower lets your game shine through the panel", value: cp.opacity ?? 100, min: 40, max: 100, step: 5, fmt: v => v + "%" },
       { type: "toggle", path: "companion.solid", label: "Solid under your mouse", sub: "Fully visible while you use it", value: cp.solid !== false },
-      { type: "buttons", label: "Try it", buttons: [["Open the companion", () => P.settingsApi.openCompanion()]] },
+      { type: "buttons", label: "Try the companion", buttons: [["Open the companion", () => P.settingsApi.openCompanion()]] },
       { type: "head", label: "Runs" },
       { type: "custom", id: "cpRuns", label: "Your runs", sub: "Run timers with splits, per game. They show in the Counters tab." },
+    ] },
+    { id: "controller", group: "While you play", title: "Controller", lead: "Use Popped with a controller: every page, menu and dialog. Xbox, PlayStation and Switch Pro controllers work right away.", rows: [
+      { type: "toggle", path: "pad.enabled", label: "Use a controller in Popped", value: s.pad?.enabled !== false },
+      { type: "custom", id: "padStatus", label: "Connected" },
+      { type: "select", path: "pad.symbols", label: "Button symbols", sub: "Through Steam every controller looks like an Xbox one, so pick yours here", value: s.pad?.symbols || "auto",
+        options: [["auto", "Match my controller"], ["xbox", "Xbox"], ["ps", "PlayStation"], ["nintendo", "Nintendo"]] },
+      { type: "head", label: "While you play" },
+      { type: "custom", id: "padCombo", label: "Open the companion", sub: "During a game, press the home button (Xbox or PS) to open or close it. Or choose 2 to 4 buttons to hold together, your game gets those presses too." },
+      { type: "custom", id: "padHome", label: "Does something else open too?", sub: "Steam and Windows can use the home button for their own overlays." },
+      { type: "head", label: "Any other controller" },
+      { type: "custom", id: "padSteam", label: "Through Steam", sub: "Steam Input makes almost every controller work, with your own button layout. Add Popped to Steam once and start it from there." },
     ] },
     { id: "discord", group: "While you play", title: "Discord", lead: "Show the game you're hunting and your progress on your Discord profile. Popped only talks to the Discord app on this PC.", rows: [
       { type: "toggle", path: "discord.enabled", label: "Discord status", sub: "While you play and Popped and Discord are open", value: !!dc.enabled },
@@ -1738,6 +1807,7 @@ P.settingsModel = () => {
       alert("added", "New achievements in finished games", "A game you have at 100% gets new ones"),
       alert("patches", "Game updates", "Patch notes for the games you track, or the ones you pick"),
       alert("events", "In-game events", "An event starts in a game you're hunting, or ends while you still need its achievements"),
+      alert("bells", "Steam sales", "The sales and fests you picked with the bell in the calendar"),
       alert("deadlines", "Deadline reminders", "Before and on the day of your deadline"),
       alert("streak", "Streak reminder", "In the evening, when your streak would end today"),
       { type: "select", path: "alerts.streak_time", label: "Remind me at", sub: "For the streak reminder", value: al.streak_time || "20:00",
@@ -1797,7 +1867,10 @@ P.settingsApi = {
     await P.saveNow({ [path]: v.trim() }); P.toast("Key saved");
     if (path === "sgdb_key" && S.has_data) P.actions.refreshArt();
     if (path === "yt_key") P.invalidate();
+    if (path === "ra_key") P.settingsApi.retroStart();
   },
+  /* RetroAchievements: loads your games once both the name and the key are there. */
+  retroStart: async () => { if (P.retroOn()) await api.retro_refresh(); P.emit("retro"); },
   setPopupStyle: async style => { P.setSetting("notify.style", style); },  // No preview on change: each tier has a Test button.
   testPopup: tier => api.preview_notification(S.settings.notify.style, tier),
   hiddenGames: () => api.hidden_games(),

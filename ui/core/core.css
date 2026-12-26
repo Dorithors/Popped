@@ -24,6 +24,7 @@ body > *:not(#app) { app-region: no-drag; }
 /* the window buttons on full-screen pages a look doesn't draw (the look gallery) */
 .pc-winbar { display: none; }
 [data-frame="custom"] .pc-winbar { display: flex; justify-content: flex-end; height: 30px; flex: none; position: sticky; top: 0; z-index: 2; app-region: drag; }
+html.win-full .pc-winbar { app-region: no-drag; }
 .pc-winbtns { display: flex; app-region: no-drag; }
 .pc-winbtns button { width: 44px; background: none; border: 0; color: #b8bcbf; display: grid; place-items: center; cursor: pointer; }
 .pc-winbtns button svg { width: 10px; height: 10px; }
@@ -353,3 +354,43 @@ html .pc-overlay.pc-cel-ov .pc-ov-box { width: 100%; height: 100%; max-width: no
 
 .pc-vid-mark { flex: none; border: 0; border-radius: 3px; padding: 6px 11px; font: inherit; font-size: 13px; background: var(--acc, #1a9fff); color: var(--acc-t, #fff); cursor: pointer; white-space: nowrap; }
 .pc-vid-mark:hover { filter: brightness(1.1); }
+
+/* ---------- Controllers (pad.js, padkeys.js) ---------- */
+html.pad-on, html.pad-on * { cursor: none !important; }
+html.pad-on body { pointer-events: none; }
+html.pad-on .pad-sel { outline: 3px solid var(--acc, #1a9fff) !important; outline-offset: 2px; }
+html.pad-carry .pad-sel { outline-style: dashed !important; }
+.pad-hints { position: fixed; left: 0; right: 0; bottom: 0; height: 40px; z-index: 9500; display: flex; align-items: center; justify-content: center; gap: 20px; padding: 0 16px;
+  overflow: hidden; white-space: nowrap; font: 12.5px var(--font, "Segoe UI", system-ui, sans-serif); color: var(--ktc7d5e0, #c7d5e0); background: var(--kb171d25, #171d25); }
+.pad-hints span { display: flex; align-items: center; gap: 6px; }
+.pad-g { font: 700 11px/1 "Segoe UI", system-ui, sans-serif; display: inline-grid; place-items: center; height: 20px; min-width: 20px; box-sizing: border-box; border-radius: 10px; background: #2b3440; color: #fff; }
+.pad-g.wide { padding: 0 6px; border-radius: 5px; font-size: 10.5px; }
+.pad-g svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pad-g.k-xbox.b-a { color: #7fd45b; } .pad-g.k-xbox.b-b { color: #ff7a70; } .pad-g.k-xbox.b-x { color: #6db8ff; } .pad-g.k-xbox.b-y { color: #ffd257; }
+.pad-g.k-ps.b-a { color: #8fb4ff; } .pad-g.k-ps.b-b { color: #ff8585; } .pad-g.k-ps.b-x { color: #f19bd8; } .pad-g.k-ps.b-y { color: #6fdcb0; }
+
+.pad-panel { position: fixed; inset: 0; z-index: 9400; display: flex; app-region: no-drag; font-family: var(--font, "Segoe UI", system-ui, sans-serif); }
+.pad-box { margin: auto; background: var(--kb1b2838, #1b2838); color: var(--ktc7d5e0, #c7d5e0); border: 1px solid var(--kb2a475e, #2a475e); box-shadow: 0 12px 40px rgba(0, 0, 0, .5); padding: 10px; }
+.pad-box button { font: inherit; border: 0; cursor: pointer; color: inherit; background: var(--kb2a3f55, #2a3f55); }
+.pad-box button.at { background: var(--acc, #1a9fff); color: var(--acc-t, #fff); }
+.pad-pick { background: rgba(0, 0, 0, .45); }
+.pad-pick .pad-box { width: 380px; max-width: calc(100% - 40px); max-height: calc(100% - 120px); overflow: auto; padding: 6px; }
+.pad-pick button { display: block; width: 100%; text-align: left; padding: 9px 12px; background: none; font-size: 14px; }
+.pad-pick button.on::after { content: "✓"; float: right; }
+.pad-pick h4 { margin: 10px 12px 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--kt8f98a0, #8f98a0); }
+.pad-spin { background: rgba(0, 0, 0, .45); }
+.pad-spin .pad-box { display: flex; gap: 8px; }
+.pad-spin button { min-width: 84px; padding: 8px 14px; font-size: 20px; display: grid; justify-items: center; gap: 8px; }
+.pad-spin b { font-weight: 600; }
+.pad-spin s, .pad-spin u { width: 0; height: 0; border: 6px solid transparent; opacity: 0; }
+.pad-spin s { border-bottom-color: currentColor; border-top: 0; } .pad-spin u { border-top-color: currentColor; border-bottom: 0; }
+.pad-spin .at :is(s, u) { opacity: .9; }
+.pad-keys { pointer-events: none; align-items: flex-end; padding-bottom: 52px; }
+.pad-keys.top { align-items: flex-start; padding: 44px 0 0; }
+.pad-keys .pad-box { margin: 0 auto; display: grid; gap: 6px; }
+.pad-keys .pad-box > div { display: flex; gap: 6px; justify-content: center; }
+.pad-keys button { flex: 1 1 0; width: 50px; min-width: 50px; height: 42px; font-size: 17px; }
+.pad-keys button.w2 { min-width: 60px; flex: 0 0 60px; font-size: 14px; } .pad-keys button.w3 { flex: 0 0 90px; font-size: 14px; } .pad-keys button.w6 { flex: 1 1 140px; }
+.pad-keys button.on { box-shadow: inset 0 -3px var(--acc, #1a9fff); }
+.pad-keys .pad-typed { justify-content: flex-start !important; align-items: center; min-height: 32px; padding: 0 10px; font-size: 18px; background: var(--kb0b0d10, #0b0d10); }
+.pad-keys .pad-typed i { width: 2px; height: 20px; background: currentColor; }

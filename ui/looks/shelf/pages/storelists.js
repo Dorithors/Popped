@@ -25,18 +25,34 @@ const SORTS = [["", "Relevance"], ["released", "Release date"], ["name", "Name"]
 const PRICES = [["", "Any price"], ["free", "Free"], ["5", () => `Under ${money(5)}`], ["10", () => `Under ${money(10)}`], ["20", () => `Under ${money(20)}`]];
 const FLAGS = [["sale", "On sale"], ["ach", "Has achievements"], ["hide_owned", "Hide games you own"], ["hide_wished", "Hide wishlisted"]];
 
+/* Achievement filters. Steam can't search on these, so Popped checks every page itself: at most
+   LOOK_PAGES pages of 50 games, then it asks before looking further. */
+const DIFFS = [["", "Any difficulty"], ...["easy", "moderate", "hard", "brutal"].map(d => [d, P.DIFF[d]])];
+const HOURS = [["", "Any 100% time"], ...[5, 10, 20, 50].map(h => [String(h), `Under ${h} hours`])];
+const COUNTS = [["", "Any number"], ["few", "Up to 20 achievements"], ["normal", "21 to 100 achievements"], ["many", "Over 100 achievements"]];
+const ACH_FLAGS = [   // [key, label, hint, needs Steam Hunters]
+  ["offline", "No online achievements", "Judged by the achievements' names and descriptions, so now and then it can be wrong"],
+  ["finish", "Many players finish it", "At least 25% of the players on Steam Hunters got the 100%", true],
+  ["doable", "Can still be 100%'d", "Leaves out games with achievements nobody can unlock any more (Steam Hunters)", true],
+  ["nodlc", "No paid DLC needed", "As far as Steam Hunters' numbers show it", true],
+];
+const ACH_KEYS = ["diff", "hours", "count", ...ACH_FLAGS.map(f => f[0])], LOOK_PAGES = 10;
+const shOff = () => P.state.settings.steamhunters === false;
+const achOn = q => ACH_KEYS.some(k => q[k] && !(shOff() && (k === "hours" || ACH_FLAGS.some(f => f[0] === k && f[3]))));
+
 /* Filters live in the address, so Back and links keep them. */
+const TEXTS = ["term", "sort", "price", "deck", "dev", "pub", "diff", "hours", "count"], SWITCHES = [...FLAGS, ...ACH_FLAGS].map(f => f[0]);
 export function parseQ(s) {
   const u = new URLSearchParams(s || ""), q = {};
-  for (const k of ["term", "sort", "price", "deck", "dev", "pub"]) if (u.get(k)) q[k] = u.get(k);
-  for (const [k] of FLAGS) if (u.has(k)) q[k] = u.get(k) === "1";
+  for (const k of TEXTS) if (u.get(k)) q[k] = u.get(k);
+  for (const k of SWITCHES) if (u.has(k)) q[k] = u.get(k) === "1";
   const tags = u.getAll("tag").filter(Boolean); if (tags.length) q.tags = tags;
   return q;
 }
 function toQs(q) {
   const u = new URLSearchParams();
-  for (const k of ["term", "sort", "price", "deck", "dev", "pub"]) if (q[k]) u.set(k, q[k]);
-  for (const [k] of FLAGS) if (q[k] != null) u.set(k, q[k] ? "1" : "0");
+  for (const k of TEXTS) if (q[k]) u.set(k, q[k]);
+  for (const k of SWITCHES) if (q[k] != null) u.set(k, q[k] ? "1" : "0");
   (q.tags || []).forEach(t => u.append("tag", t));
   return u.toString();
 }
@@ -53,7 +69,7 @@ function listTitle(kind, q) {
   return esc(kindName(kind));
 }
 
-let listTok = 0, tagList = null;
+let tagList = null;
 export async function pList(main, kind, q) {
   if (!KINDS[kind]) kind = "all";
   if (q.ach == null) q.ach = achOnly();
@@ -68,11 +84,19 @@ export async function pList(main, kind, q) {
         <div class="sh-chips">${FLAGS.filter(([k]) => !(k === "sale" && kind === "specials")).map(([k, l]) => `<button data-lf="${k}" class="${q[k] ? "on" : ""}">${k === "ach" ? I.trophy : ""}${l}</button>`).join("")}</div>
         <div class="sh-stags" id="shLTags"></div>
       </div>
+      ${kind === "upcoming" || kind === "demos" ? "" : `<div class="sh-sfilt sh-afilt"><span class="sh-afilt-t">${I.trophy}Achievements</span>
+        <select class="sh-select small" data-af="diff" aria-label="Difficulty">${opts(DIFFS, q.diff)}</select>
+        ${shOff() ? "" : `<select class="sh-select small" data-af="hours" aria-label="Time to 100%" title="Median time to 100% on Steam Hunters">${opts(HOURS, q.hours)}</select>`}
+        <select class="sh-select small" data-af="count" aria-label="Number of achievements">${opts(COUNTS, q.count)}</select>
+        <div class="sh-chips">${ACH_FLAGS.filter(f => !(f[3] && shOff())).map(([k, l, hint]) => `<button data-lf="${k}" class="${q[k] ? "on" : ""}" title="${hint}">${l}</button>`).join("")}</div>
+        <button class="sh-link" id="shLClear" ${achOn(q) ? "" : "hidden"}>Clear</button></div>`}
       <div id="shLRes"></div><div id="shLMore" class="sh-dim small sh-lmore"></div>
     </section></div>`;
   wireStoreSearch(main);
-  const tok = ++listTok;
   const apply = () => {   // New filters: new address (no extra Back step) and a fresh list.
+    if (achOn(q)) q.ach = true;
+    $('[data-lf="ach"]')?.classList.toggle("on", !!q.ach);
+    if ($("#shLClear")) $("#shLClear").hidden = !achOn(q);
     history.replaceState(null, "", listHref(kind, q));
     start(true);
   };
@@ -81,9 +105,15 @@ export async function pList(main, kind, q) {
   if ($("#shLDeck")) $("#shLDeck").onchange = e => { q.deck = e.target.value; apply(); };
   $$("[data-lf]").forEach(b => b.onclick = () => {
     const k = b.dataset.lf; q[k] = !q[k]; b.classList.toggle("on", q[k]);
-    if (k === "ach") setAchOnly(q.ach);
+    if (k === "ach") { setAchOnly(q.ach); if (!q.ach) clearAch(); }
     apply();
   });
+  $$("[data-af]").forEach(s => s.onchange = () => { q[s.dataset.af] = s.value; apply(); });
+  const clearAch = () => {
+    ACH_KEYS.forEach(k => delete q[k]);
+    $$("[data-af]").forEach(s => s.value = ""); $$(".sh-afilt [data-lf]").forEach(b => b.classList.remove("on"));
+  };
+  if ($("#shLClear")) $("#shLClear").onclick = () => { clearAch(); apply(); };
   const drawTags = () => {
     $("#shLTags").innerHTML = (q.tags || []).map((t, i) => `<button class="sh-stag" data-rt="${i}" title="Remove">${esc(t)} ${I.x}</button>`).join("")
       + ((q.tags || []).length < 5 ? `<input class="sh-input small" id="shLTagIn" list="shLTagList" placeholder="Add a tag" spellcheck="false"><datalist id="shLTagList"></datalist>` : "");
@@ -102,25 +132,35 @@ export async function pList(main, kind, q) {
   };
   drawTags();
 
-  let next = 0, busy = false, shown = 0, listGen = 0;
+  let next = 0, busy = false, shown = 0, listGen = 0, looked = 0, paused = false;
   const res = $("#shLRes"), more = $("#shLMore");
-  const obs = new IntersectionObserver(es => { if (!document.contains(more)) obs.disconnect(); else if (es.some(e => e.isIntersecting)) load(); }, { rootMargin: "700px" });
+  const obs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) load(); }, { rootMargin: "700px" });
   async function load() {
-    if (busy || next == null || tok !== listTok) return;
-    busy = true; more.textContent = "Loading…";
+    if (busy || paused || next == null || !res.isConnected) return;
+    const look = achOn(q);
+    busy = true; if (!look || !next) more.textContent = look ? "Looking…" : "Loading…";
     const my = listGen, r = await P.api.store_list({ ...q, kind }, next).catch(e => ({ items: [], error: String(e), next: null }));
+    if (my !== listGen) return;   // Filters changed: the new list is loading already.
     busy = false;
-    if (my !== listGen || tok !== listTok || !document.contains(res)) return;   // Filters changed, or you left.
+    if (!res.isConnected) return;   // You left.
     res.insertAdjacentHTML("beforeend", r.items.map(x => storeRow(x)).join(""));
     if (!shown && r.items.length) { learnCurrency(r.items); $("#shLTitle").innerHTML = listTitle(kind, q); }   // "Under 5 €" once a price shows the currency.
-    shown += r.items.length; next = r.next;
-    $("#shLCnt").textContent = r.total ? `(${P.nf.format(r.total)})` : "";
-    more.textContent = r.error ? r.error : next == null ? (shown ? "That's everything." : "") : "";
-    if (!shown && next == null) res.innerHTML = `<div class="sh-empty">${esc(r.error || "No games match these filters.")}</div>`;
+    if (r.error) { stop(r.error, "Try again"); return; }   // Goes on from the same page.
+    shown += r.items.length; next = r.next; looked++;
+    $("#shLCnt").textContent = look ? `(${shown}${next == null ? "" : " so far"})` : r.total ? `(${P.nf.format(r.total)})` : "";
+    const far = look && next != null ? `Looked at ${P.nf.format(next)} of ${P.nf.format(r.total)} games, ${shown ? P.plural(shown, "match", "matches") : "no matches"} so far.` : "";
+    if (far && looked >= LOOK_PAGES) { stop(far, "Keep looking"); return; }
+    more.textContent = far || (next == null && shown ? "That's everything." : "");
+    if (!shown && next == null) res.innerHTML = `<div class="sh-empty">No games match these filters.</div>`;
     else if (next != null && more.getBoundingClientRect().top < innerHeight + 700) load();   // Still room on screen.
   }
+  function stop(text, button) {
+    paused = true;
+    more.innerHTML = `${esc(text)} <button class="sh-btn ghost small" id="shLGo">${button}</button>`;
+    $("#shLGo").onclick = () => { paused = false; looked = 0; more.textContent = "Looking…"; load(); };
+  }
   function start(reset) {
-    if (reset) { listGen++; next = 0; shown = 0; busy = false; res.innerHTML = ""; $("#shLCnt").textContent = ""; }
+    if (reset) { listGen++; next = 0; shown = 0; looked = 0; paused = false; busy = false; res.innerHTML = ""; $("#shLCnt").textContent = ""; }
     load();
   }
   obs.observe(more);

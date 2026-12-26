@@ -26,9 +26,11 @@ from requests.adapters import HTTPAdapter
 
 import appicon
 import backend
+import controller
 import guides
 import maps
 import ownart
+import retro
 import steamlocal
 import ui_style
 
@@ -45,6 +47,7 @@ ALLOWED_HOSTS = (
     "steamstore-a.akamaihd.net",
     "steamuserimages-a.akamaihd.net",
     "steamusercontent-a.akamaihd.net",
+    "media.retroachievements.org",
 )
 CDN = "https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/"
 AKA = "https://cdn.akamai.steamstatic.com/steam/apps/"
@@ -209,6 +212,11 @@ def get_art(b, appid: int, kind: str) -> Path | None:
     return fetch_cached(ART / str(appid) / kind, f"{appid}/{kind}", art_urls(b, appid, kind))
 
 
+def get_retro_art(gid: int, kind: str) -> Path | None:
+    """Box art and screenshots of a retro game (retro.py)."""
+    return next((found for url in retro.art(gid, kind) if (found := get_url(url))), None)
+
+
 def get_url(url: str) -> Path | None:
     url = backend.icon_url(url)
     if not allowed(url):
@@ -312,12 +320,22 @@ def serve(b) -> int:
             try:
                 if len(parts) == 3 and parts[0] == "art" and numbered and parts[2] in KINDS:
                     return self.send_file(get_art(b, int(parts[1]), parts[2]), cors=True)
+                if len(parts) == 3 and parts[0] == "art" and re.fullmatch(r"r\d{1,9}", parts[1]):
+                    return self.send_file(get_retro_art(int(parts[1][1:]), parts[2]), cors=True)
                 if (
                     parts == ["show"]
                     and query.get("data") == instance_id()
                     and "show" in b.ui_hooks
                 ):
                     # A second copy of Popped was started: show this one's window.
+                    if query.get("leave") == "1" and "leave" in b.ui_hooks:
+                        # Popped was started through Steam, and that copy takes over.
+                        threading.Thread(target=b.ui_hooks["leave"], daemon=True).start()
+                        self.send_response(204)
+                        self.send_header("X-Popped", "1")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
                     route = query.get("route", "")
                     b.ui_hooks["show"](route if re.fullmatch(r"#/[a-z0-9/_-]{1,60}", route) else "")
                     self.send_response(204)
@@ -381,7 +399,12 @@ def serve(b) -> int:
     try:
         backend.save_json(
             backend.DATA / "instance.json",
-            {"port": state["port"], "pid": os.getpid(), "id": instance_id()},
+            {
+                "port": state["port"],
+                "pid": os.getpid(),
+                "id": instance_id(),
+                "steam": controller.from_steam(),
+            },
         )
     except OSError:
         pass

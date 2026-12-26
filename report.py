@@ -42,7 +42,7 @@ def scrub(text: str) -> str:
     text = re.sub(r"\b7656119\d{10}\b", "<steamid>", text)  # SteamID64.
     text = re.sub(r"(?i)\b[0-9a-f]{32}\b", "<key>", text)  # Steam Web API keys.
     text = re.sub(r"\bAIza[0-9A-Za-z_\-]{30,}\b", "<key>", text)  # Google API keys.
-    text = re.sub(r"(?i)([?&](?:key|token|access_token)=)[^&\s\"']+", r"\1<key>", text)
+    text = re.sub(r"(?i)([?&](?:key|token|access_token|y)=)[^&\s\"']+", r"\1<key>", text)
     return text
 
 

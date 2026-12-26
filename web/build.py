@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT))
 import demo  # noqa: E402
 
 demo.install()
+demo.RETRO_ART = False
 import backend  # noqa: E402
 import api  # noqa: E402
 import coop  # noqa: E402
@@ -48,7 +49,7 @@ PAGES = """bootstrap status home library stats friends_list friends wishlist hid
 calendar calendar_events me_overview me_badges me_year play_sessions screenshots challenges
 last_week race_candidates alerts accounts news_groups sound_status notifier_status update_status
 update_restore_points backup_status menu_sounds discord_status discord_preview stream_status app_icon friends_activity recent_activity downloads_page
-goal_history recommend_play counter_runs tag_defs popped_profile quests timeline on_this_day records""".split()
+goal_history recommend_play counter_runs tag_defs popped_profile quests retro timeline on_this_day records""".split()
 
 
 def key(name: str, args: list) -> str:
@@ -86,6 +87,8 @@ def record(api) -> tuple[dict, list[str]]:
             "game_popup",
         ):
             call(name, game["appid"])
+    for game in api.retro()["games"]:
+        call("retro_game", -game["appid"])
     line = api.timeline()
     call("timeline", "perfect")
     for genre in line["genres"]:

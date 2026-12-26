@@ -432,7 +432,10 @@ def fake_inventory(b, force=False):
         names = [c["name"] for c in (saved.get(f"cardset:{appid}") or {}).get("cards") or []]
         keep = names[: round(len(names) * share)]
         if keep:
-            cards[str(appid)] = {"normal": {n: 1 + (i % 3 == 0) for i, n in enumerate(keep)}, "foil": {names[0]: 1} if appid == 1145360 else {}}
+            cards[str(appid)] = {
+                "normal": {n: 1 + (i % 3 == 0) for i, n in enumerate(keep)},
+                "foil": {names[0]: 1} if appid == 1145360 else {},
+            }
             total += sum(cards[str(appid)]["normal"].values())
     return {"private": False, "cards": cards, "total": total, "at": time.time() - 3 * 3600}
 
@@ -464,8 +467,97 @@ def fake_prices(appid, cur):
     return {"prices": out, "currency": cur}
 
 
+# RetroAchievements: made-up progress in real games. (id, title, console, icon, box, screenshot,
+# achievements, yours, of those in hardcore, days since the last one)
+RETRO = [
+    (1, "Sonic the Hedgehog", "Genesis/Mega Drive", 67895, 51872, 10, 36, 36, 36, 40),
+    (14402, "Dragster", "Atari 2600", 26368, 26365, 26367, 12, 12, 7, 200),
+    (11332, "Final Fantasy Origins", "PlayStation", 60249, 46257, 26708, 119, 38, 38, 1),
+    (15758, "Crazy Kong", "Arcade", 68578, 68205, 68580, 43, 9, 4, 6),
+    (20246, "~Hack~ Knuckles the Echidna in Sonic the Hedgehog", "Genesis/Mega Drive", 74560)
+    + (0, 0, 50, 21, 0, 12),
+    (355, "Legend of Zelda, The: A Link to the Past", "SNES/Super Famicom", 0, 0, 0, 74, 52, 45, 3),
+    (228, "Super Mario World", "SNES/Super Famicom", 0, 0, 0, 98, 97, 97, 20),
+    (504, "Castlevania: Symphony of the Night", "PlayStation", 0, 0, 0, 64, 0, 0, 0),
+    (785, "Pokemon Emerald Version", "Game Boy Advance", 0, 0, 0, 86, 31, 0, 90),
+]
+RETRO_WANT = {504}
+RETRO_ART = True  # Off in the web demo: it only shows names.
+RETRO_NAMES = [
+    *("First Steps", "Warming Up", "Treasure Hunter", "No Time to Waste", "Untouchable"),
+    *("Secret Passage", "Big Spender", "Halfway There", "Perfect Round", "Speed Runner"),
+    *("Old Habits", "Boss Rush", "Collector", "Against All Odds", "The End"),
+]
+
+
+def fake_retro(name, key, **params):
+    def day(ago):
+        return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - ago * 86400))
+
+    def pic(n):
+        return f"/Images/{n:06}.png" if n and RETRO_ART else ""
+
+    rows = [
+        {
+            **{"GameID": g[0], "ID": g[0], "Title": g[1], "ConsoleName": g[2], "ConsoleID": 1},
+            **{"ImageIcon": pic(g[3]), "ImageBoxArt": pic(g[4]), "ImageIngame": pic(g[5])},
+            **{"MaxPossible": g[6], "NumAwarded": g[7], "NumAwardedHardcore": g[8]},
+            **{"MostRecentAwardedDate": day(g[9]), "NumPossibleAchievements": g[6]},
+            **{"LastPlayed": day(g[9]), "AchievementsPublished": g[6]},
+        }
+        for g in RETRO
+    ]
+    if name == "GetUserProfile":
+        return {
+            "User": "DemoHunter",
+            "ULID": "DEMO",
+            "TotalPoints": 2140,
+            "TotalSoftcorePoints": 385,
+        }
+    if name == "GetUserCompletionProgress":
+        mine = [r for r in rows if r["NumAwarded"]]
+        return {"Total": len(mine), "Results": mine[params["o"] :]}
+    if name == "GetUserRecentlyPlayedGames":
+        return [r for r in rows if r["NumAwarded"]]
+    if name == "GetUserWantToPlayList":
+        want = [r for r in rows if r["ID"] in RETRO_WANT]
+        return {"Total": len(want), "Results": want[params["o"] :]}
+    if name != "GetGameInfoAndUserProgress":
+        return []
+    i = next((i for i, g in enumerate(RETRO) if g[0] == params["g"]), None)
+    if i is None:
+        return []
+    g, achs = RETRO[i], {}
+    for n in range(g[6]):
+        got, hard = n < g[7], n < g[8]
+        # The last one is the date in the list, the ones before it are spread over the weeks before.
+        t = day(g[9] + (g[7] - 1 - n) * 0.7) if got else None
+        achs[str(1000 * g[0] + n)] = {
+            **{"ID": 1000 * g[0] + n, "Points": (5, 5, 10, 25, 50)[n % 5], "DisplayOrder": n},
+            "Title": RETRO_NAMES[n % 15] + (f" {n // 15 + 1}" if n >= 15 else ""),
+            "Description": f"Finish challenge {n + 1} without help",
+            "NumAwarded": round(5200 / (1 + n * 0.9)),
+            "BadgeName": str(108302 + n) if RETRO_ART else "",
+            "type": {2: "progression", 6: "missable", g[6] - 1: "win_condition"}.get(n),
+            **({"DateEarned": t} if got else {}),
+            **({"DateEarnedHardcore": t} if hard else {}),
+        }
+    return {
+        **rows[i],
+        "Genre": "Platforming",
+        "Developer": "Demo Studio",
+        "Publisher": "Demo Soft",
+    } | {
+        **{"Released": "1991-06-23", "NumDistinctPlayers": 5400, "Achievements": achs},
+        "HighestAwardKind": "beaten-hardcore" if g[0] == 355 else None,
+    }
+
+
 def install():
     global _real_sh
+    import retro
+
+    retro.ask = fake_retro
     import steamlocal
     import store
     import stream
@@ -499,6 +591,18 @@ def prepare(b: "backend.Backend"):
     if not b.settings.get("key"):
         b.settings.update({"key": "DEMO", "user": "demo", "auto_refresh": False})
         b.save_settings()
+    import retro
+
+    if not b.settings.get("ra_key"):
+        b.settings.update(
+            {"ra_key": "DEMO", "retro": {**b.settings["retro"], "user": "DemoHunter"}}
+        )
+        b.settings["retro"]["timeline"] = True
+        b.save_settings()
+    if not retro.saved(b):
+        b.user["retro_status"] = {"tracking": [[11332, 1]], "next": [[504, 1]], "hold": [[785, 1]]}
+        b.save_user()
+        retro.refresh(b)
     games = b.lib.get("games") or []
     if games and not any(a.get("icon") for g in games for a in g.get("achievements", [])):
         b._refresh(True)  # Old demo data without icons: rebuild it.

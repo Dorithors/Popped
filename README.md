@@ -57,7 +57,7 @@ A Steam-style page for each game:
 ![A game page with hero art, the play bar, achievements easiest first, notes and the time to 100%](docs/images/game.jpg)
 
 ### Store
-Browse the Steam store inside Popped: featured games, special offers, top sellers, new and upcoming games, categories and the 100 most played games. Every list has filters and sorting, and you can show only games with achievements.
+Browse the Steam store inside Popped: featured games, special offers, top sellers, new and upcoming games, categories and the 100 most played games. Every list has filters and sorting, and you can show only games with achievements, or filter on difficulty, time to 100%, number of achievements and no online achievements.
 - **Recommended for you:** popular games in the genres you play most, plus a discovery queue.
 - **Popular with achievement hunters:** the most hunted games, and the easiest and fastest to 100%.
 - **Game pages:** trailers, reviews and requirements, plus how hard the 100% is, how long it takes, the full achievement list and a ⚠ if some achievements can't be unlocked any more.
@@ -83,6 +83,16 @@ Every achievement you ever unlocked gives XP, and rarer ones give more. Your pro
 
 ![The Stats tab: unlocks per month, an unlock calendar, completion by genre and a 100% forecast](docs/images/stats.jpg)
 
+### In-game companion
+Your map, checklist, guides, notes and counters while you play. With one monitor it's an overlay over your game, with windows you can move and resize. With two it's a window on your other monitor. Open it with Ctrl+Shift+Tab, or with the home button on your controller.
+
+![The companion as an overlay: the game goes dark, with the overview, checklist and notes in windows and a bar at the bottom](docs/images/companion.jpg)
+
+### Retro games
+Connect your RetroAchievements account and your old games get their own tab, with your progress in hardcore (gold) and softcore (blue).
+
+![A retro game's page with its box art, a bar in gold and blue, and its achievements](docs/images/retro.jpg)
+
 ### Achievement popups
 When you unlock an achievement, Popped shows a popup in the style you picked, with a sound for each tier. Popups show on top of your game without taking focus. Want your own? Make one in the **popup designer**: click a part to change it, and share it as a file.
 
@@ -100,14 +110,17 @@ When you unlock an achievement, Popped shows a popup in the style you picked, wi
 ![A game page in the light theme](docs/images/light.jpg)
 
 ### And also
-- **In-game companion:** a window on your second monitor, or an overlay, with your map, checklist, guides and notes. Make your own pin map or save a link to your favourite map (Map Genie maps show inside the companion). It can open by itself when you start a game, if you turn that on, and it closes with the game. Put the window where you like, it opens there next time. Choose which tabs it has and in what order, and the side, size and opacity of the overlay. The hotkey is Ctrl+Shift+Tab, and you can change it. Its **Counters** tab has tap counters, stopwatches, countdowns and speedrun timers with splits, comparisons and your best segments, with keys that work in your game. Import your splits from LiveSplit (.lss), and add the timer to OBS like the popups.
+- **Your own companion:** pick a window, the overlay or a panel at the side of your game. Make your own pin map or save a link to your favourite map (Map Genie maps show inside the companion). It can open by itself when you start a game, if you turn that on, and it closes with the game. Put the window where you like, it opens there next time. Choose which tabs it has and in what order, and the side, size and opacity of the side panel. You can change its hotkey and controller buttons too. Its **Counters** tab has tap counters, stopwatches, countdowns and speedrun timers with splits, comparisons and your best segments, with keys that work in your game. Import your splits from LiveSplit (.lss), and add the timer to OBS like the popups.
 - **Text size:** make everything bigger or smaller, from 90% to 150%, in **Settings › Style** or with Ctrl + and Ctrl −.
 - **Downloads:** a bar at the bottom shows what Steam is downloading. Click it for the queue and recently updated games.
 - **Recent games:** start them from Popped's tray icon or by right-clicking it on the taskbar.
 - **Low-resource mode:** while a game runs, Popped waits with its downloads and uses less memory when its window is hidden. It catches up when you stop playing.
 - **Export:** save your library, achievement history, notes and play sessions as CSV (for Excel or Google Sheets) or JSON, in **Settings › Backup & export**. Library and your achievement history have their own export button, which follows your filters.
+- **Full screen:** press F11, or use the Popped menu. The text gets bigger there, so you can read it from the couch, with its own size in **Settings › Style**. Start Popped from Steam's Big Picture and it opens full screen by itself (you can turn that off).
 - **Keyboard shortcuts:** press ? to see them all, and set your own in **Settings › Keyboard shortcuts**. Two of them also work while you're in a game: the companion, and show or hide Popped.
-- **Calendar:** deadlines with reminders, Steam in-game events, and when you'll finish each game at your current pace.
+- **Retro games:** add your RetroAchievements name and web API key (**Settings › RetroAchievements**) and your old games get their own Retro tab, with your progress in hardcore and softcore. Give them a status in your backlog, see them on Home and, if you want, in your timeline. Popped can also show its popups when you unlock something in an emulator. They don't count for your XP, goals and statistics.
+- **Controllers:** use every page, menu and dialog with an Xbox, PlayStation or Switch Pro controller, with a keyboard on screen for typing. Any other type works through Steam Input: add Popped to Steam and start it there (**Settings › Controller**). The home button (Xbox or PS) opens the companion during a game, or pick your own buttons for it.
+- **Calendar:** deadlines with reminders, Steam in-game events, Steam's sales and fests (with a bell for the ones you want a reminder for), and when you'll finish each game at your current pace.
 - **Your own art:** pick your own cover, background, logo, icon or wide picture for any game, from a file or from SteamGridDB. Right-click a game › Properties › Artwork.
 - **Notification rules:** choose per alert if you get a Windows notification or only see it in Popped, and which games and friends count. Set quiet hours, or let alerts wait while you play.
 - **Menu sounds:** sounds for clicks, pages, panels, switches and notifications. Use Popped's, Steam's from your Steam install, or your own files. They're off until you switch them on.
@@ -130,7 +143,7 @@ When you unlock an achievement, Popped shows a popup in the style you picked, wi
 Popped needs **Windows 10 or 11** (64-bit). Everything else is included, except Microsoft Edge WebView2. Windows 11 and up to date Windows 10 already have it. If yours doesn't, Setup installs it from Microsoft.
 
 1. Download **`Popped-Setup-<version>.exe`** from the [latest release](https://github.com/Dorithors/Popped/releases/latest) and run it. No admin rights needed.
-   Setup isn't code signed yet, so Windows may say **"Windows protected your PC"**. Click **More info › Run anyway**. Every release is built from this repository, and its SHA-256 checksum is on the release page.
+   Setup isn't code signed, so Windows may say **"Windows protected your PC"**. Click **More info › Run anyway**. Every release is built from this repository, and its SHA-256 checksum is on the release page.
 2. Pick a look, choose how you want to update, check that Popped found the right Steam account (or fill in your profile link), then paste your [Steam Web API key](https://steamcommunity.com/dev/apikey).
 3. On Steam, set **Profile › Edit Profile › Privacy Settings › Game details** to **Public**.
 4. When your games are in, a short tour shows you around. You can take it again in **Settings › Look & window** or **Help › Take the tour**.
@@ -225,7 +238,7 @@ Only deadline reminders and updates to tracked games are on when you start with 
 
 ## What's next
 
-![Popped's roadmap: 0.1 to 0.7 are out, 0.8 and 0.9 add store filters, RetroAchievements and winget, 1.0 completes Shelf, then seven more looks](docs/images/roadmap.png)
+![Popped's roadmap: 1.0 is out and completes Shelf, the first look. Seven more looks come next](docs/images/roadmap.png)
 
 The full plan is in the [roadmap](ROADMAP.md).
 
@@ -233,4 +246,4 @@ The full plan is in the [roadmap](ROADMAP.md).
 
 Popped is free software under the [GNU General Public License v3.0](LICENSE). You can use, change and share it, as long as what you share stays under the same license.
 
-Popped isn't affiliated with or endorsed by Valve, Steam, Sony, Microsoft, Google, YouTube, HowLongToBeat, Steam Hunters, Map Genie, IGN or SteamGridDB. Their names are used only to say where data comes from or which style something is inspired by. Popped contains none of their logos, sounds or fonts. Game art in the screenshots belongs to its owners.
+Popped isn't affiliated with or endorsed by Valve, Steam, Sony, Microsoft, Google, YouTube, HowLongToBeat, Steam Hunters, Map Genie, IGN, SteamGridDB or RetroAchievements. Their names are used only to say where data comes from or which style something is inspired by. Popped contains none of their logos, sounds or fonts. Game art in the screenshots belongs to its owners.

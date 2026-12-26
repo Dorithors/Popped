@@ -569,3 +569,7 @@ html[data-skin="platinum"][data-skin] {
   ::-webkit-scrollbar-thumb { background: linear-gradient(90deg, #8a6427, #d9b25f 45%, #8a6427); border: 3px solid #12060a; border-radius: 8px; }
 }
 html[data-skin="platinum"][data-skin] :is(.sh-own, .sh-wish-b) { background: #6b4a1c; color: #fbeecb; }
+
+/* Sales in the calendar. */
+html[data-skin="handheld"] .sh-cal-it.sale { background: var(--ink4); color: var(--pale); } html[data-skin="handheld"] .sh-cal-it.fest { background: rgba(28, 58, 20, .25); }
+html[data-skin="handheld"] :is(.sh-upc-i.sale, .sh-wsale svg) { color: var(--t1); } html[data-skin="handheld"] .k-sale { background: var(--ink4); }

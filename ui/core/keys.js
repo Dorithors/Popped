@@ -26,6 +26,7 @@ P.KEYS = [
   { id: "bigger", group: "Window", label: "Bigger text", def: "Ctrl+Plus", also: ["Ctrl+="], repeat: true, run: () => P.stepTextSize(1) },
   { id: "smaller", group: "Window", label: "Smaller text", def: "Ctrl+-", also: ["Ctrl+_"], repeat: true, run: () => P.stepTextSize(-1) },
   { id: "normal", group: "Window", label: "Normal text size", def: "Ctrl+0", run: () => P.stepTextSize(0) },
+  ...(P.IS_APP ? [{ id: "fullscreen", group: "Window", label: "Full screen on or off", def: "F11", run: () => P.fullScreen() }] : []),
   { id: "theme", group: "Window", label: "Switch between light and dark", def: "", run: () => {
     const t = document.documentElement.dataset.theme === "light" ? "dark" : "light";
     P.setSetting("theme", t); P.setTheme(t);
