@@ -9,7 +9,7 @@ import { goalRows } from "../goals.js";
 import { drawQuestPanel } from "../quests.js";
 import { drawRetroPanel } from "./retro.js";
 import { drawToday } from "../timeline.js";
-import { av, DECK_ICON, DECK_PLAY, diffTag, I, inSteam, menu, pctBar, revClass, timeLeft } from "../shared.js";
+import { av, DECK_ICON, DECK_PLAY, diffTag, I, inSteam, menu, pctBar, playData, revClass, timeLeft } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 const ADDABLE = ["closest", "quick", "suggested", "tracking", "easiest", "unplayed", "perfect", "deck"];
@@ -53,9 +53,10 @@ async function drawCont(el, cands) {
       <div class="sh-cont-logo">${P.img(g0, "logo", { fallback: "text", alt: g0.name })}</div>
       <div class="sh-cont-stats"><b>${g0.unlocked}/${g0.total_ach}</b> achievements<span>·</span>${Math.floor(g0.pct)}%<span>·</span>${g0.est_left_h == null ? "" : "≈ " + P.hrs(g0.est_left_h) + " left<span>·</span>"}${diffTag(g0)}</div>
       ${pctBar(g0.pct, "wide")}
-      <div class="sh-cont-act"><button class="sh-play" id="shContPlay">${I.play}Play</button><a class="sh-btn ghost" href="#/game/${g0.appid}">Game page</a><a class="sh-link" href="#/next">What should I hunt next?</a></div></div>
+      <div class="sh-cont-act"><button class="sh-play" id="shContPlay" ${playData(g0)}>${I.play}Play</button><a class="sh-btn ghost" href="#/game/${g0.appid}">Game page</a><a class="sh-link" href="#/next">What should I hunt next?</a></div></div>
     <div class="sh-cont-next"><div class="sh-cont-k">Next up <em>easiest first</em></div><div id="shNext" class="sh-dim small">Loading…</div></div>
     ${cands.length > 1 ? `<div class="sh-cont-pick">${cands.map(c => `<button data-pick="${c.appid}" class="${c.appid === g0.appid ? "on" : ""}" title="${esc(c.name)}">${P.img(c, "header", { fallback: "built", alt: c.name })}</button>`).join("")}</div>` : ""}`;
+  P.paintPlay(el);
   $("#shContPlay", el).onclick = () => P.actions.play(g0.appid, g0.name);
   $$("[data-pick]", el).forEach(b => b.onclick = () => { contPick = +b.dataset.pick; drawCont(el, cands); });
   const g = await P.data.game(g0.appid);

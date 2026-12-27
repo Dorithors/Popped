@@ -1,10 +1,10 @@
-"""Game controllers, where the page can't read them itself.
+"""Game controllers, read here and sent to the page in front (ui/core/pad.js).
 
-Popped's pages normally read the controller with the browser's Gamepad API (ui/core/pad.js).
-This module does the two things that can't:
+The page only reads one itself when it's a kind this module doesn't know.
 
   Started through Steam   Steam Input gives this process an Xbox controller, whatever you
-                          hold. The page doesn't get it, so it's read here and sent there.
+                          hold. The page can't see that one.
+  Started normally        The real controller, straight from Windows.
   While a game runs       The buttons for the companion: the home button (Xbox, PS), or your
                           own combo. Popped only looks, so the game gets the same presses.
 
@@ -358,7 +358,7 @@ class ControllerApi:
         return {"steam": from_steam(), "exe": (backend.HERE / "Popped.exe").exists()}
 
     def pad_pause(self, on):
-        """Settings records a combo: the old one does nothing meanwhile."""
+        """Settings records a combo: it hears every button, and the old combo does nothing."""
         hook = self._b.ui_hooks.get("pad_pause")
         if hook:
             hook(bool(on))
@@ -373,8 +373,13 @@ class ControllerApi:
         return True
 
 
+def busy(pad: Pad) -> bool:
+    """Something is pressed or moved."""
+    return bool(pad[1]) or any(abs(v) > 0.3 for v in pad[2])
+
+
 class Controllers:
-    """The loop: feeds Popped's pages when it came from Steam, and watches for the companion's buttons."""
+    """The loop: feeds the page in front, and watches for the companion's buttons."""
 
     def __init__(self, b, windows, on_combo):
         # windows() -> [(hwnd, pywebview window)] that can be driven.
@@ -382,11 +387,12 @@ class Controllers:
         self.steam = from_steam()
         self.stopped = False
         self.sent: tuple = ()
-        self.hid_too = False  # pads() didn't look at the PlayStation and Switch ones.
+        self.virtual = 0  # The window where Steam's virtual controller showed a press.
         self.held_since = 0.0
         self.fired = False
         self.mixed = False  # The home button was used together with another one.
-        self.paused_until = 0.0
+        self.paused_until = 0.0  # Settings records a combo until then.
+        self.heard: int | None = None  # The buttons it was told last.
 
     def start(self) -> "Controllers":
         if sys.platform == "win32":
@@ -395,6 +401,7 @@ class Controllers:
 
     def pause(self, on: bool) -> None:
         """While Settings records a combo, holding the old one does nothing."""
+        self.heard = None
         self.paused_until = time.time() + 30 if on else 0.0
 
     def run(self) -> None:
@@ -408,35 +415,57 @@ class Controllers:
                 backend.log_error("controller", repr(error))
                 time.sleep(5)
 
-    def pads(self) -> list[Pad]:
-        # Steam Input and Moonlight make an Xbox controller out of the real one: never both.
-        pads = self.xinput.read()
-        self.hid_too = bool(pads)
-        return pads or self.hid.read()
+    def choose(self, hwnd: int, virtual: list[Pad], real: list[Pad]) -> list[Pad]:
+        """The controllers for the page. Steam Input and Moonlight make an Xbox controller out of
+        the real one, so never both. But Steam can leave its own one idle: then it's the real one."""
+        if any(map(busy, virtual)):
+            self.virtual = hwnd
+        elif not virtual or self.virtual != hwnd:
+            self.virtual = 0
+        return virtual if self.virtual or not any(map(busy, real)) and virtual else real
 
     def step(self, win32) -> float:
         """One look at the controllers. Returns how long to wait for the next."""
         settings = self.b.settings["pad"]
-        front = None
-        if self.steam and settings["enabled"]:
+        front, now = None, 0
+        if settings["enabled"]:
             now = win32.foreground()
             front = next((window for hwnd, window in self.windows() if hwnd and hwnd == now), None)
         combo = _mask(settings["combo"]) if settings["enabled"] else 0
-        watch = combo and time.time() >= self.paused_until and self.wanted()
-        if not front and not watch:
-            self.sent, self.held_since = (), 0.0
+        record = time.time() < self.paused_until
+        watch = combo and not record and self.wanted()
+        if not front:
+            self.sent = ()  # The page forgets its presses in the background: tell it again.
+        if not front and not watch and not record:
+            self.held_since = 0.0
             self.hid.close()
+            self.hid.next_scan = 0.0  # Looks right away when it's needed again.
             return 0.5
-        pads = self.pads()
+        virtual, real = self.xinput.read(), self.hid.read()
+        pads = virtual + real
         if watch:
-            held = [buttons for _, buttons, _ in pads]
-            if combo & BIT["home"]:  # The virtual Xbox controller doesn't pass this one on.
-                held += [buttons for _, buttons, _ in self.hid.read()] if self.hid_too else []
-            self.check_combo(combo, held)
+            # Always both: while the game is in front, Steam keeps Popped's virtual one idle.
+            self.check_combo(combo, [buttons for _, buttons, _ in pads])
+        if record:
+            self.tell(pads)
         if front:
-            self.send(front, pads)
+            self.send(front, self.choose(now, virtual, real))
             return 0.016 if pads else 0.4
-        return 0.025 if pads else 1.0
+        return 0.025 if pads or record else 1.0
+
+    def tell(self, pads: list[Pad]) -> None:
+        """The buttons for Settings. The page itself often doesn't get the home button."""
+        # One controller, never two added up: Steam Input can give the same press another name.
+        buttons = max((buttons for _, buttons, _ in pads), key=int.bit_count, default=0)
+        if buttons == self.heard:
+            return
+        self.heard = buttons
+        names = [name for name in BUTTONS if buttons & BIT[name]]
+        window = self.windows()[0][1]  # Settings is always in the main window.
+        try:
+            window.evaluate_js(f"window.Popped?.padHeard?.({json.dumps(names)})")
+        except Exception:  # noqa: BLE001
+            pass  # Closing or still loading.
 
     def wanted(self) -> bool:
         import notifier
@@ -462,15 +491,12 @@ class Controllers:
 
     def send(self, window, pads: list[Pad]) -> None:
         # The one you're using: the first with something pressed or moved.
-        def busy(pad):
-            return pad[1] or any(abs(v) > 0.3 for v in pad[2])
-
         pad = next((p for p in pads if busy(p)), pads[0] if pads else None)
         state = (id(window), pad and (pad[0], pad[1], *(round(v, 1) for v in pad[2])))
         if state == self.sent:
             return
         self.sent = state
         try:
-            window.evaluate_js(f"window.Popped?.padNative?.({json.dumps(state[1])})")
+            window.evaluate_js(f"window.Popped?.padNative?.({json.dumps(state[1])}, {int(self.steam)})")
         except Exception:  # noqa: BLE001
             pass  # Closing or still loading.

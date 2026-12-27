@@ -558,7 +558,16 @@ P.actions = {
   verify(appid, name) { api.open_url(`steam://validate/${appid}`); P.toast(`Steam will check the files of ${name || "the game"}`); },
   async browseFiles(appid) { const r = await api.browse_local_files(appid); if (!r.ok) P.toast(r.message); },
   async setPopups(appid, on, name) { await api.set_popups(appid, on); P.toast(on ? `Popups are on for ${name || "this game"}` : `No popups for ${name || "this game"}`); },
-  async play(appid, name) { await api.launch(appid); P.toast(`Starting ${name || "the game"}…`); P.emit("session", (await api.status()).session); },
+  async play(appid, name) { const r = await api.launch(appid); P.toast(r?.steam_first ? `Starting Steam in the background, then ${name || "the game"}…` : `Starting ${name || "the game"}…`); const st = await api.status(); setPlay(st.play); P.emit("session", st.session); },
+  /* Stop: the game is asked to close first. Forcing it is only offered when that didn't work. */
+  async stopGame(appid, name) {
+    const force = P.playState(appid) === "force", what = name || "this game";
+    if (!await (force ? P.confirmAsk(`Force ${what} to stop?`, "<p>It didn't close when Popped asked. This ends it right away, and everything you didn't save is lost.</p>", "Force stop")
+      : P.confirmAsk(`Stop ${what}?`, "<p>Popped asks the game to close. Save first, or you can lose progress.</p>", "Stop"))) return;
+    const r = await api.stop_game(appid, force);
+    if (!r?.ok && r?.message) P.toast(r.message);
+    setPlay((await api.status()).play);
+  },
   /* Your own art: a file, a SteamGridDB address, or null for Steam's own. */
   async setArt(appid, kind, from) {
     let r;
@@ -1434,11 +1443,41 @@ async function poll() {
     lastUnlocks = unlocks;
     if (lastRetro !== null && st.retro !== lastRetro) { for (const k of [...memo.keys()]) if (k.startsWith("retro")) memo.delete(k); pageCache.clear(); P.emit("retro"); }
     lastRetro = st.retro ?? null;
+    setPlay(st.play);
     P.emit("session", st.session);
     if (!P.IS_APP) (await api._notifications()).forEach(showOverlayInPage);
   } catch (e) { /* Backend restarting. */ }
-  setTimeout(poll, wasRunning ? 900 : 2500);
+  setTimeout(poll, wasRunning || playing.launching?.length || playing.stopping?.length ? 900 : 2500);
 }
+/* Games that start, run or stop. Every Play button has data-playapp and follows its game; call P.paintPlay
+   after drawing one. The button's own click only works while the game does nothing. */
+let playing = {};
+const PLAY_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+const PLAY_TEXT = { launching: "Launching…", running: "Stop", stopping: "Stopping…", force: "Force stop" };
+P.playState = appid => ["force", "stopping", "running", "launching"].find(k => playing[k]?.includes(+appid)) || "";
+P.playText = appid => PLAY_TEXT[P.playState(appid)] || "";
+P.paintPlay = (root = document) => root.querySelectorAll("[data-playapp]").forEach(b => {
+  const state = P.playState(b.dataset.playapp);
+  if ((b.dataset.play || "") === state) return;
+  b._own ||= { html: b.innerHTML, cls: b.className, title: b.title };
+  const stops = state === "running" || state === "force";
+  b.dataset.play = state;
+  b.className = b._own.cls; b.title = state ? "" : b._own.title;
+  if (state && b.classList.contains("sh-play")) b.classList.add(stops ? "install" : "busy");
+  b.innerHTML = state ? `${stops ? PLAY_X : ""}${PLAY_TEXT[state]}` : b._own.html;
+});
+function setPlay(next) {
+  if (JSON.stringify(next || {}) === JSON.stringify(playing)) return;
+  playing = next || {};
+  P.paintPlay(); P.emit("play");
+}
+P.on("routed", () => P.paintPlay());
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-playapp]"), state = b && P.playState(b.dataset.playapp);
+  if (!state) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if (state === "running" || state === "force") P.actions.stopGame(+b.dataset.playapp, b.dataset.playname);
+}, true);
 /* Low-resource mode ("game", "always" or ""): no animations, no autoplaying videos. */
 P.lowRes = "";
 function setLowRes(reason) {

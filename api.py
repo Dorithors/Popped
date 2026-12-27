@@ -17,6 +17,7 @@ import challenges
 import coop
 import community
 import controller
+import gamerun
 import counters
 import desktop
 import discord_rpc
@@ -92,6 +93,7 @@ class Api(
     coop.CoopApi,
     discord_rpc.DiscordApi,
     controller.ControllerApi,
+    gamerun.GameRunApi,
 ):
     """Everything the UI calls."""
 
@@ -173,6 +175,7 @@ class Api(
             "downloads": downloads,
             "wishlist": {k: b.wishlist.get(k) for k in ("running", "done", "total", "error")},
             "session": b.session_status(),
+            "play": b.run.state(),
             "unlocks": b.unlocks_seen,
             "retro": retro.progress["v"],
             "low_res": b.low_res(),

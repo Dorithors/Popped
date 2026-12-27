@@ -83,6 +83,8 @@
 .sh-row-n { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sh-row-p { font-size: 11px; color: var(--t4); }
 .sh-row:hover .sh-row-p, .sh-row.on .sh-row-p { color: var(--t2); }
+.sh-row.runs .sh-row-n { font-weight: 700; } .sh-row-run { flex: none; font-size: 11px; }
+html:not([data-skin]) .sh-row.runs :is(.sh-row-n, .sh-row-run) { color: var(--tplay, #8bd04a); }
 .sh-row-done { color: var(--gold); } .sh-row-done svg { width: 13px; height: 13px; }
 
 .sh-main { flex: 1; overflow-y: auto; min-width: 0; position: relative;
@@ -1862,7 +1864,7 @@ a.sp-count:hover span { color: #fff; } .sp-count b { color: #fff; font-weight: 3
   --top: #e3e8ed; --side: #edf0f3; --side-2: #e4e8ec; --row-h: #dde3e9; --row-on: #cdd6df;
   --main: #f5f7f9; --panel: #ffffff; --panel-2: #eef1f4; --line: #d3d9df; --input: #ffffff;
   --t1: #1c232b; --t2: #3b4550; --t3: #5f6a76; --t4: #737e8a;
-  --blue: #0b7fd8; --blue-2: #1569a8; --green: #4c9a22; --green-h: #58ad28; --gold: #b38a12;
+  --tplay: #33701a; --blue: #0b7fd8; --blue-2: #1569a8; --green: #4c9a22; --green-h: #58ad28; --gold: #b38a12;
   --easy: #4d8f1c; --moderate: #a7810f; --hard: #c25f1c; --brutal: #c63a28; --unknown: #7a8591;
   --ink: 20, 28, 38; --shade: .12; color-scheme: light;
 }

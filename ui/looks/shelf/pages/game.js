@@ -7,7 +7,7 @@ import { ICON as ST_ICON, statusItems } from "../backlog.js";
 import { openTagPicker, scoreItems, tagChips } from "../tags.js";
 import { drawGameCards } from "../cards.js";
 import { drawGuide, editGuide, pickAchievement } from "../guide.js";
-import { diffTag, flagTags, I, inSteam, menu, pctBar, rarBar, spoiler } from "../shared.js";
+import { diffTag, flagTags, I, inSteam, menu, pctBar, playData, rarBar, spoiler } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 let achSort = P.kept("shelf.achSort", "easy"), achSet = { appid: 0, id: null };   // The set the list is filtered to.
@@ -230,10 +230,11 @@ function playBtn(g) {
     return `<button class="sh-play install" id="shPlay" data-act="install">${I.download}Install</button>`;
   if (st === "downloading" || st === "paused")
     return `<button class="sh-play busy" id="shPlay" data-act="downloads">${I.download}${st === "paused" ? "Paused" : "Downloading"}${g.dl_pct != null ? ` ${g.dl_pct}%` : ""}</button>`;
-  return `<button class="sh-play" id="shPlay" data-act="play" ${st === "update" ? `title="Steam updates the game first"` : ""}>${I.play}${st === "update" ? "Update & play" : "Play"}</button>`;
+  return `<button class="sh-play" id="shPlay" data-act="play" ${playData(g)} ${st === "update" ? `title="Steam updates the game first"` : ""}>${I.play}${st === "update" ? "Update & play" : "Play"}</button>`;
 }
 function wirePlay(g) {
   const b = $("#shPlay"); if (!b) return;
+  P.paintPlay();
   b.onclick = () => b.dataset.act === "install" ? P.actions.install(g.appid, g.name)
     : b.dataset.act === "downloads" ? P.actions.openUrl("steam://open/downloads") : P.actions.play(g.appid, g.name);
 }

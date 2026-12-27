@@ -130,6 +130,8 @@ P.companionLayout = ({ names, draw, hide }) => {
     pages: () => [...wins.keys()],
     open, mark,
     front: () => front,
+    /* Opened with a controller while you had closed every window: never just the bar. */
+    wake: () => { if (list.length && !wins.has(front)) open(list.includes(front) ? front : "over"); },
     first: () => $("button:not([data-x]), a, input, select, textarea, .cp-item", wins.get(front)?.querySelector(".cp-body") || document.createElement("i")) || $(".ov-tabs .on") || $(".ov-tabs button"),
     buttons: () => $$(".ov-tabs button"),
     hide,

@@ -553,10 +553,9 @@ function comboRow(el) {
   $(".sh-btn", el).onclick = async () => {
     if (say.classList.contains("rec")) return;
     say.classList.add("rec"); say.textContent = "Press home, or hold 2 to 4 buttons, then let go…";
-    if (P.IS_APP) P.api.pad_pause(true);
     let most = [], ready = false;
-    const end = () => { stop(); clearTimeout(late); if (P.IS_APP) P.api.pad_pause(false); };
-    const stop = P.padWatch(now => {
+    const end = () => { stop(); clearTimeout(late); P.padHeard = null; if (P.IS_APP) P.api.pad_pause(false); };
+    const hear = now => {
       if (!el.isConnected) { end(); return false; }
       if (!ready) { ready = !now.length; return true; }   // The press that started this.
       if (now.length > most.length) { most = now; say.innerHTML = most.map(b => P.padGlyph(b)).join(" + "); }
@@ -564,7 +563,10 @@ function comboRow(el) {
       if (most.join() !== "home" && (most.length < 2 || most.length > 4)) { most = []; say.textContent = "Use home, or 2 to 4 buttons together…"; return true; }
       end(); save(most);
       return true;
-    });
+    };
+    // In the app Python listens (controller.py), because the page often doesn't get the home button.
+    const stop = P.padWatch(P.IS_APP ? () => true : hear);
+    if (P.IS_APP) { P.padHeard = hear; P.api.pad_pause(true); }
     const late = setTimeout(() => { end(); if (el.isConnected) comboRow(el); }, 20000);
   };
 }

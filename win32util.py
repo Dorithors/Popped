@@ -211,6 +211,86 @@ def monitor_of(hwnd) -> int:
     return int(user32.MonitorFromWindow(hwnd, 2) or 0) if hwnd else 0  # The nearest monitor.
 
 
+def program_of(hwnd) -> str:
+    """The full path of the program a window belongs to, or ""."""
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return program_path(pid.value)
+
+
+def program_path(pid: int, end: bool = False, only: str = "") -> str:
+    """A running program's full path, or "". `end`: stops it too, when it's still `only`."""
+    k = ctypes.WinDLL("kernel32")
+    k.TerminateProcess.argtypes = (wintypes.HANDLE, wintypes.UINT)
+    k.OpenProcess.restype = wintypes.HANDLE
+    k.CloseHandle.argtypes = (wintypes.HANDLE,)
+    k.QueryFullProcessImageNameW.argtypes = (
+        *(wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR),
+        ctypes.POINTER(wintypes.DWORD),
+    )
+    # Only its name, nothing else. 1: stopping it.
+    process = k.OpenProcess(0x1001 if end else 0x1000, False, pid)
+    if not process:
+        return ""
+    name, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+    ok = k.QueryFullProcessImageNameW(process, 0, name, ctypes.byref(size))
+    if end:  # Windows gives numbers out again: only the program that was meant.
+        ok = ok and name.value == only and k.TerminateProcess(process, 1)
+    k.CloseHandle(process)
+    return name.value if ok else ""
+
+
+def end_program(pid: int, path: str) -> bool:
+    """Stops a program right away. True when it's gone, also when it already was."""
+    return bool(program_path(pid, end=True, only=path)) or program_path(pid) != path
+
+
+def programs_in(folder) -> dict[int, str]:
+    """The running programs in this folder: {pid: path}."""
+    start = str(folder).lower().rstrip("\\") + "\\"
+    pids, got = (wintypes.DWORD * 8192)(), wintypes.DWORD()
+    ctypes.WinDLL("kernel32").K32EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(got))
+    paths = {pid: program_path(pid) for pid in pids[: got.value // 4] if pid}
+    return {pid: path for pid, path in paths.items() if path.lower().startswith(start)}
+
+
+def close_windows(pids: set[int]) -> int:
+    """Asks these programs to close, like clicking the ✕ of their windows. Returns how many got it."""
+    asked = 0
+
+    def visit(hwnd, _):
+        nonlocal asked
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        if pid.value in pids and user32.IsWindowVisible(hwnd):
+            asked += bool(user32.PostMessageW(wintypes.HWND(hwnd), 0x0010, 0, 0))  # WM_CLOSE
+        return True
+
+    kind = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumWindows(kind(visit), 0)
+    return asked
+
+
+def window_in(folder) -> int:
+    """The biggest window of a program in this folder: a game's own window. 0: none on a screen."""
+    start = str(folder).lower().rstrip("\\") + "\\"
+    best = (0, 0)
+
+    def visit(hwnd, _):
+        nonlocal best
+        if user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
+            box = wintypes.RECT()
+            user32.GetWindowRect(hwnd, ctypes.byref(box))
+            size = (box.right - box.left) * (box.bottom - box.top)
+            if size > best[0] and program_of(hwnd).lower().startswith(start):
+                best = (size, int(hwnd))
+        return True
+
+    kind = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumWindows(kind(visit), 0)
+    return best[1]
+
+
 def place(hwnd, x, y, w, h, topmost=False, activate=True):
     flags = SWP_SHOWWINDOW | (0 if activate else SWP_NOACTIVATE)
     after = HWND_TOPMOST if topmost else HWND_NOTOPMOST

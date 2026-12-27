@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 
-import os
 import sys
 import threading
 import time
@@ -115,16 +114,14 @@ class LivePart(backend.BackendPart):
 
     # ---------------- Live session ----------------
     def launch(self, appid: int):
-        url = f"steam://rungameid/{appid}"
+        steam_first = False
         try:
-            if sys.platform == "win32":
-                os.startfile(url)  # type: ignore[attr-defined]
-            else:
-                webbrowser.open(url)
-        except Exception:
-            webbrowser.open(url)
+            steam_first = desktop.start_game(appid)
+        except OSError:
+            webbrowser.open(f"steam://rungameid/{appid}")
+        self.run.launched(int(appid), steam_first)
         self.begin_session(appid)
-        return {"ok": True}
+        return {"ok": True, "steam_first": steam_first}
 
     def begin_session(self, appid: int, from_steam: bool = False):
         """Starts the live session timer."""

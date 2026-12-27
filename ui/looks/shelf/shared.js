@@ -47,6 +47,8 @@ export const I = {
   friends: sv('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/>'),
 };
 
+/* A Play button that follows its game: Launching, Stop. Call P.paintPlay after drawing it. */
+export const playData = g => `data-playapp="${g.appid}" data-playname="${esc(g.name)}"`;
 export const pctBar = (pct, cls = "") => `<div class="sh-pbar ${cls}"><i style="width:${Math.max(0, Math.min(100, pct || 0))}%"></i></div>`;
 /* Rarity: r1 (common) to r4 (rarest), and a bar in the tier's colour. */
 export const rarCls = pct => {

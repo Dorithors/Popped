@@ -13,7 +13,8 @@ async function ownedGame(appid) {
 const at = e => { const dot = document.createElement("span"); return [dot, { x: e.clientX, y: e.clientY }]; };
 
 export function playItem(g) {
-  const st = g.inst_state;
+  const st = g.inst_state, now = P.playState(g.appid);
+  if (now) return { label: now === "running" ? "Stop…" : now === "force" ? "Force stop…" : P.playText(g.appid), on: () => { if (now === "running" || now === "force") P.actions.stopGame(g.appid, g.name); } };
   if (st === "downloading" || st === "paused") return { label: st === "paused" ? "Paused in Steam" : `Downloading${g.dl_pct != null ? ` ${g.dl_pct}%` : ""}`, on: () => P.go("downloads") };
   if (g.installed === false) return { label: "Install…", on: () => P.actions.install(g.appid, g.name) };
   return { label: st === "update" ? "Update and play" : "Play", on: () => P.actions.play(g.appid, g.name) };
@@ -67,7 +68,7 @@ export function wireMenus() {
   document.addEventListener("dblclick", async e => {
     const row = e.target.closest?.(".sh-row[data-appid]"); if (!row) return;
     const g = await ownedGame(+row.dataset.appid);
-    if (g) playItem(g).on();
+    if (g && !P.playState(g.appid)) playItem(g).on();
   });
 }
 

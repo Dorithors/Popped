@@ -242,7 +242,11 @@ class Overlay:
         return x, y, w, h
 
     def hwnd(self):
-        return win32.find_window(OVERLAY_TITLE) if win32 else None
+        if not win32:
+            return None
+        import winframe
+
+        return winframe.handle_of(self.win) or None
 
     def show_at(self, payload):
         x, y, w, h = self.rect(payload)

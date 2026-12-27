@@ -80,6 +80,7 @@ async function fillPicker() {
 /* With a controller (core/pad.js): B hides the companion, LB and RB change tabs. */
 P.padHelp = {
   extra: ".cp-item",   // Rows to go through, there's nothing to choose on them.
+  wake: () => lay?.wake(),
   first: () => lay ? lay.first() : $("#cpBody button, #cpBody a, #cpBody input"),
   tabs: () => lay ? lay.buttons() : $$(".cp-tabs button"),
   back: () => { const b = !lay || lay.front() === "guides" ? $("#cpBack") : null; if (b) b.click(); else api.companion("hide"); return true; },

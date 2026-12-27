@@ -1,6 +1,6 @@
 /* Shelf: the store. Buying and wishlisting open in Steam. */
 import { achOnly, setAchOnly, learnCurrency, kindName, listHref, parseQ, pList, pCharts, chartRows, pQueue, rememberViewed, viewed, clearViewed } from "./storelists.js";
-import { av, dangerTag, DECK_ICON, DECK_PLAY, diffTag, I, pctBar, rarBar, revClass } from "../shared.js";
+import { av, dangerTag, DECK_ICON, DECK_PLAY, diffTag, I, pctBar, playData, rarBar, revClass } from "../shared.js";
 const P = window.Popped, S = P.state, $ = P.$, $$ = P.$$, esc = P.esc;
 
 let mediaStop = null;
@@ -244,7 +244,7 @@ export async function pApp(main, arg) {
       <div class="sh-buy"><div class="sh-buy-t"><h3>${a.owned ? "In your library" : a.coming_soon ? `Coming soon` : a.is_free ? `Play ${esc(a.name)}` : `Buy ${esc(a.name)}`}</h3>
           <span>${a.owned ? "You already own this game." : a.is_free ? "Free to play. Installs through Steam." : "Buying and wishlisting opens in Steam."}</span></div>
         ${a.owned ? "" : priceBox(a, "lg")}
-        <div class="sh-buy-b">${a.owned ? (a.installed ? `<a class="sh-play" href="steam://rungameid/${a.appid}">${I.play}Play</a>` : `<a class="sh-play install" href="steam://install/${a.appid}" title="Steam asks where to install it">${I.download}Install</a>`)
+        <div class="sh-buy-b">${a.owned ? (a.installed ? `<a class="sh-play" ${playData(a)} href="steam://rungameid/${a.appid}">${I.play}Play</a>` : `<a class="sh-play install" href="steam://install/${a.appid}" title="Steam asks where to install it">${I.download}Install</a>`)
             + (a.in_popped ? `<a class="sh-btn ghost" href="#/game/${a.appid}">${I.trophy}Your achievements</a>` : "") + `<a class="sh-btn ghost" href="${STEAM_STORE(a.appid)}">View in Steam</a>`
           : a.is_free && !a.coming_soon ? `<a class="sh-play" href="steam://install/${a.appid}" title="Steam asks where to install it">Install in Steam</a>`
           : `<a class="sh-play" href="${STEAM_STORE(a.appid)}">${a.coming_soon ? "Open in Steam" : "Buy in Steam"}</a>
@@ -271,6 +271,7 @@ export async function pApp(main, arg) {
       </section>
       ${S.settings.friends?.enabled !== false ? `<section class="sh-panel sh-appfr" id="shAppFr" hidden></section>` : ""}</div></div>
     <section class="sh-sec sh-similar" id="shSimSec" hidden></section></div></div>`;
+  P.paintPlay();
   const showMedia = (i, auto = false) => {
     stopMedia();
     mediaI = i; const m = media[i];

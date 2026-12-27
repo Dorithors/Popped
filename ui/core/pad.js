@@ -1,6 +1,6 @@
 /* Game controllers: moving around, choosing, and the button hints. Works in every look and in the companion.
-   The page reads the controller itself. When Popped was started through Steam, Python does and calls P.padNative
-   (controller.py), because Steam Input doesn't reach the page.
+   In the app, Python reads the controller and calls P.padNative (controller.py). In a browser, or with a controller
+   Python doesn't know, the page reads it itself.
    The selected element has the class pad-sel, and <html> has pad-on while you use the controller.
    A look can help with registerLook({ pad: { extra, first(), play(el), status(el), menu(el), tabs() } }). */
 "use strict";
@@ -298,10 +298,11 @@ function hints() {
 P.padHints = hints;
 
 /* ---------------- reading the controller ---------------- */
+let usedAt = -1e4;   // When you last pressed or moved something on the controller.
 let native = false, held = 0, hot = true, dir = "", since = 0, nextAt = 0, axes = [0, 0, 0, 0];
 const on = () => root.classList.contains("pad-on");
 P.padOn = on;
-P.padWake = () => wake();   // The companion was opened with the controller.
+P.padWake = () => { wake(); P.padHelp?.wake?.(); };   // The companion was opened with the controller.
 P.padSelect = el => { if (on()) select(el, { fast: true }); };
 function wake() {
   if (on()) return;
@@ -320,6 +321,7 @@ P.padWatch = fn => { watchers.add(fn); return () => watchers.delete(fn); };
 function feed(state, now) {
   if (!state) { held = 0; dir = ""; return; }
   axes = state.ax;
+  if (state.b || axes.some(v => Math.abs(v) > .25)) usedAt = performance.now();
   const down = state.b & ~held, dead = .55;
   held = state.b;
   if (hot) { if (state.b) return; hot = false; }   // Held while the window came to the front: not for Popped.
@@ -361,12 +363,15 @@ function own() {
   return pick;
 }
 let nativeState = null, running = false, then = 0;
-P.padNative = s => {   // [kind, buttons, four axes], or null.
-  native = true;
+const DEVICE = { xbox: "Xbox controller", ps: "PlayStation controller", nintendo: "Switch controller" };
+P.padNative = (s, steam) => {   // [kind, buttons, four axes], or null: no controller that Python knows.
+  native = !!s;
   nativeState = s && { kind: s[0], b: s[1], ax: s.slice(2) };
-  if (s) device = "Controller through Steam";
+  if (s) device = steam ? "Controller through Steam" : DEVICE[s[0]];
   start();
 };
+/* In the background Python stops telling: nothing is held any more. */
+addEventListener("blur", () => { if (nativeState) nativeState = { ...nativeState, b: 0, ax: [0, 0, 0, 0] }; });
 function frame(now) {
   const ms = Math.min(50, now - then); then = now;
   const s = document.hasFocus() || native ? (native ? nativeState : own()) : null;
@@ -381,10 +386,21 @@ addEventListener("gamepadconnected", start);
 addEventListener("gamepaddisconnected", () => { held = 0; dir = ""; });
 if ([...navigator.getGamepads?.() || []].some(Boolean)) start();
 
-/* The mouse or keyboard takes over again. */
-addEventListener("mousemove", e => { if (e.isTrusted && Math.abs(e.movementX) + Math.abs(e.movementY) > 2) sleep(); }, true);
-addEventListener("mousedown", e => { if (e.isTrusted) sleep(); }, true);
-addEventListener("keydown", e => { if (e.isTrusted && !["Control", "Shift", "Alt", "Meta"].includes(e.key)) sleep(); }, true);
+/* The mouse or keyboard takes over again. But outside a game Steam can turn the controller into a mouse and keyboard
+   too (its desktop layout), a little before or after the press itself. Those are dropped, else every press counts double. */
+const usedNow = () => performance.now() - usedAt < 250;
+let handing = 0;
+function handOver() { if (!usedNow() && !handing) handing = setTimeout(() => { handing = 0; if (!usedNow()) sleep(); }, 120); }
+const STEAM_KEYS = /^(Arrow.*|Enter|Escape|Tab|Backspace| |Page.*|Home|End)$/;
+const drop = e => { e.preventDefault(); e.stopImmediatePropagation(); };
+addEventListener("mousemove", e => { if (on() && e.isTrusted && Math.abs(e.movementX) + Math.abs(e.movementY) > 2) handOver(); }, true);
+for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick", "contextmenu", "wheel"])
+  addEventListener(type, e => { if (on() && e.isTrusted) { drop(e); handOver(); } }, { capture: true, passive: false });
+addEventListener("keydown", e => {
+  if (!on() || !e.isTrusted) return;
+  if (usedNow() || STEAM_KEYS.test(e.key)) drop(e);
+  if (!["Control", "Shift", "Alt", "Meta"].includes(e.key)) handOver();
+}, true);
 
 /* Back on a page: what you had selected there. */
 let pageAt = location.hash;

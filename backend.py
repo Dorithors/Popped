@@ -28,7 +28,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.0"  # Shown by the installer.
+VERSION = "1.0.1"  # Shown by the installer.
 # Installed copies keep data in %APPDATA%\Popped, so updating or uninstalling never touches it.
 # A copy run from its own folder keeps data\ next to it.
 INSTALLED = (HERE / "installed.txt").exists()
@@ -593,6 +593,7 @@ def log_error(where: str, detail: str):
 # import this module.
 import backlog  # noqa: E402
 import controller  # noqa: E402
+import gamerun  # noqa: E402
 import counters  # noqa: E402
 import owntags  # noqa: E402
 import moments  # noqa: E402
@@ -656,6 +657,7 @@ class Backend(
         }
         self.friend_progress = {"running": False, "done": 0, "total": 0, "message": ""}
         self.session = None
+        self.run = gamerun.GameRun()
         self.window: Any = None
         self.art_port = 0  # Art server port, 0 = not running.
         self.missed: list[dict] = []  # Unlocks from while Popped was closed.

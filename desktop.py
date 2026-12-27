@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import sys
 import threading
 import time
@@ -15,6 +16,30 @@ from pathlib import Path
 
 import backend
 import steamlocal
+
+
+def start_game(appid: int) -> bool:
+    """Starts a game through Steam. When Steam is closed it starts in the tray, without its window.
+    True: Steam had to start first. Popped.exe --play does the same (launcher/Popped.cs)."""
+    url = f"steam://rungameid/{appid}"
+    if sys.platform != "win32":
+        webbrowser.open(url)
+        return False
+    import retro
+
+    # Not from the registry: Steam's note there can stay behind after it closed.
+    running = any(program.lower() == "steam.exe" for program in retro.running_programs())
+    root = steamlocal.steam_root()
+    if not running and root and (root / "steam.exe").exists():
+        try:
+            subprocess.Popen(
+                [str(root / "steam.exe"), "-silent", "-applaunch", str(appid)], cwd=str(root)
+            )
+            return True
+        except OSError:
+            pass  # Then the normal way.
+    os.startfile(url)  # type: ignore[attr-defined]
+    return False
 
 
 def _clipboard_png(data: bytes) -> bool:
@@ -463,7 +488,12 @@ class DesktopApi:
                 try:
                     if sys.platform != "win32":
                         raise OSError
-                    os.startfile(url)  # type: ignore[attr-defined]
+                    game = re.match(r"^steam://(?:rungameid|run)/(\d+)/?$", url)
+                    if game:
+                        appid = int(game.group(1))
+                        self._b.run.launched(appid, start_game(appid))
+                    else:
+                        os.startfile(url)  # type: ignore[attr-defined]
                 except OSError:  # No Steam installed: open the store page in the browser.
                     m = re.match(r"^steam://(?:store|install|run)/(\d+)", url)
                     if m:

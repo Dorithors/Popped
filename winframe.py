@@ -323,6 +323,16 @@ def on_gui(window, fn) -> bool:
     return True
 
 
+def handle_of(window) -> int:
+    """This window's own handle, or 0. Never look a window up by its title: another program's
+    window can have the same one, and then Popped shows and moves that."""
+    try:
+        form = window.native
+        return 0 if form is None or form.IsDisposed else int(form.Handle.ToInt64())
+    except Exception:  # noqa: BLE001
+        return 0  # Not made yet, or already closed.
+
+
 KEY = "#010101"  # This colour becomes a hole in a see-through window.
 
 

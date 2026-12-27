@@ -195,6 +195,7 @@ export async function mount(root) {
   P.on("status", drawSync);
   P.on("status", st => drawDownloads(st.downloads || []));
   P.on("session", drawSession);
+  P.on("play", sidePlay);
   P.on("changed", () => { sideChanged(); P.rerender(); });
   P.on("settings", () => { drawMe(); sideChanged(); });
   drawMe();
@@ -269,6 +270,15 @@ function drawDownloads(list) {
 }
 let sessTick = null, sess = null;
 let goalCelebrated = "";
+/* The game that starts or runs, in the list on the left. */
+function sidePlay() {
+  $$(".sh-row-run").forEach(e => { e.closest(".sh-row").classList.remove("runs"); e.remove(); });
+  for (const row of $$(".sh-row[data-appid]")) {
+    const state = P.playState(row.dataset.appid); if (!state) continue;
+    row.classList.add("runs");
+    $(".sh-row-n", row).insertAdjacentHTML("afterend", `<span class="sh-row-run">${state === "launching" || state === "stopping" ? P.playText(row.dataset.appid) : "Running"}</span>`);
+  }
+}
 function drawSession(s) {
   sess = s;
   const goal = s?.goal || [];
@@ -375,6 +385,7 @@ export async function drawSide() {
         ${rowInfo(g, lay.info)}</a>`).join("")}</div>`}</div>`;
   }).join("") || `<div class="sh-side-empty">${games.length && !side.q ? "Every group is hidden. Use the pencil above to show them again." : side.installed || side.show !== "ach" ? "No games found. Try changing the filters above." : "No games match."}</div>`;
   el.scrollTop = top;
+  sidePlay();
   if (drag && !el.dataset.sortable) {   // Once: the list element stays, only its contents change.
     el.dataset.sortable = "1";
     sortable(el, { item: ".sh-grp-b.mine > .sh-row", grip: ".sh-grp-b.mine > .sh-row", list: ".sh-grp-b.mine", stack: true, scroller: () => el, done: async row => {

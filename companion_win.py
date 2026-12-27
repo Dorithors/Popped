@@ -18,6 +18,7 @@ from pathlib import Path
 
 import backend
 import notifier
+import steamlocal
 
 try:
     import win32util as win32
@@ -103,7 +104,7 @@ class Companion:
         return "window" if win32 and len(win32.monitors()) > 1 else "overlay"
 
     def hwnd(self):
-        return win32.find_window(TITLE) if win32 else None
+        return winframe.handle_of(self.win) or None if win32 and winframe else None
 
     def make_window(self, mode: str):
         if self.win is not None and self.mode == mode and self.hwnd():
@@ -239,6 +240,15 @@ class Companion:
         if self.shade:
             win32.place(self.shade[1], *screen, topmost=True, activate=False)
 
+    def find_game(self) -> int:
+        """The running game's own window, or 0."""
+        try:
+            app = steamlocal.installed().get(notifier.running_appid() or 0)
+            folder = steamlocal.install_folder(app) if app else None
+            return win32.window_in(folder) if win32 and folder else 0
+        except Exception:  # noqa: BLE001
+            return 0  # Then it's the window in front.
+
     def show(self, activate: bool = True, for_game: bool = False, by_pad: bool = False):
         if not win32 or not winframe:
             return
@@ -249,7 +259,8 @@ class Companion:
                 self.for_game = for_game or notifier.playing()
             front = win32.foreground()
             if front and front != self.hwnd():
-                self.game_window = front  # Give focus back to the game when the overlay hides.
+                # Its place and focus afterwards. Another program can be in front of the game.
+                self.game_window = self.find_game() or front
             mode = self.resolve_mode()
             self.make_window(mode)
             hwnd = self.hwnd()
