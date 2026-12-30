@@ -56,7 +56,7 @@ function palette() {
     for (const r of rules) {
       const sel = r.selectorText || "";
       if (sel.startsWith(":where(") && r.style?.getPropertyValue("--t1")) { islands.push(sel); continue; }   // Drawn over game art: always dark.
-      if (!/^:root(\[data-look="\w+"\])?(\[data-theme="light"\])?$/.test(sel)) continue;
+      if (!/^:root(\[data-look~?="\w+"\])?(\[data-theme="light"\])?$/.test(sel)) continue;
       const to = sel.includes("light") ? light : dark;
       for (const k of r.style) if (k.startsWith("--")) to[k] = r.style.getPropertyValue(k).trim();
     }
@@ -241,13 +241,16 @@ function put(id, text) {
   if (el !== document.head.lastElementChild && id === "pcStyleOwn") document.head.append(el);   // Yours goes last.
 }
 /* A theme can be only dark or only light. Your own choice comes back with another theme. */
+/* The drawn themes and light are made for Shelf. Couch takes your colours, font and background. */
+const couch = () => (root.dataset.look || "").includes("couch");
 function useMode(st) {
-  const mode = !st.mix && P.THEMES.find(t => t.id === st.theme)?.mode || "";
+  const mode = couch() ? "dark" : !st.mix && P.THEMES.find(t => t.id === st.theme)?.mode || "";
   if ((P.skinMode || "") === mode) return;
   P.skinMode = mode; P.setTheme(localStorage.getItem("popped.theme") || "dark");
 }
 let turn = 0;
 async function draw(st, own, save) {
+  if (couch()) st = { ...st, theme: "" };
   const mine = ++turn;
   shown = { ...st, hasBg: false };
   useMode(st);

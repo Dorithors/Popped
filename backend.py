@@ -28,7 +28,7 @@ except ImportError:
     orjson = None
 
 HERE = Path(__file__).resolve().parent
-VERSION = "1.0.1"  # Shown by the installer.
+VERSION = "2.0"  # Shown by the installer.
 # Installed copies keep data in %APPDATA%\Popped, so updating or uninstalling never touches it.
 # A copy run from its own folder keeps data\ next to it.
 INSTALLED = (HERE / "installed.txt").exists()
@@ -160,6 +160,7 @@ DEFAULT_SETTINGS = {
     "hide_online_heavy": False,
     "skip_online": False,  # Skip online achievements in games that also have single-player.
     "look": "",  # "" = not picked yet: the look picker shows first.
+    "full_look": "",  # Another look for full screen, like Couch on a TV. "" = the same one.
     "shelves": [],  # Your own shelves on Home.
     "nav_sounds": False,  # Menu sounds.
     "menu_sounds": {"volume": 0.5, "from": {}},  # Which sound each action gets (uisounds.py).

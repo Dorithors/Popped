@@ -254,9 +254,14 @@ function trackSpeed(list) {
     } else if (now - s[1] > 30) s[2] = 0;   // Steam stopped writing progress.
   }
 }
-function drawDownloads(list) {
+/* What Steam downloads now, and how fast. */
+export function takeDownloads(list) {
   downloads = list;
   trackSpeed(list);
+  if (P.route.name === "downloads") updateDownloadsPage(list);
+}
+function drawDownloads(list) {
+  takeDownloads(list);
   const b = $("#shFootDl"); if (!b) return;
   const act = list.find(d => d.state === "downloading") || list.find(d => d.state === "uninstalling");
   const more = list.filter(d => d !== act).length;
@@ -266,7 +271,6 @@ function drawDownloads(list) {
     ? `${I.download}<span class="sh-foot-t"><b>${esc(act.name)}</b>${act.state === "uninstalling" ? "Uninstalling" : act.pct != null ? `${Math.floor(act.pct)}%` : "Downloading"}${speed ? ` · ${P.bytes(speed)}/s` : ""}</span>${act.pct != null ? pctBar(act.pct, "mini") : ""}${more ? `<span class="sh-foot-n">${more} more</span>` : ""}`
     : `${I.download}<span class="sh-foot-t">${list.length ? `${P.plural(list.length, "download")} waiting` : "Downloads"}</span>`;
   b.title = "Open Downloads";
-  if (P.route.name === "downloads") updateDownloadsPage(list);
 }
 let sessTick = null, sess = null;
 let goalCelebrated = "";
@@ -348,6 +352,7 @@ export async function customizeSide() {
 /* Left game list, grouped by status. */
 export async function drawSide() {
   const el = $("#shList");
+  if (!el) return;   // Couch has no list.
   if (!S.has_data) { el.innerHTML = `<div class="sh-side-empty">Your games appear here after the first refresh.</div>`; return; }
   const L = await P.data.lib();
   sideDirty = false;

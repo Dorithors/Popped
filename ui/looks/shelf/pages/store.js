@@ -8,7 +8,7 @@ let mediaStop = null;
 export function stopMedia() { mediaStop?.(); mediaStop = null; }
 
 export const STEAM_STORE = id => `steam://store/${id}`;
-const browseHref = (kind, v) => listHref("all", kind === "tag" ? { tags: [v] } : { [kind]: v });
+export const browseHref = (kind, v) => listHref("all", kind === "tag" ? { tags: [v] } : { [kind]: v });
 export const tagLinks = (tags, n) => (tags || []).slice(0, n).map(t => `<a class="sh-tag" href="${browseHref("tag", t)}">${esc(t)}</a>`).join("");
 export const ownTags = x => `${x.owned ? `<span class="sh-own">In library</span>` : ""}${x.wished ? `<span class="sh-wish-b">On wishlist</span>` : ""}`;
 export const priceBox = (x, cls = "sm") => `<div class="sh-price ${cls}">${x.discount && (x.price_orig || x.price_initial) ? `<span class="sh-disc">-${x.discount}%</span><div><s>${esc(x.price_orig || x.price_initial)}</s><b>${esc(x.price)}</b></div>`
@@ -17,13 +17,13 @@ export const deckBadge = x => x.deck === "verified" ? `<span class="sh-deckb v" 
   : x.deck === "playable" ? `<span class="sh-deckb p" title="Steam Deck Playable">${DECK_PLAY}Playable</span>` : "";
 export function revSpan(r) { return r ? `<span class="sh-rel-rev ${revClass(r)}">${esc(r.label)}${r.score ? ` <em>(${P.nf.format(r.count)})</em>` : ""}</span>` : ""; }
 /* Steam Hunters numbers on store rows: rows draw at once, the numbers follow in one batch. */
-const shKnown = new Map(), shWant = new Set();
+export const shKnown = new Map(); const shWant = new Set();
 let shTimer = 0;
-const shText = v => v ? `${v.n ? `<span title="Achievements">${I.trophy}${v.n}</span>` : ""}${v.median_h != null ? `<span title="Median time to 100% (Steam Hunters)">~${P.fmtH(v.median_h)} to 100%</span>` : ""}${v.unob ? `<span class="sh-danger" title="${P.plural(v.unob, "achievement")} can't be unlocked any more (Steam Hunters)">${I.danger}</span>` : ""}` : "";
+export const shText = v => v ? `${v.n ? `<span title="Achievements">${I.trophy}${v.n}</span>` : ""}${v.median_h != null ? `<span title="Median time to 100% (Steam Hunters)">~${P.fmtH(v.median_h)} to 100%</span>` : ""}${v.unob ? `<span class="sh-danger" title="${P.plural(v.unob, "achievement")} can't be unlocked any more (Steam Hunters)">${I.danger}</span>` : ""}` : "";
 function shPaint(id) {
   document.querySelectorAll(`[data-shrow="${id}"]`).forEach(el => { el.innerHTML = shText(shKnown.get(id)); });
 }
-function shAsk(id) {
+export function shAsk(id) {
   if (S.settings.steamhunters === false || P.IS_WEB) return;
   if (shKnown.has(id)) { setTimeout(() => shPaint(id)); return; }
   shWant.add(id);
@@ -54,7 +54,7 @@ function fullRows() {
 }
 addEventListener("resize", P.debounce(fullRows, 150));
 const TABS = [["top", "Top sellers"], ["new", "New & trending"], ["upcoming", "Popular upcoming"], ["free", "Free to play"], ["under5", ""], ["under10", ""]];
-const CATS = [["free", "Free to play"], ["earlyaccess", "Early Access"], ["demos", "Demos"], ["deck", "Steam Deck verified"],
+export const CATS = [["free", "Free to play"], ["earlyaccess", "Early Access"], ["demos", "Demos"], ["deck", "Steam Deck verified"],
   ...["Action", "Adventure", "RPG", "Strategy", "Simulation", "Puzzle", "Roguelike", "Horror", "Survival", "Open World", "Platformer", "Racing", "Sports", "Co-op"].map(t => ["all", t, t])];
 const tile = (x, extra = "") => `<a class="sh-spec" href="#/app/${x.appid}" title="${esc(x.name)}">
       <div class="sh-spec-img">${P.img(x, "header", { alt: x.name, fallback: "built" })}</div>

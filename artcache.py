@@ -30,6 +30,7 @@ import controller
 import guides
 import maps
 import ownart
+import padlayout
 import retro
 import steamlocal
 import ui_style
@@ -343,6 +344,8 @@ def serve(b) -> int:
                     self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
+                if len(parts) == 2 and parts[0] == "padart":
+                    return self.send_file(padlayout.picture(parts[1]))
                 if parts == ["background"]:
                     return self.send_file(ui_style.background())
                 if parts == ["appicon.png"]:

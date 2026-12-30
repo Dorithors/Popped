@@ -306,7 +306,7 @@ if (P.IS_APP) {
 }
 /* How you left the pages (sorts, filters, cover size): in the page's own storage for a fast start,
    and in Popped's data, because that storage is tied to an address and can be gone after a restart. */
-const KEPT = /^(shelf\.|cp\.|popped\.(export|lastPage|style|css|share)$)/;
+const KEPT = /^(shelf\.|couch\.|cp\.|popped\.(export|lastPage|style|css|share)$)/;
 let keepNew = {}, keepTimer = 0, viewRead = false;
 P.kept = (key, dflt = "") => { try { return localStorage.getItem(key) ?? dflt; } catch (e) { return dflt; } };
 P.keep = (key, value) => {   // null removes it.
@@ -558,7 +558,7 @@ P.actions = {
   verify(appid, name) { api.open_url(`steam://validate/${appid}`); P.toast(`Steam will check the files of ${name || "the game"}`); },
   async browseFiles(appid) { const r = await api.browse_local_files(appid); if (!r.ok) P.toast(r.message); },
   async setPopups(appid, on, name) { await api.set_popups(appid, on); P.toast(on ? `Popups are on for ${name || "this game"}` : `No popups for ${name || "this game"}`); },
-  async play(appid, name) { const r = await api.launch(appid); P.toast(r?.steam_first ? `Starting Steam in the background, then ${name || "the game"}…` : `Starting ${name || "the game"}…`); const st = await api.status(); setPlay(st.play); P.emit("session", st.session); },
+  async play(appid, name) { const r = await api.launch(appid); if (!P.launchScreen) P.toast(r?.steam_first ? `Starting Steam in the background, then ${name || "the game"}…` : `Starting ${name || "the game"}…`); const st = await api.status(); setPlay(st.play); P.emit("session", st.session); },
   /* Stop: the game is asked to close first. Forcing it is only offered when that didn't work. */
   async stopGame(appid, name) {
     const force = P.playState(appid) === "force", what = name || "this game";
@@ -662,7 +662,7 @@ P.saveNow = async patch => { await api.save_settings(patch); await loadBootstrap
 P.LOOKS = [
   { id: "shelf", name: "Shelf", inspired: "Steam library", popup: "steam", ready: true,
     blurb: "Your games are on the left, shelves of covers and big game pages." },
-  { id: "couch", name: "Couch", inspired: "Steam Big Picture / Deck", popup: "steam", ready: false, blurb: "Big tiles made for the couch and a controller." },
+  { id: "couch", name: "Couch", inspired: "Steam Big Picture / Deck", popup: "steam", ready: true, base: "shelf", blurb: "Big tiles made for the couch and a controller." },
   { id: "spotlight", name: "Spotlight", inspired: "PS5 home", popup: "ps5", ready: false, blurb: "A row of square tiles. The selected game fills the screen." },
   { id: "dashboard", name: "Dashboard", inspired: "Xbox Series home", popup: "xseries", ready: false, blurb: "Big game art on top, rows of tiles below." },
   { id: "crossbar", name: "Crossbar", inspired: "PS3 XMB", popup: "ps3", ready: false, blurb: "Categories across, items down and a wave that changes every month." },
@@ -737,23 +737,51 @@ P.OWN_TIERS = [["common", "Common"], ["uncommon", "Uncommon"], ["rare", "Rare"],
 P.popupTiers = style => style.startsWith("own-") ? P.OWN_TIERS : style.startsWith("ps") ? [["bronze", "Bronze"], ["silver", "Silver"], ["gold", "Gold"], ["platinum", "Platinum"]]
   : [["normal", "Normal"], ["rare", "Rare"], ["complete", "Completed"]];
 P.lookById = id => P.LOOKS.find(l => l.id === id);
+/* The look for now: full screen can have its own (Settings › Look & window). */
+P.lookNow = () => {
+  const full = S.full && P.lookById(S.settings.full_look);
+  return full?.ready ? full : P.lookById(S.settings.look);
+};
+const LOOK_NOW = "popped.lookNow";   // The look of the last start, for the startup snapshot.
+let switching = false;
+function followLook() {
+  const L = P.lookNow();
+  if (!LOOK || switching || !L?.ready || L.id === LOOK.id) return;
+  switching = true;
+  localStorage.setItem(LOOK_NOW, L.id);
+  document.documentElement.classList.add("look-switch");
+  setTimeout(() => location.reload(), 60);   // The page keeps its address, so you stay where you are.
+}
+P.on("fullscreen", followLook); P.on("settings", followLook);
+/* Loads the page again for another look. The saved Home belongs to the old look, and may not be saved again
+   on the way out: the next start would see the old look and reload, over and over. */
+function reloadForLook() {
+  switching = true;
+  try { localStorage.removeItem(SNAP_KEY); localStorage.removeItem(LOOK_NOW); } catch (e) { /* ignore */ }
+  location.reload();
+}
 /* Choosing a look also picks its popup style, unless you picked another one yourself. */
 P.setLook = async id => {
   const L = P.lookById(id); if (!L || !L.ready) return;
   const old = P.lookById(S.settings.look), yours = old && S.settings.notify?.style !== old.popup;
   await api.save_settings({ look: id, ...(yours ? {} : { notify: { style: L.popup } }) });
-  location.hash = "";
-  location.reload();
+  switching = true;   // Home of the old look may not be drawn or saved any more.
+  history.replaceState(null, "", location.pathname + location.search);
+  reloadForLook();
 };
 let LOOK = null;
 P.registerLook = look => { LOOK = look; };
 P.currentLook = () => LOOK;
-function loadLook(id) {
-  return new Promise((res, rej) => {
+async function loadLook(id) {
+  const base = P.lookById(id).base;   // A look can build on another one's pages: its styles go first.
+  document.documentElement.dataset.look = base ? `${base} ${id}` : id;
+  if (base) await new Promise(res => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = `looks/${base}/look.css`; l.onload = res; l.onerror = () => { window.popRetry?.(); res(); }; document.head.appendChild(l); });
+  await new Promise((res, rej) => {
     const css = document.createElement("link"); css.rel = "stylesheet"; css.href = `looks/${id}/look.css`; css.onerror = () => window.popRetry?.();
     const styled = new Promise(r => { css.onload = r; }); document.head.appendChild(css);
     const js = document.createElement("script"); js.type = "module"; js.src = `looks/${id}/look.js`; js.onload = () => styled.then(res); js.onerror = () => { window.popRetry?.(); rej(new Error("The look didn't load")); }; document.body.appendChild(js);
   });
+  try { localStorage.setItem(LOOK_NOW, id); } catch (e) { /* ignore */ }
 }
 
 /* =================================================================== *
@@ -796,7 +824,7 @@ async function onRoute() {
   if (!S.settings.key_set && !S.has_data && !NO_ACCOUNT.includes(P.route.name)) P.route = { name: "connect", arg: "" };
   const kept = pageCache.get(hash);
   pageCache.delete(hash);
-  P.nav = { back: trailAt > 0, forward: trailAt < trail.length - 1 };
+  P.nav = { back: trailAt > 0, forward: trailAt < trail.length - 1, kind };
   P.emit("nav", P.nav);
   if (!["connect"].includes(P.route.name)) P.keep("popped.lastPage", hash);
   if (!LOOK) return;   // The look picker is still open: the chosen look draws this page once it's there.
@@ -814,6 +842,13 @@ P.forward = () => { if (P.nav.forward) history.forward(); };
 // A dialog belongs to the page it was opened on. This goes before onRoute, because the new page can open its own.
 window.addEventListener("hashchange", () => closeOverlay());
 window.addEventListener("hashchange", onRoute);
+/* Another address for the page you're on, without drawing it again and without a step back to the old one. */
+P.moveRoute = path => {
+  const hash = "#/" + path;
+  history.replaceState(null, "", hash);
+  trail[trailAt] = shownHash = hash; P.route = parse(); P.keep("popped.lastPage", hash);
+  P.emit("moved", hash);
+};
 P.rerender = () => { shownHash = null; return onRoute(); };   // Redraw the current page.
 
 P.invalidate = () => { S.lib = null; S.home = null; memo.clear(); pageCache.clear(); };
@@ -1455,6 +1490,9 @@ let playing = {};
 const PLAY_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
 const PLAY_TEXT = { launching: "Launching…", running: "Stop", stopping: "Stopping…", force: "Force stop" };
 P.playState = appid => ["force", "stopping", "running", "launching"].find(k => playing[k]?.includes(+appid)) || "";
+P.launching = () => playing.launching || [];
+P.launchScreen = false;   // A look with its own launch screen: no message then.
+P.gameRuns = () => !!playing.running?.length;
 P.playText = appid => PLAY_TEXT[P.playState(appid)] || "";
 P.paintPlay = (root = document) => root.querySelectorAll("[data-playapp]").forEach(b => {
   const state = P.playState(b.dataset.playapp);
@@ -1665,10 +1703,10 @@ P.settingsModel = () => {
       { type: "toggle", path: "retro.timeline", label: "Show in your timeline and history", sub: "Between your Steam unlocks. Your streaks, records and XP stay Steam only.", value: !!s.retro?.timeline },
     ] },
     { id: "style", group: "General", title: "Style", rows: [
-      { type: "custom", id: "themes", label: "Theme", sub: "Most of them are always dark or always light, and have their own colours." },
+      ...(LOOK?.id === "couch" ? [] : [{ type: "custom", id: "themes", label: "Theme", sub: "Most of them are always dark or always light, and have their own colours." }]),   // Couch has its own shapes and is always dark.
       { type: "custom", id: "accent", label: "Accent colour", sub: "For buttons, progress bars and links" },
-      { type: "select", path: "theme", label: "Dark or light", sub: "For the themes that can be both. Follow Windows uses the app mode from Windows' colour settings.", value: s.theme || "dark",
-        options: [["dark", "Dark"], ["light", "Light"], ["system", "Follow Windows"]], changed: v => P.setTheme(v) },
+      ...(LOOK?.id === "couch" ? [] : [{ type: "select", path: "theme", label: "Dark or light", sub: "For the themes that can be both. Follow Windows uses the app mode from Windows' colour settings.", value: s.theme || "dark",
+        options: [["dark", "Dark"], ["light", "Light"], ["system", "Follow Windows"]], changed: v => P.setTheme(v) }]),
       { type: "select", path: "text_size", label: "Text size", value: String(s.text_size || 100),
         sub: !S.full && S.text_used < (s.text_size || 100) ? `This screen fits up to ${S.text_used}%, so that's used. Ctrl + and Ctrl − change it too.` : "Makes everything bigger or smaller. Ctrl + and Ctrl − change it too.",
         options: P.TEXT_SIZES.map(n => [String(n), n === 100 ? "100% (normal)" : n + "%"]), changed: v => P.setTextSize(+v, false) },
@@ -1687,6 +1725,8 @@ P.settingsModel = () => {
     ] },
     { id: "look", group: "General", title: "Look & window", rows: [
       { type: "custom", id: "lookPicker", label: "Look", sub: "Each look is a full layout. Switching reloads the window." },
+      ...(P.IS_APP ? [{ type: "select", path: "full_look", label: "Look in full screen", sub: "Couch is made for a TV and a controller. Leaving full screen brings your normal look back.", value: s.full_look || "",
+        options: [["", "The same look"], ...P.LOOKS.filter(l => l.ready).map(l => [l.id, l.name])] }] : []),
       { type: "select", path: "low_res", label: "Low-resource mode", value: s.low_res || "game",
         sub: "Background downloads wait, animations and videos stop, and the hidden window uses less memory. Popups keep working.",
         options: [["game", "While a game runs"], ["always", "Always"], ["off", "Off"]] },
@@ -1695,8 +1735,8 @@ P.settingsModel = () => {
       ...(P.IS_APP ? [{ type: "toggle", path: "native_titlebar", label: "Use the Windows title bar", sub: "Instead of the look's own. Changes the next time Popped starts.", value: !!s.native_titlebar }] : []),
       { type: "custom", id: "appIcon", label: "App icon", sub: "Window, taskbar, tray, notifications and shortcuts. Use your own .ico or .png (square, up to 2 MB)." },
       ...(P.IS_APP ? [{ type: "custom", id: "shortcuts", label: "Shortcuts", sub: "Popped on your desktop and in the Start menu" }] : []),
-      { type: "custom", id: "tour", label: "Tour", sub: "A short walk through Popped, pointing at each part" },
-      { type: "buttons", label: "Layout", sub: "Choose what shows and where. Right-click a tab to change the tabs.", buttons: [["Home", () => P.go("home/customize")], ["Tabs", () => P.currentLook()?.customize?.("tabs")], ["Game list", () => P.currentLook()?.customize?.("side")]] },
+      ...(P.currentLook()?.tour ? [{ type: "custom", id: "tour", label: "Tour", sub: "A short walk through Popped, pointing at each part" }] : []),
+      ...(!P.currentLook()?.customize ? [] : [{ type: "buttons", label: "Layout", sub: "Choose what shows and where. Right-click a tab to change the tabs.", buttons: [["Home", () => P.go("home/customize")], ["Tabs", () => P.currentLook()?.customize?.("tabs")], ["Game list", () => P.currentLook()?.customize?.("side")]] }]),
       head("Menu sounds"),
       { type: "toggle", path: "nav_sounds", label: "Menu sounds", sub: "A short sound for clicks, pages, panels and switches", value: !!s.nav_sounds },
       { type: "range", path: "menu_sounds.volume", label: "Volume", value: s.menu_sounds?.volume ?? .5, min: 0, max: 1, step: .05, fmt: v => Math.round(v * 100) + "%" },
@@ -1973,9 +2013,9 @@ P.settingsApi = {
 const SNAP_KEY = "popped.snapshot.v2";
 P.saveSnapshot = () => {
   try {
-    if (P.route.name !== "home" || !S.has_data || !S.settings.look || !LOOK?.snapshot || bootingFromSnap) return;
+    if (P.route.name !== "home" || !S.has_data || !S.settings.look || !LOOK?.snapshot || bootingFromSnap || switching) return;
     const html = LOOK.snapshot();
-    if (html) localStorage.setItem(SNAP_KEY, JSON.stringify({ look: S.settings.look, settings: S.settings, player: S.player, html, at: Date.now() }));
+    if (html) localStorage.setItem(SNAP_KEY, JSON.stringify({ look: LOOK.id, settings: S.settings, player: S.player, html, at: Date.now() }));
   } catch (e) { /* Storage full or unavailable: skip the snapshot. */ }
 };
 function readSnapshot() {
@@ -2000,17 +2040,16 @@ P.on("homeDrawn", () => setTimeout(() => P.saveSnapshot(), 4000));
   };
   startOn();
   const snap = (location.hash || "#/home").startsWith("#/home") ? readSnapshot() : null;
-  const look0 = snap && P.lookById(snap.look);
+  const look0 = snap && snap.look === (localStorage.getItem(LOOK_NOW) || snap.look) && P.lookById(snap.look);
   if (look0?.ready) {
     bootingFromSnap = true;
     Object.assign(S, { settings: snap.settings, player: snap.player, has_data: true });
-    document.documentElement.dataset.look = look0.id;
     await loadLook(look0.id);
     await LOOK.mount(P.$("#app")); sessionStorage.removeItem("popped.retry");
     if (LOOK.showSnapshot) LOOK.showSnapshot(snap.html);   // Last session's Home, right away.
     await loadBootstrap();                                  // Then the live data.
     bootingFromSnap = false;
-    if (S.settings.look !== look0.id) { localStorage.removeItem(SNAP_KEY); location.reload(); return; }
+    if (P.lookNow()?.id !== look0.id) { reloadForLook(); return; }
     if (S.viewChanged) { location.reload(); return; }       // The look already read the old ones.
     P.emit("booted");
     await onRoute();
@@ -2020,9 +2059,8 @@ P.on("homeDrawn", () => setTimeout(() => P.saveSnapshot(), 4000));
   }
   await loadBootstrap();
   startOn();   // Again: now the settings are here.
-  const look = P.lookById(S.settings.look);
+  const look = P.lookNow();
   if (!look || !look.ready) { P.showPicker({ firstRun: true }); return; }
-  document.documentElement.dataset.look = look.id;
   await loadLook(look.id);
   await LOOK.mount(P.$("#app")); sessionStorage.removeItem("popped.retry");
   P.emit("booted");

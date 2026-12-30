@@ -10,6 +10,7 @@
 
 - **Knows what's quick to finish:** Steam's global unlock rates for every game you own, plus the time to 100% from Steam Hunters (or your own).
 - **Looks like a Steam client:** library, game pages, store, profiles, friends and downloads, built for achievement hunting.
+- **Two looks:** Shelf for your desk, and Couch for your TV and a controller.
 - **Popups in seven styles:** Steam, PS3, PS4, PS5, Xbox 360, Xbox One and Xbox Series.
 - **Runs on your PC:** your API key and data never leave it. Popped never handles payments or passwords.
 
@@ -93,6 +94,20 @@ Connect your RetroAchievements account and your old games get their own tab, wit
 
 ![A retro game's page with its box art, a bar in gold and blue, and its achievements](docs/images/retro.jpg)
 
+### Couch: made for your TV
+A second look for Popped, inspired by Steam's Big Picture. The game you're on fills the whole screen, and everything is big enough to read from the couch.
+- **Every page is in it:** Home, Library, Store, friends, your profiles, Backlog, Calendar, Settings and the rest.
+- **The same buttons as Steam:** A chooses, B goes back, X plays and ☰ opens the options of a game. The home button opens the menu, or the companion while you play. Mouse and keyboard work too.
+- **Quick panel:** notifications, friends who are online, your session and quick settings, from any page.
+- **Launch screen:** start a game and its art fills the screen, with your controller and its layout.
+- **Your colours:** your accent colour, mix, background and font work here too.
+
+Use it all the time, or only in full screen: **Settings › Look & window › Look in full screen**. Then F11 and Steam's Big Picture open Couch, and your normal window stays Shelf.
+
+![Couch's Home page: the selected game's art fills the screen, with your recent games below](docs/images/couch.jpg)
+
+![Four more pages in Couch: the Library, a game page, the Store and Friends](docs/images/couch-pages.jpg)
+
 ### Achievement popups
 When you unlock an achievement, Popped shows a popup in the style you picked, with a sound for each tier. Popups show on top of your game without taking focus. Want your own? Make one in the **popup designer**: click a part to change it, and share it as a file.
 
@@ -116,7 +131,7 @@ When you unlock an achievement, Popped shows a popup in the style you picked, wi
 - **Recent games:** start them from Popped's tray icon or by right-clicking it on the taskbar.
 - **Low-resource mode:** while a game runs, Popped waits with its downloads and uses less memory when its window is hidden. It catches up when you stop playing.
 - **Export:** save your library, achievement history, notes and play sessions as CSV (for Excel or Google Sheets) or JSON, in **Settings › Backup & export**. Library and your achievement history have their own export button, which follows your filters.
-- **Full screen:** press F11, or use the Popped menu. The text gets bigger there, so you can read it from the couch, with its own size in **Settings › Style**. Start Popped from Steam's Big Picture and it opens full screen by itself (you can turn that off).
+- **Full screen:** press F11, or use the Popped menu. The text gets bigger there, so you can read it from the couch, with its own size in **Settings › Style**. It can use another look there, like Couch. Start Popped from Steam's Big Picture and it opens full screen by itself (you can turn that off).
 - **Keyboard shortcuts:** press ? to see them all, and set your own in **Settings › Keyboard shortcuts**. Two of them also work while you're in a game: the companion, and show or hide Popped.
 - **Retro games:** add your RetroAchievements name and web API key (**Settings › RetroAchievements**) and your old games get their own Retro tab, with your progress in hardcore and softcore. Give them a status in your backlog, see them on Home and, if you want, in your timeline. Popped can also show its popups when you unlock something in an emulator. They don't count for your XP, goals and statistics.
 - **Controllers:** use every page, menu and dialog with an Xbox, PlayStation or Switch Pro controller, with a keyboard on screen for typing. Any other type works through Steam Input: add Popped to Steam and start it there (**Settings › Controller**). The home button (Xbox or PS) opens the companion during a game, or pick your own buttons for it.
@@ -136,7 +151,7 @@ When you unlock an achievement, Popped shows a popup in the style you picked, wi
   ![Three share cards: a PC game case, a trading card and the RPG menu theme](docs/images/cards.jpg)
 - **Discord status:** like "41/63 (65%) · goal 2/3". Or write your own lines with `{game}`, `{left}` and more. You need your own Discord application ID for this.
 - **More:** multiple Steam accounts, look up any public profile and use your own app icon.
-- **Looks:** **Shelf**, inspired by the Steam library, is ready. More looks inspired by Big Picture, the PS5, the PS3 and the Xbox consoles are planned.
+- **Looks:** **Shelf**, inspired by the Steam library, and **Couch**, inspired by Big Picture, are ready. More looks inspired by the PS5, the PS3 and the Xbox consoles are planned.
 
 ## Getting started
 
@@ -218,7 +233,7 @@ Only deadline reminders and updates to tracked games are on when you start with 
 
 - **Your data stays on your PC** ([privacy details](PRIVACY.md)). Everything is stored in `%APPDATA%\Popped`. Your Steam Web API key is only sent to Steam, and backups never include it.
 - **No payments, passwords or account changes inside Popped.** Buying, wishlisting, installing and uninstalling open in Steam.
-- **Steam's local files are only read**, never changed: installed games, collections, screenshots and achievement progress.
+- **Steam's local files are only read**, never changed: installed games, collections, screenshots, controller layouts and achievement progress.
 - **Other sites are credited and linked.** Times to 100% and other hunter numbers come from [Steam Hunters](https://steamhunters.com). You can turn that off in **Settings › Refresh & art**.
 
 ## Notes and troubleshooting
@@ -238,7 +253,7 @@ Only deadline reminders and updates to tracked games are on when you start with 
 
 ## What's next
 
-![Popped's roadmap: 1.0 is out and completes Shelf, the first look. Seven more looks come next](docs/images/roadmap.png)
+![Popped's roadmap: 2.0 is out with Couch, the second look. Six more looks come next](docs/images/roadmap.png)
 
 The full plan is in the [roadmap](ROADMAP.md).
 

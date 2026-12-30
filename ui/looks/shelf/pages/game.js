@@ -74,15 +74,7 @@ export async function pGame(main, arg) {
   wirePlay(g);
   drawGameForecast(g);
   wireMine(g);
-  $("#shMore").onclick = e => menu(e.currentTarget, [
-    { label: "Set a deadline…", on: () => editDeadline({ appid: g.appid }, g) },
-    { label: "Share card…", hint: g.done ? "Perfect game" : `${g.unlocked}/${g.total_ach}`, on: () => P.shareCard("game", g, `${g.name} ${g.done ? "100%" : "progress"}`) },
-    { label: "Open in-game companion", hint: P.keyText("companion"), on: () => P.settingsApi.openCompanion(g.appid) },
-    { label: "Hide from library", on: () => P.actions.hide(g.appid, true).then(() => P.go("library")) },
-    { label: "Properties…", on: () => openProps(g.appid) },
-    { sep: true },
-    ...(g.installed ? fileItems(g) : [{ label: "Install…", on: () => P.actions.install(g.appid, g.name) }]),
-  ], { align: "right" });
+  $("#shMore").onclick = e => menu(e.currentTarget, moreItems(g), { align: "right" });
   $("#shAchEd").onclick = e => openPanel(e.currentTarget, { key: ACH_KEY, title: "Achievement list", changed: () => drawAchs(g), options: [
     { id: "group", label: "Group by", dflt: "state", options: [["state", "Locked and unlocked"], ["rarity", "Rarity"], ["set", "Achievement set"], ["none", "Nothing"]] },
     { id: "icon", label: "Icon size", dflt: "l", options: [["s", "Small"], ["m", "Medium"], ["l", "Large"]] },
@@ -101,11 +93,21 @@ export async function pGame(main, arg) {
   drawGameSessions(g);
   drawGoalChip(g);
 }
+/* The More menu. */
+export const moreItems = g => [
+  { label: "Set a deadline…", on: () => editDeadline({ appid: g.appid }, g) },
+  { label: "Share card…", hint: g.done ? "Perfect game" : `${g.unlocked}/${g.total_ach}`, on: () => P.shareCard("game", g, `${g.name} ${g.done ? "100%" : "progress"}`) },
+  { label: "Open in-game companion", hint: P.keyText("companion"), on: () => P.settingsApi.openCompanion(g.appid) },
+  { label: "Hide from library", on: () => P.actions.hide(g.appid, true).then(() => P.go("library")) },
+  { label: "Properties…", on: () => openProps(g.appid) },
+  { sep: true },
+  ...(g.installed ? fileItems(g) : [{ label: "Install…", on: () => P.actions.install(g.appid, g.name) }]),
+];
 /* Your status, tags and score. The score shows only once you gave one. */
-const statusBtn = g => `<button class="sh-stbtn ${g.status ? "on st-" + g.status : ""}" id="shTrack" data-appid="${g.appid}" data-name="${esc(g.name)}" title="Status">${g.status ? ST_ICON[g.status] : I.starO}<span>${g.status ? P.STATUS[g.status] : "No status"}</span>${I.down}</button>`;
-const myTags = g => `<div class="sh-mytags">${tagChips(g)}<button class="sh-mytag-add" id="shTagAdd" title="Your tags">${I.plus}${(g.tags || []).length ? "" : "Tag"}</button>
+export const statusBtn = g => `<button class="sh-stbtn ${g.status ? "on st-" + g.status : ""}" id="shTrack" data-appid="${g.appid}" data-name="${esc(g.name)}" title="Status">${g.status ? ST_ICON[g.status] : I.starO}<span>${g.status ? P.STATUS[g.status] : "No status"}</span>${I.down}</button>`;
+export const myTags = g => `<div class="sh-mytags">${tagChips(g)}<button class="sh-mytag-add" id="shTagAdd" title="Your tags">${I.plus}${(g.tags || []).length ? "" : "Tag"}</button>
   <button class="sh-score sh-score-b ${g.score ? "" : "none"}" id="shScore" title="${g.score ? `Your score: ${g.score}/10` : "Give it a score"}">${g.score || "Score"}${g.score ? "<small>/10</small>" : ""}</button></div>`;
-function wireMine(g) {
+export function wireMine(g) {
   $("#shTrack").onclick = e => menu(e.currentTarget, [...statusItems(g), { sep: true }, { label: "Open your backlog", on: () => P.go("backlog") }], { align: "right" });
   $("#shTagAdd").onclick = e => openTagPicker(e.currentTarget, g);
   $("#shScore").onclick = e => menu(e.currentTarget, scoreItems(g));
@@ -158,7 +160,7 @@ function pPlainGame(main, g) {
   drawGameSessions(g);
 }
 /* Your screenshots of this game. */
-async function drawGameShots(g) {
+export async function drawGameShots(g) {
   const r = await P.data.screenshots(g.appid).catch(() => null);
   const el = $("#shShotsP");
   if (!el || !r || !r.shots.length || P.route.name !== "game" || +P.route.arg !== g.appid) return;
@@ -190,7 +192,7 @@ export function openShots(appid, shots, i, name) {
   show(i);
 }
 /* Play sessions for this game. */
-async function drawGameSessions(g) {
+export async function drawGameSessions(g) {
   const r = await P.data.sessions(g.appid).catch(() => null);
   const el = $("#shSessP");
   if (!el || !r || P.route.name !== "game" || +P.route.arg !== g.appid) return;
@@ -224,7 +226,7 @@ export const sessRow = x => `<div class="sh-sess-r ${x.live ? "live" : ""}"><b>$
   <span>${new Date(x.start * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}–${x.live ? "now" : new Date(x.end * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span><em>${P.mins(x.minutes)}</em></div>`;
 
 /* Play, Install, Update or Downloading button. */
-function playBtn(g) {
+export function playBtn(g) {
   const st = g.inst_state;
   if (g.installed === false && st !== "downloading" && st !== "paused")
     return `<button class="sh-play install" id="shPlay" data-act="install">${I.download}Install</button>`;
@@ -232,7 +234,7 @@ function playBtn(g) {
     return `<button class="sh-play busy" id="shPlay" data-act="downloads">${I.download}${st === "paused" ? "Paused" : "Downloading"}${g.dl_pct != null ? ` ${g.dl_pct}%` : ""}</button>`;
   return `<button class="sh-play" id="shPlay" data-act="play" ${playData(g)} ${st === "update" ? `title="Steam updates the game first"` : ""}>${I.play}${st === "update" ? "Update & play" : "Play"}</button>`;
 }
-function wirePlay(g) {
+export function wirePlay(g) {
   const b = $("#shPlay"); if (!b) return;
   P.paintPlay();
   b.onclick = () => b.dataset.act === "install" ? P.actions.install(g.appid, g.name)
@@ -240,7 +242,7 @@ function wirePlay(g) {
 }
 
 /* Hunt plan: your own order. Auto order puts missables first and grind last. */
-function drawPlan(g) {
+export function drawPlan(g) {
   const el = $("#shAchList");
   const by = Object.fromEntries(g.achievements.map(a => [a.api, a]));
   const order = P.planOrder(g), doneN = order.filter(a => by[a].achieved).length;
@@ -340,7 +342,7 @@ async function drawPlanUndo(g) {
 }
 
 /* Session goal: achievements to go for this session. */
-function drawGoalChip(g) {
+export function drawGoalChip(g) {
   const el = $("#shGoalChip"); if (!el) return;
   const by = Object.fromEntries(g.achievements.map(a => [a.api, a]));
   const goal = (g.session_goal || []).filter(a => by[a]);
@@ -367,7 +369,8 @@ function pickGoal(g) {
 /* News and tips for one game. */
 let gxTab = "news";
 const inReader = url => P.readHref(url) || inSteam(url);   // Guides and threads open in the reader.
-async function drawGx(g, force) {
+export async function drawGx(g, force, tab) {
+  if (tab) gxTab = tab;
   const el = $("#shGx");
   $$("[data-gx]").forEach(b => { b.classList.toggle("on", b.dataset.gx === gxTab); b.onclick = () => { gxTab = b.dataset.gx; drawGx(g); }; });
   $("#shGxRef").onclick = () => { el.innerHTML = "Loading…"; drawGx(g, true); };
@@ -504,7 +507,7 @@ export function drawAchs(g) {
   $("#shWorking").innerHTML = wk.length ? `<div class="sh-menu-h">Working on</div>${wk.map(a => `<div class="sh-wk-row"><i style="${a.icon ? `background-image:url('${esc(P.cached(a.icongray || a.icon))}')${P.greyIcon(a)}` : ""}"></i><span>${esc(a.name)}</span><em>${a.pct ?? "–"}%</em></div>`).join("")}`
     : `<div class="sh-dim small">Star an achievement to keep it listed here.</div>`;
 }
-async function drawFriends(g) {
+export async function drawFriends(g) {
   drawCoopPanel(g);
   const fr = await P.data.friendsFor(g.appid);
   if (P.route.name !== "game" || +P.route.arg !== g.appid) return;
@@ -518,7 +521,7 @@ async function drawFriends(g) {
 }
 
 /* Game page: your time to 100%. */
-function drawGameTime(g) {
+export function drawGameTime(g) {
   const el = $("#shTimeP"); if (!el) return;
   const pace = S.pace && S.pace.factor !== 1 && g.time_src === "sh" ? ` (×${S.pace.factor} for your pace)` : "";
   const src = g.time_src === "own" ? "Your own time."
@@ -537,7 +540,7 @@ function drawGameTime(g) {
 }
 
 /* Game page: forecast and deadlines. */
-function drawGameForecast(g) {
+export function drawGameForecast(g) {
   const el = $("#shFcP"); if (!el) return;
   const f = g.forecast, dls = (g.deadlines || []).filter(d => !d.done);
   el.innerHTML = `<header><h3>100% forecast</h3><button class="sh-link" id="shFcAdd">${I.cal}Set a deadline</button></header>

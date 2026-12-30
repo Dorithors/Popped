@@ -399,6 +399,12 @@ class Controllers:
             threading.Thread(target=self.run, daemon=True, name="controllers").start()
         return self
 
+    def model(self) -> str:
+        """"ps5" or "ps4" when exactly one PlayStation controller is there, else ""."""
+        known = getattr(self, "hid", None)  # Not there yet right after starting.
+        found = [p for _, vendor, p in list(known.open if known else []) if vendor == 0x054C]
+        return ("ps4" if found[0] in (0x05C4, 0x09CC) else "ps5") if len(set(found)) == 1 else ""
+
     def pause(self, on: bool) -> None:
         """While Settings records a combo, holding the old one does nothing."""
         self.heard = None

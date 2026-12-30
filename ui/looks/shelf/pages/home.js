@@ -69,7 +69,7 @@ async function drawCont(el, cands) {
 
 const ago2 = t => t ? P.ago(t) : "";
 let feedFilter = P.kept("shelf.feedFilter", "all"), feedShown = 12;
-async function drawFeed(el, force) {
+export async function drawFeed(el, force) {
   const mode = S.settings.home_feed === "changelogs" ? "changelogs" : "news";
   el.innerHTML = `<header><h3>${mode === "news" ? "News" : "Patch notes"}</h3><span class="sh-dim small">${mode === "news" ? "" : "Games you played in the last 30 days and games you track"}</span>
     <button class="sh-ico" id="shFeedRef" title="Reload">${I.refresh}</button></header><div class="sh-feed-b sh-dim small">Loading…</div>`;
@@ -111,7 +111,7 @@ function newsImg(i) {
   if (i.appid) return P.img({ appid: i.appid, name: i.game || "" }, "header", { alt: "" });
   return `<span class="sh-news-src">${esc((i.source || "?").slice(0, 2))}</span>`;
 }
-function newsItem(i) {
+export function newsItem(i) {
   return `<a class="sh-news" href="${esc(i.url)}"><div class="sh-news-img">${newsImg(i)}</div>
     <div class="sh-news-t"><div class="sh-news-m">${esc(i.source)}${i.author ? ` · by ${esc(i.author)}` : ""}${i.game && i.game !== i.source ? ` · ${esc(i.game)}` : ""}<span>${ago2(i.t)}</span></div>
       <b>${esc(i.title)}</b>${i.excerpt ? `<p>${esc(i.excerpt)}</p>` : ""}</div></a>`;
@@ -129,7 +129,7 @@ const REL_CHIPS = [["reviewed", "Well reviewed", "Released games rated Mostly Po
   ["genres", "My genres", "Tagged with a genre you play the most"], ["big", "Bigger releases", "Top sellers, most wishlisted, or 500+ reviews"],
   ["ach", "Has achievements", "Has Steam achievements"]];
 let relTab = "released", relShown = 20;
-const myGenres = () => {
+export const myGenres = () => {
   const w = {};
   (S.lib?.games || []).forEach(g => g.genres.forEach(x => w[x] = (w[x] || 0) + Math.log1p(g.playtime_h)));
   return new Set(Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k]) => k.toLowerCase()));
@@ -141,6 +141,11 @@ function relDay(ts) {
   const name = day.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
   return diff === 0 ? `Today · ${name}` : diff === -1 ? `Yesterday · ${name}` : diff === 1 ? `Tomorrow · ${name}` : name;
 }
+/* The releases that pass your chips. */
+export const relFilter = (list, tab, on = new Set(S.settings.release_filters || ["reviewed"]), mine = myGenres()) => (list || []).filter(x =>
+  (!on.has("reviewed") || tab !== "released" || (x.reviews && x.reviews.score >= 6)) &&
+  (!on.has("genres") || x.tags.some(t => mine.has(t.toLowerCase()))) &&
+  (!on.has("big") || x.big) && (!on.has("ach") || x.has_ach));
 function relRow(x) {
   const r = x.reviews;
   return `<a class="sh-rel" href="#/app/${x.appid}" title="${esc(x.short || x.name)}">
@@ -166,10 +171,7 @@ async function drawReleases(el, force) {
   const draw = () => {
     $$("[data-rt]", el).forEach(b => b.classList.toggle("on", b.dataset.rt === relTab));
     const mine = myGenres();
-    const list = (r[relTab] || []).filter(x =>
-      (!on.has("reviewed") || relTab !== "released" || (x.reviews && x.reviews.score >= 6)) &&
-      (!on.has("genres") || x.tags.some(t => mine.has(t.toLowerCase()))) &&
-      (!on.has("big") || x.big) && (!on.has("ach") || x.has_ach));
+    const list = relFilter(r[relTab], relTab, on, mine);
     let html = "", last = "";
     list.slice(0, relShown).forEach(x => {
       const d = relDay(x.day_ts);

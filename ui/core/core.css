@@ -306,9 +306,9 @@ html .pc-overlay.pc-cel-ov .pc-ov-box { width: 100%; height: 100%; max-width: no
 .pc-tour-btn.ghost { background: var(--kb2a3f55, #2a3f55); font-weight: 400; }
 .pc-tour-btn.ghost:hover { background: var(--kb3d5a78, #3d5a78); }
 
-:root[data-look="shelf"][data-theme="light"] { --ink: 20, 28, 38; --shade: .12; }
+:root[data-look~="shelf"][data-theme="light"] { --ink: 20, 28, 38; --shade: .12; }
 /* Light theme: generated light values for the colours above (dark keeps the fallbacks). */
-:root[data-look="shelf"][data-theme="light"] {
+:root[data-look~="shelf"][data-theme="light"] {
   --kb000000: #e2e2e2; --kb05080ca70: rgba(15, 20, 28, 0.385); --kb0a0b10: #e8eaf0; --kb0b0d10: #e9ecf0;
   --kb0f1210: #edf0ee; --kb101010: #eeeeee; --kb13161c: #f2f3f6; --kb171d25: #f8f9fa;
   --kb1a1a1a: #f6f6f6; --kb1b2129: #fbfcfc; --kb1b2838: #fcfdfd; --kb1c1c1c: #f7f7f7;

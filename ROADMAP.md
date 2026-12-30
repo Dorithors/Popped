@@ -4,7 +4,7 @@ What i have planned, in order. There are no dates, each version comes out when i
 
 ![Popped's roadmap at a glance](docs/images/roadmap.png)
 
-**1.0 is out: Shelf, the first look, is complete!** From here, each new look gets its own release.
+**2.0 is out: Couch, the second look, is here!** Each new look gets its own release. Next up is Spotlight.
 
 ## 0.1: first release ✓
 
@@ -114,7 +114,7 @@ Every look has its own layout with every feature, not just new colours. Each loo
 
 | Version | Look | Inspired by | Popup style |
 |---|---|---|---|
-| 2.0 | **Couch** | Steam Big Picture / Steam Deck | Steam |
+| 2.0 ✓ | **Couch** | Steam Big Picture / Steam Deck | Steam |
 | 3.0 | **Spotlight** | PS5 home screen | PS5 |
 | 4.0 | **Dashboard** | Xbox Series home screen | Xbox Series |
 | 5.0 | **Crossbar** | PS3 XMB (wave colour changes with the month and time of day) | PS3 |
@@ -122,4 +122,9 @@ Every look has its own layout with every feature, not just new colours. Each loo
 | 7.0 | **Channels** | Xbox 360 NXE (2008): vertical channels, tilted tiles | Xbox 360 |
 | 8.0 | **Blades** | Xbox 360 Blades (2005): coloured horizontal blades | Xbox 360 |
 
-Couch's menu sounds can come from your own Steam install, the same way the Steam popup sound already does.
+### 2.0: Couch ✓
+- [x] **Every page in Big Picture's style:** big art, big tiles, a side menu and a quick panel, made for a TV and a controller.
+- [x] **A look for full screen:** keep Shelf in your window and use Couch in full screen.
+- [x] **Launch screen:** the game's art, your controller and its layout while a game starts.
+- [x] **Your colours:** accent colour, mix, background and font.
+- [x] **Menu sounds from Steam:** from your own Steam install, off until you turn them on.

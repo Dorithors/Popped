@@ -21,24 +21,24 @@ const KINDS = {
   earlyaccess: "Early Access", demos: "Demos", deck: "Steam Deck verified",
 };
 export const kindName = k => { const v = KINDS[k] || KINDS.all; return typeof v === "function" ? v() : v; };
-const SORTS = [["", "Relevance"], ["released", "Release date"], ["name", "Name"], ["price", "Lowest price"], ["price_high", "Highest price"], ["reviews", "Best reviews"]];
-const PRICES = [["", "Any price"], ["free", "Free"], ["5", () => `Under ${money(5)}`], ["10", () => `Under ${money(10)}`], ["20", () => `Under ${money(20)}`]];
-const FLAGS = [["sale", "On sale"], ["ach", "Has achievements"], ["hide_owned", "Hide games you own"], ["hide_wished", "Hide wishlisted"]];
+export const SORTS = [["", "Relevance"], ["released", "Release date"], ["name", "Name"], ["price", "Lowest price"], ["price_high", "Highest price"], ["reviews", "Best reviews"]];
+export const PRICES = [["", "Any price"], ["free", "Free"], ["5", () => `Under ${money(5)}`], ["10", () => `Under ${money(10)}`], ["20", () => `Under ${money(20)}`]];
+export const FLAGS = [["sale", "On sale"], ["ach", "Has achievements"], ["hide_owned", "Hide games you own"], ["hide_wished", "Hide wishlisted"]];
 
 /* Achievement filters. Steam can't search on these, so Popped checks every page itself: at most
    LOOK_PAGES pages of 50 games, then it asks before looking further. */
-const DIFFS = [["", "Any difficulty"], ...["easy", "moderate", "hard", "brutal"].map(d => [d, P.DIFF[d]])];
-const HOURS = [["", "Any 100% time"], ...[5, 10, 20, 50].map(h => [String(h), `Under ${h} hours`])];
-const COUNTS = [["", "Any number"], ["few", "Up to 20 achievements"], ["normal", "21 to 100 achievements"], ["many", "Over 100 achievements"]];
-const ACH_FLAGS = [   // [key, label, hint, needs Steam Hunters]
+export const DIFFS = [["", "Any difficulty"], ...["easy", "moderate", "hard", "brutal"].map(d => [d, P.DIFF[d]])];
+export const HOURS = [["", "Any 100% time"], ...[5, 10, 20, 50].map(h => [String(h), `Under ${h} hours`])];
+export const COUNTS = [["", "Any number"], ["few", "Up to 20 achievements"], ["normal", "21 to 100 achievements"], ["many", "Over 100 achievements"]];
+export const ACH_FLAGS = [   // [key, label, hint, needs Steam Hunters]
   ["offline", "No online achievements", "Judged by the achievements' names and descriptions, so now and then it can be wrong"],
   ["finish", "Many players finish it", "At least 25% of the players on Steam Hunters got the 100%", true],
   ["doable", "Can still be 100%'d", "Leaves out games with achievements nobody can unlock any more (Steam Hunters)", true],
   ["nodlc", "No paid DLC needed", "As far as Steam Hunters' numbers show it", true],
 ];
-const ACH_KEYS = ["diff", "hours", "count", ...ACH_FLAGS.map(f => f[0])], LOOK_PAGES = 10;
-const shOff = () => P.state.settings.steamhunters === false;
-const achOn = q => ACH_KEYS.some(k => q[k] && !(shOff() && (k === "hours" || ACH_FLAGS.some(f => f[0] === k && f[3]))));
+export const ACH_KEYS = ["diff", "hours", "count", ...ACH_FLAGS.map(f => f[0])], LOOK_PAGES = 10;
+export const shOff = () => P.state.settings.steamhunters === false;
+export const achOn = q => ACH_KEYS.some(k => q[k] && !(shOff() && (k === "hours" || ACH_FLAGS.some(f => f[0] === k && f[3]))));
 
 /* Filters live in the address, so Back and links keep them. */
 const TEXTS = ["term", "sort", "price", "deck", "dev", "pub", "diff", "hours", "count"], SWITCHES = [...FLAGS, ...ACH_FLAGS].map(f => f[0]);
@@ -61,7 +61,7 @@ export function listHref(kind, q = {}) {
   return `#/store/list/${kind}${qs ? "/" + encodeURIComponent(qs) : ""}`;
 }
 
-function listTitle(kind, q) {
+export function listTitle(kind, q) {
   if (q.term) return `Results for “${esc(q.term)}”`;
   if (q.dev) return `Games by ${esc(q.dev)}`;
   if (q.pub) return `Published by ${esc(q.pub)}`;
@@ -132,9 +132,16 @@ export async function pList(main, kind, q) {
   };
   drawTags();
 
+  const { start } = storeLoader({ kind, q, res: $("#shLRes"), more: $("#shLMore"), row: x => storeRow(x),
+    count: text => { $("#shLCnt").textContent = text; }, first: () => { $("#shLTitle").innerHTML = listTitle(kind, q); } });   // "Under 5 €" once a price shows the currency.
+  start(false);
+}
+
+/* Loads a store list page by page while you scroll. start(true) begins again after new filters.
+   root is what scrolls, when that isn't the window's own view. */
+export function storeLoader({ kind, q, res, more, row, count, first, root = null }) {
   let next = 0, busy = false, shown = 0, listGen = 0, looked = 0, paused = false;
-  const res = $("#shLRes"), more = $("#shLMore");
-  const obs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) load(); }, { rootMargin: "700px" });
+  const obs = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) load(); }, { root, rootMargin: "700px" });
   async function load() {
     if (busy || paused || next == null || !res.isConnected) return;
     const look = achOn(q);
@@ -143,11 +150,11 @@ export async function pList(main, kind, q) {
     if (my !== listGen) return;   // Filters changed: the new list is loading already.
     busy = false;
     if (!res.isConnected) return;   // You left.
-    res.insertAdjacentHTML("beforeend", r.items.map(x => storeRow(x)).join(""));
-    if (!shown && r.items.length) { learnCurrency(r.items); $("#shLTitle").innerHTML = listTitle(kind, q); }   // "Under 5 €" once a price shows the currency.
+    res.insertAdjacentHTML("beforeend", r.items.map(row).join(""));
+    if (!shown && r.items.length) { learnCurrency(r.items); first?.(); }
     if (r.error) { stop(r.error, "Try again"); return; }   // Goes on from the same page.
     shown += r.items.length; next = r.next; looked++;
-    $("#shLCnt").textContent = look ? `(${shown}${next == null ? "" : " so far"})` : r.total ? `(${P.nf.format(r.total)})` : "";
+    count(look ? `(${shown}${next == null ? "" : " so far"})` : r.total ? `(${P.nf.format(r.total)})` : "");
     const far = look && next != null ? `Looked at ${P.nf.format(next)} of ${P.nf.format(r.total)} games, ${shown ? P.plural(shown, "match", "matches") : "no matches"} so far.` : "";
     if (far && looked >= LOOK_PAGES) { stop(far, "Keep looking"); return; }
     more.textContent = far || (next == null && shown ? "That's everything." : "");
@@ -157,14 +164,14 @@ export async function pList(main, kind, q) {
   function stop(text, button) {
     paused = true;
     more.innerHTML = `${esc(text)} <button class="sh-btn ghost small" id="shLGo">${button}</button>`;
-    $("#shLGo").onclick = () => { paused = false; looked = 0; more.textContent = "Looking…"; load(); };
+    $("button", more).onclick = () => { paused = false; looked = 0; more.textContent = "Looking…"; load(); };
   }
   function start(reset) {
-    if (reset) { listGen++; next = 0; shown = 0; looked = 0; paused = false; busy = false; res.innerHTML = ""; $("#shLCnt").textContent = ""; }
+    if (reset) { listGen++; next = 0; shown = 0; looked = 0; paused = false; busy = false; res.innerHTML = ""; count(""); }
     load();
   }
   obs.observe(more);
-  start(false);
+  return { start };
 }
 
 /* Steam Charts: the games most played right now. */

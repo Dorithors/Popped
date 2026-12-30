@@ -2,7 +2,9 @@
    In the app, Python reads the controller and calls P.padNative (controller.py). In a browser, or with a controller
    Python doesn't know, the page reads it itself.
    The selected element has the class pad-sel, and <html> has pad-on while you use the controller.
-   A look can help with registerLook({ pad: { extra, first(), play(el), status(el), menu(el), tabs() } }). */
+   A look can help with registerLook({ pad: { extra, first(), play(el), status(el), menu(el), tabs() } }).
+   go(dir, el) can answer with where a direction goes, instead of the nearest thing.
+   And with its own menus: view(), home() (the home button alone), homeA() (together with A), and bar(hints) to order the hints. */
 "use strict";
 (() => {
 const P = window.Popped, root = document.documentElement;
@@ -36,7 +38,7 @@ P.padGlyph = (b, kind = P.padKind()) => {
 
 /* ---------------- what can be selected ---------------- */
 const CAN = "a[href], button, input:not([type=hidden]):not([type=file]), select, textarea, summary, [role=button], [tabindex='0'], [data-pad]";
-const LAYERS = ".pc-vid, .pc-tour, .pk, .pc-overlay, .sh-menu, .sh-lay, .sh-colp, .pop-fail";
+const LAYERS = ".cx-launch, .pc-vid, .pc-tour, .pk, .pc-overlay, .cx-side, .cx-quick, .sh-menu, .sh-lay, .sh-colp, .pop-fail";
 const shown = el => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1; };
 /* The top panel, or null when only the page is there. Later in the document is on top. */
 const layer = () => [...document.querySelectorAll(LAYERS)].filter(shown).pop() || null;
@@ -96,6 +98,7 @@ function select(el, { quiet = false, fast = false } = {}) {
   mark(el); strayed = false;
   face(el).scrollIntoView({ block: "nearest", inline: "nearest", behavior: fast || P.lowRes ? "auto" : "smooth" });
   send(el, "mouseover", { relatedTarget: null });   // Loads the page ahead, like hovering does.
+  P.emit("padsel", el);   // After the scrolling above, so a page can scroll its own way.
   if (!quiet) hints();
 }
 /* The selection after a page or panel changed. */
@@ -112,7 +115,7 @@ function settle() {
   }
   if (cur && cur.isConnected && shown(face(cur)) && !cur.disabled && (top || document.body).contains(cur)) { last = box(cur); return; }
   const list = items();
-  if (!list.length) { mark(null); return; }
+  if (!list.length) { mark(null); return hints(); }
   const same = curKey ? list.filter(e => keyOf(e) === curKey) : [];
   const near = r => { const x = r.left + r.width / 2, y = r.top + r.height / 2; return el => { const b = box(el); return Math.hypot(b.left + b.width / 2 - x, b.top + b.height / 2 - y); }; };
   const closest = (l, r) => { const d = near(r); return l.reduce((a, b) => d(b) < d(a) ? b : a); };
@@ -152,7 +155,7 @@ function best(list, from, dir) {
   // Nothing next to it: a small link at that end of the heading above or below.
   for (const el of list) {
     const r = box(el), m = (r.left + r.right) / 2, side = gap(from.top, from.bottom, r.top, r.bottom);
-    if ((m - mid) * sign < 60 || side > 150 || r.width > Math.max(from.width, 160)) continue;
+    if ((m - mid) * sign < 60 || side > 200 || r.width > Math.max(from.width, 160)) continue;
     const cost = side * 3 + Math.abs(m - near);
     if (cost < low) { low = cost; win = el; }
   }
@@ -170,6 +173,8 @@ function move(dir, repeat) {
   if (!cur) { const s = scrollable(); s?.scrollBy({ top: dir === "down" ? 200 : dir === "up" ? -200 : 0 }); return; }
   if (cur.type === "range" && (dir === "left" || dir === "right")) return nudge(cur, dir === "right" ? 1 : -1);
   const up = dir === "up" || dir === "down", from = box(cur);
+  const own = !layer() && look().go?.(dir, cur);
+  if (own) { anchor = null; return select(own, { fast: repeat }); }
   if (!up) anchor = null;
   const all = items(within).filter(e => e !== cur);
   // Scrolled away with the right stick: start from what you see.
@@ -187,7 +192,7 @@ function move(dir, repeat) {
   }
   for (const s of scrollers(cur, within)) {
     const to = best(rest.filter(e => s.contains(e)), from, dir);
-    const more = up && (dir === "down" ? s.scrollTop + s.clientHeight < s.scrollHeight - 4 : s.scrollTop > 4);
+    const more = up && getComputedStyle(s).overflowY !== "hidden" && (dir === "down" ? s.scrollTop + s.clientHeight < s.scrollHeight - 4 : s.scrollTop > 4);
     const view = s.getBoundingClientRect(), far = to && up && (dir === "down" ? box(to).top > view.bottom + view.height * .5 : box(to).bottom < view.top - view.height * .5);
     if (to && !far) return choose(to, up, from, repeat);
     if (more) return s.scrollBy({ top: (dir === "down" ? 1 : -1) * s.clientHeight * .6, behavior: repeat || P.lowRes ? "auto" : "smooth" });   // Text without anything to select.
@@ -259,7 +264,7 @@ const RUN = {
   x: () => { settle(); if (!layer()) look().play?.(cur); },
   y: () => { settle(); if (!layer()) { look().status?.(cur); soon(); } },
   menu: () => { settle(); if (layer()) return; if (!cur || send(cur, "contextmenu")) look().menu?.(cur); soon(); },
-  view: () => { if (!window.POPPED_NO_BOOT && !document.querySelector(".pc-search")) { P.openSearch(); soon(); } },
+  view: () => { if (look().view) { look().view(); return soon(); } if (!window.POPPED_NO_BOOT && !document.querySelector(".pc-search")) { P.openSearch(); soon(); } },
   ls: () => { settle(); if (carry) activate(); else if (cur && !layer() && look().moves && cur.matches(look().moves)) lift(cur); },
   lb: () => tab(-1), rb: () => tab(1), lt: () => page(-1), rt: () => page(1),
 };
@@ -269,7 +274,10 @@ function tab(by) {
   const at = all.findIndex(e => e.classList.contains("on"));
   const to = all[at < 0 ? 0 : (at + by + all.length) % all.length];
   if (!top) { curKey = ""; mark(null); last = null; }
-  to.click(); soon();
+  const follow = top && all.includes(cur);
+  to.click();
+  if (follow && to.isConnected) select(to);
+  soon();
 }
 /* An open keyboard or list takes every button: { press(button), hints() }. */
 let panel = null;
@@ -292,8 +300,8 @@ function hints() {
     const verb = cur.dataset.padDo || (cur.matches("select, input[type=date], input[type=time]") ? "Choose" : cur.matches("input[type=range], .cp-item") ? "" : cur.matches(TEXT) ? "Type"
       : cur.matches("[data-pad-grip], .sh-lay-g, .sh-hed-g") ? "Pick up" : cur.matches("input[type=checkbox], input[type=radio]") ? "Switch" : cur.matches("a[href^='#']") ? "Open" : "Select");
     list = [verb && ["a", verb], cur.matches("input[type=range]") && ["left", "Change"], ["b", layer() ? "Close" : "Back"], ...(layer() ? [] : look().hints?.(cur) || [])].filter(Boolean);
-  }
-  P.emit("pad", list);
+  } else if (layer()) list = [["b", "Close"]];
+  P.emit("pad", !panel && look().bar ? look().bar(list, !!layer()) : list);
 }
 P.padHints = hints;
 
@@ -302,6 +310,7 @@ let usedAt = -1e4;   // When you last pressed or moved something on the controll
 let native = false, held = 0, hot = true, dir = "", since = 0, nextAt = 0, axes = [0, 0, 0, 0];
 const on = () => root.classList.contains("pad-on");
 P.padOn = on;
+P.padSoon = () => soon();   // A panel opened or closed by itself: look again what can be selected.
 P.padWake = () => { wake(); P.padHelp?.wake?.(); };   // The companion was opened with the controller.
 P.padSelect = el => { if (on()) select(el, { fast: true }); };
 function wake() {
@@ -335,12 +344,28 @@ function feed(state, now) {
   if (settings().enabled === false) return;
   const was = on();
   if (using) { wake(); P.emit("paduse"); }
+  if (homeKey(state.b, down)) return;
   // The first press only shows where you are, like on a console.
   for (let i = 0; i < 12; i++) if (down >> i & 1 && (was || i > 0)) press(BTN[i]);
   const stick = Math.abs(axes[0]) > Math.abs(axes[1]) ? (axes[0] > dead ? "right" : axes[0] < -dead ? "left" : "") : axes[1] > dead ? "down" : axes[1] < -dead ? "up" : "";
   const want = DIRS.find((d, i) => state.b >> (12 + i) & 1) || stick;
   if (want !== dir) { dir = want; since = now; nextAt = now + 380; if (want && was) press(want); }
   else if (want && now >= nextAt) { nextAt = now + (now - since > 1400 ? 55 : 105); press(want, true); }
+}
+/* The home button opens the look's own menu when you let go, or its quick panel together with A.
+   While a game runs it belongs to the companion (controller.py). */
+const HOME = 1 << BTN.indexOf("home");
+let homeAt = "";   // "alone" or "mixed" while it's held.
+function homeKey(b, down) {
+  if (!look().home || (P.gameRuns?.() && String(settings().combo) === "home")) { homeAt = ""; return false; }
+  if (b & HOME) {
+    if (down & HOME) homeAt = "alone";
+    if (b & ~HOME) { if (homeAt === "alone" && b & 1) { look().homeA?.(); soon(); } homeAt = "mixed"; }
+    return true;
+  }
+  const was = homeAt; homeAt = "";
+  if (was === "alone") { look().home(); soon(); }
+  return !!was;
 }
 /* The right stick scrolls. */
 function scroll(ms) {
@@ -413,6 +438,7 @@ P.on("nav", () => {   // Before the new page is drawn.
   before.length = 0; scopeAt = null;
 });
 let drawn = "";
+P.on("moved", hash => { pageAt = drawn = hash; });   // The same page got another address.
 P.on("routed", (hash = location.hash) => {
   const again = hash === drawn;
   drawn = hash;
@@ -432,7 +458,7 @@ P.on("pad", list => {
   if (!bar) { bar = document.createElement("div"); bar.className = "pad-hints"; document.body.append(bar); }
   const html = list.map(h => `<span>${h.slice(0, -1).flat().map(b => P.padGlyph(b)).join("")}${P.esc(h.at(-1))}</span>`).join("");
   if (bar.dataset.now !== html) { bar.dataset.now = html; bar.innerHTML = html; }
-  const foot = document.querySelector(".sh-foot, .cp-foot");   // Drawn like the bar it covers.
+  const foot = document.querySelector(".sh-foot, .cp-foot, .cx-foot");   // Drawn like the bar it covers.
   if (!foot) return;
   const s = getComputedStyle(foot);
   Object.assign(bar.style, { height: foot.offsetHeight + "px", background: s.background, boxShadow: s.boxShadow, borderTop: s.borderTop, color: getComputedStyle(foot.querySelector("b") || foot).color });

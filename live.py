@@ -279,6 +279,21 @@ class LiveApi:
     def launch(self, appid):
         return self._b.launch(int(appid))
 
+    def launch_layout(self, appid, kind):
+        """Couch's launch screen: which controller it is (Steam's name for the picture) and the
+        layout Steam uses for this game, when that's known."""
+        import padlayout
+
+        hook = self._b.ui_hooks.get("pad_model")
+        model = hook() if hook else ""
+        # Steam Input shows the page an Xbox controller, also when you hold a PlayStation one.
+        kind = "ps" if model and kind == "xbox" else str(kind)
+        sid = self._b.settings.get("steamid")
+        return {
+            "pad": model if kind == "ps" and model else kind,
+            **(padlayout.layout(sid, int(appid), kind, model) or {}),
+        }
+
     def end_session(self):
         return self._b.end_session()
 

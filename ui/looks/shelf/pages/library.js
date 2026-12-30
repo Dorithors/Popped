@@ -25,7 +25,7 @@ function savedFilters(L) {
 const saveFilters = F => P.keep("shelf.libFilters", JSON.stringify({ def: S.settings.default_sort, sort: F.sort, noOnline: F.noOnline,
   ...Object.fromEntries(Object.entries(F).filter(([, v]) => v instanceof Set && v.size).map(([k, v]) => [k, [...v]])) }));
 const allGames = L => [...L.games, ...(L.noach || [])];
-const LIB_GROUPS = L => [
+export const LIB_GROUPS = L => [
   ["status", "Status", P.GROUPS.map(([k, l]) => [k, l])],
   // Your own tags and scores, once you have some.
   ...((L.tags || []).length ? [["tags", "Your tags", [...L.tags.map(t => [t.id, t.name, allGames(L).filter(g => (g.tags || []).includes(t.id)).length]), ["_none", "No tags"]]]] : []),

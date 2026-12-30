@@ -532,6 +532,7 @@ class MainWindow:
             b, self.pad_windows, self.companion.pad_toggle
         ).start()
         b.ui_hooks["pad_pause"] = self.controllers.pause
+        b.ui_hooks["pad_model"] = self.controllers.model
         b.ui_hooks["hotkeys"] = self.companion.hotkeys
         b.ui_hooks.update(companion=self.companion.act, companion_auto=self.companion_auto)
         b.ui_hooks["companion_layout"] = self.companion.refit

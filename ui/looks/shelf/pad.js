@@ -7,7 +7,7 @@ const P = window.Popped, $ = P.$, $$ = P.$$;
 let lib = null;
 const load = async () => { try { const L = await P.data.lib(); if (L !== lib) { lib = L; P.padHints?.(); } } catch { /* Not connected yet. */ } };
 /* The game the selection is about, else the one on the page. Only games you own. */
-function gameOf(el) {
+export function gameOf(el) {
   load();
   const re = P.route.name === "retro" ? -parseInt(P.route.arg) || 0 : 0, near = +el?.closest("[data-appid]")?.dataset.appid || re;
   if (near < 0) return P.retroGames.find(g => g.appid === near) || null;
